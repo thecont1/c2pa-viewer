@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Content Credentials Verifier — c2pa.creds.im</title>
+    <meta name="description" content="Free C2PA Content Credentials verification in your browser, plus a REST API and MCP endpoint for imaging applications.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="theme.js"></script>
+    <style>
+        :root {
+            --bg: oklch(0.985 0.004 95);
+            --ink: oklch(0.18 0.02 260);
+            --ink-soft: oklch(0.45 0.02 260);
+            --ink-faint: oklch(0.62 0.02 260);
+            --line: oklch(0.90 0.008 95);
+            --accent: oklch(0.55 0.16 250);
+            --ok: oklch(0.55 0.15 150);
+            --warn: oklch(0.60 0.16 60);
+            --bad: oklch(0.55 0.20 25);
+            --mono: "JetBrains Mono", ui-monospace, monospace;
+        }
+        html[data-theme="dark"] {
+            --bg: oklch(0.16 0.02 260);
+            --ink: oklch(0.93 0.01 95);
+            --ink-soft: oklch(0.72 0.015 260);
+            --ink-faint: oklch(0.55 0.02 260);
+            --line: oklch(0.28 0.02 260);
+            --accent: oklch(0.70 0.13 250);
+            --ok: oklch(0.70 0.15 150);
+            --warn: oklch(0.75 0.15 70);
+            --bad: oklch(0.68 0.19 25);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: var(--bg); color: var(--ink);
+            font-family: "Inter", system-ui, sans-serif;
+            font-size: 16px; line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+            transition: background .25s ease, color .25s ease;
+        }
+        .wrap { max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
+
+        .wordmark {
+            padding: 1.1rem 0; display: flex; align-items: center;
+            justify-content: space-between; gap: 1rem;
+        }
+        .wordmark a { text-decoration: none; color: inherit; }
+        .wordmark .host {
+            font-family: var(--mono); font-size: .85rem; color: var(--ink-soft);
+        }
+        .wordmark .host b { color: var(--ink); font-weight: 500; }
+
+        .hero { padding: 3.5rem 0 2.5rem; border-bottom: 1px solid var(--line); }
+        .hero h1 {
+            font-family: "Archivo", sans-serif; font-weight: 800;
+            font-size: clamp(2.4rem, 6vw, 4.5rem); line-height: 1.02;
+            letter-spacing: -0.02em;
+        }
+        .hero .sub {
+            margin-top: 1.25rem; font-size: 1.15rem; color: var(--ink-soft);
+            max-width: 46rem;
+        }
+        .hero .sub a { color: var(--accent); text-decoration: none; }
+        .hero .sub a:hover { text-decoration: underline; }
+
+        .verdicts {
+            display: flex; flex-wrap: wrap; gap: .5rem;
+            margin-top: 1.75rem;
+        }
+        .chip {
+            font-family: var(--mono); font-size: .8rem;
+            padding: .35rem .8rem; border-radius: 999px;
+            border: 1px solid var(--line); color: var(--ink-soft);
+            background: transparent;
+        }
+        .chip.ok { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 35%, var(--line)); }
+        .chip.warn { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 35%, var(--line)); }
+        .chip.bad { color: var(--bad); border-color: color-mix(in oklch, var(--bad) 35%, var(--line)); }
+
+        .tryit {
+            margin-top: 2rem; display: flex; gap: .5rem; max-width: 40rem;
+        }
+        .tryit input {
+            flex: 1; font: inherit; font-size: .95rem;
+            padding: .6rem .9rem; border-radius: 8px;
+            border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+        }
+        .tryit input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+        .tryit button {
+            font: inherit; font-weight: 600; font-size: .95rem;
+            padding: .6rem 1.4rem; border-radius: 8px; border: none;
+            background: var(--ink); color: var(--bg); cursor: pointer;
+        }
+        .tryit button:hover { opacity: .85; }
+
+        .doors { padding: 2.5rem 0 3.5rem; }
+        .door {
+            display: flex; align-items: baseline; gap: 1.5rem;
+            padding: 1.4rem 0; border-bottom: 1px solid var(--line);
+            text-decoration: none; color: inherit;
+        }
+        .door:first-of-type { border-top: 1px solid var(--line); }
+        .door:hover .door-name { color: var(--accent); }
+        .door-name {
+            font-family: "Archivo", sans-serif; font-weight: 700;
+            font-size: 1.3rem; min-width: 13rem; flex-shrink: 0;
+            transition: color .15s ease;
+        }
+        .door-desc { color: var(--ink-soft); font-size: .95rem; max-width: 34rem; }
+        .door-path {
+            margin-left: auto; font-family: var(--mono); font-size: .8rem;
+            color: var(--ink-faint); white-space: nowrap;
+        }
+
+        .api-note {
+            padding: 0 0 3.5rem; color: var(--ink-soft); font-size: .95rem;
+        }
+        .api-note code {
+            font-family: var(--mono); font-size: .85em;
+            background: color-mix(in oklch, var(--ink) 6%, transparent);
+            padding: .1em .4em; border-radius: 4px;
+        }
+        .api-note a { color: var(--accent); text-decoration: none; }
+        .api-note a:hover { text-decoration: underline; }
+
+        footer {
+            border-top: 1px solid var(--line); padding: 1.5rem 0 2.5rem;
+            display: flex; justify-content: space-between; align-items: center;
+            gap: 1rem; flex-wrap: wrap;
+            font-size: .85rem; color: var(--ink-faint);
+        }
+        footer a { color: var(--ink-soft); text-decoration: none; }
+        footer a:hover { color: var(--ink); }
+        footer nav { display: flex; gap: 1.25rem; font-family: var(--mono); font-size: .8rem; }
+        footer button {
+            background: none; border: none; cursor: pointer;
+            font: inherit; color: var(--ink-soft); padding: 0;
+        }
+        footer button:hover { color: var(--ink); }
+
+        @media (max-width: 640px) {
+            .wrap { padding: 0 1.25rem; }
+            .door { flex-direction: column; gap: .35rem; }
+            .door-path { margin-left: 0; }
+            .tryit { flex-direction: column; }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="wordmark">
+            <a href="/" class="host"><b>c2pa</b>.creds.im</a>
+            <a href="https://creds.im/" class="host">creds.im</a>
+        </div>
+
+        <section class="hero">
+            <h1>Content Credentials Verifier</h1>
+            <p class="sub">
+                Check whether a photograph carries valid C2PA Content Credentials —
+                camera-signed, AI-generated, edited, or unsigned. Verification runs
+                entirely in your browser; nothing is uploaded.
+                New to C2PA? <a href="https://c2pa.org/faqs/" target="_blank" rel="noopener">Read the FAQs</a>.
+            </p>
+            <div class="verdicts" aria-hidden="true">
+                <span class="chip ok">camera-signed</span>
+                <span class="chip warn">ai-generated</span>
+                <span class="chip bad">invalid signature</span>
+                <span class="chip">no credentials</span>
+            </div>
+            <form class="tryit" action="/app/" method="get">
+                <input type="url" name="uri" placeholder="https://example.com/photo.jpg" aria-label="Image URL" required>
+                <button type="submit">Verify</button>
+            </form>
+        </section>
+
+        <section class="doors">
+            <a class="door" href="/app/">
+                <span class="door-name">Open the verifier</span>
+                <span class="door-desc">Paste a link to any image on the web and see its credentials, provenance, and signature status.</span>
+                <span class="door-path">/app/</span>
+            </a>
+            <a class="door" href="/docs/">
+                <span class="door-name">API docs</span>
+                <span class="door-desc">REST API and MCP endpoint for verification jobs — submit an image, poll for the verdict.</span>
+                <span class="door-path">/docs/</span>
+            </a>
+            <a class="door" href="/dashboard/">
+                <span class="door-name">API keys</span>
+                <span class="door-desc">Sign in to get a key, check usage, and manage your verification quota.</span>
+                <span class="door-path">/dashboard/</span>
+            </a>
+        </section>
+
+        <p class="api-note">
+            The API lives at <code>/v1</code> on this host and speaks MCP at <code>/mcp</code>.
+            Free tier: 500 verifications per month with an API key — see
+            <a href="/docs/">the docs</a> for endpoints and authentication.
+        </p>
+
+        <footer>
+            <span>© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
+            <nav>
+                <a href="/docs/">docs</a>
+                <a href="/dashboard/">dashboard</a>
+                <button id="theme-toggle" type="button" aria-pressed="false">dark</button>
+            </nav>
+        </footer>
+    </div>
+</body>
+</html>
