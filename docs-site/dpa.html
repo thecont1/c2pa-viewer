@@ -36,7 +36,7 @@ body { background: var(--color-bg-primary); }
 <ul>
 <li>Process personal data only on documented instructions (the API contract and these terms).</li>
 <li>Ensure persons with access are bound by confidentiality; access is limited to operational necessity.</li>
-<li>Apply the retention limits in the Data Retention Statement, including automatic 30-day deletion of asynchronously processed assets and never storing synchronously verified assets.</li>
+<li>Apply the retention limits in the Data Retention Statement, including automatic 1-day deletion of asynchronously processed assets, 7-day deletion of result copies, and never storing synchronously verified assets.</li>
 <li>Not engage sub-processors for asset content beyond the infrastructure providers listed below; changes will be announced on the documentation site with 14 days to object.</li>
 <li>Assist the controller, within reasonable scope, with data-subject requests — noting that assets are not indexed by person and most personal data transits without persistent storage.</li>
 <li>Notify the controller without undue delay of any personal-data breach affecting their assets, with reasonable information for the controller's own obligations.</li>
@@ -61,7 +61,7 @@ body { background: var(--color-bg-primary); }
 </ul>
 
 <h2>7. Termination</h2>
-<p>On key revocation or subscription end, associated job records and usage aggregates are retained per the retention schedule for audit — revocation itself does not delete them; deletion is manual on request or per the retention targets. Assets in object storage continue to auto-delete on the 30-day lifecycle regardless of account state.</p>
+<p>On key revocation or subscription end, associated job records and usage aggregates are retained per the retention schedule for audit — revocation itself does not delete them; deletion is manual on request or per the retention targets. Assets in object storage continue to auto-delete on the bucket lifecycle schedule (1 day for assets, 7 days for result copies) regardless of account state.</p>
 </main>
 </body>
 </html>
