@@ -1,46 +1,43 @@
 /* Modern C2PA Viewer - Professional Design System */
 
 :root {
-  /* Color Palette - Professional neutral (Light Mode Default) */
-  --color-bg-primary: #f8f9fa;
-  --color-bg-secondary: #f1f3f4;
-  --color-bg-tertiary: #e8eaed;
-  --color-bg-card: #ffffff;
-  --color-border: #dadce0;
-  --color-border-light: #f1f3f4;
-  
-  /* Text Colors */
-  --color-text-primary: #202124;
-  --color-text-secondary: #5f6368;
-  --color-text-tertiary: #80868b;
-  --color-text-muted: #9aa0a6;
-  
-  /* Status Colors */
-  --color-success: #1e8e3e;
-  --color-success-light: #e6f4ea;
-  --color-warning: #f9ab00;
-  --color-warning-light: #fef3e8;
-  --color-error: #d93025;
-  --color-error-light: #fce8e6;
-  --color-info: #1a73e8;
-  --color-info-light: #e8f0fe;
-  
-  /* Accent */
-  --color-accent: #1a73e8;
-  --color-accent-hover: #1557b0;
-  
-  /* Shadows - Minimal */
-  --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.1);
-  --shadow-md: 0 1px 3px rgba(60, 64, 67, 0.12);
-  --shadow-lg: 0 2px 6px rgba(60, 64, 67, 0.15);
-  --shadow-xl: 0 4px 12px rgba(60, 64, 67, 0.15);
-  --shadow-image: 0 8px 24px rgba(60, 64, 67, 0.2);
+  /* creds.im instrument palette — light is the default. */
+  --color-bg-primary: oklch(0.977 0.002 250);
+  --color-bg-secondary: oklch(0.945 0.004 250);
+  --color-bg-tertiary: oklch(0.9 0.006 250);
+  --color-bg-card: oklch(0.995 0.001 250);
+  --color-border: oklch(0.21 0.015 260 / 0.24);
+  --color-border-light: oklch(0.21 0.015 260 / 0.1);
 
-  /* Typography */
-  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'SF Mono', Monaco, monospace;
+  --color-text-primary: oklch(0.21 0.015 260);
+  --color-text-secondary: oklch(0.42 0.015 260);
+  --color-text-tertiary: oklch(0.52 0.012 260);
+  --color-text-muted: oklch(0.6 0.01 260);
 
-  /* Spacing - Compact */
+  --color-success: oklch(0.45 0.12 155);
+  --color-success-light: oklch(0.62 0.15 155 / 0.13);
+  --color-warning: oklch(0.5 0.14 60);
+  --color-warning-light: oklch(0.68 0.15 60 / 0.16);
+  --color-error: oklch(0.5 0.16 25);
+  --color-error-light: oklch(0.6 0.18 25 / 0.13);
+  --color-info: oklch(0.45 0.16 255);
+  --color-info-light: oklch(0.45 0.16 255 / 0.12);
+
+  --color-accent: oklch(0.45 0.16 255);
+  --color-accent-hover: oklch(0.38 0.14 255);
+  --color-focus-ring: oklch(0.55 0.15 255);
+
+  /* Hairline-first surfaces; shadows stay quiet and utilitarian. */
+  --shadow-sm: 0 1px 2px oklch(0.21 0.015 260 / 0.06);
+  --shadow-md: 0 1px 3px oklch(0.21 0.015 260 / 0.08);
+  --shadow-lg: 0 2px 6px oklch(0.21 0.015 260 / 0.1);
+  --shadow-xl: 0 4px 12px oklch(0.21 0.015 260 / 0.12);
+  --shadow-image: 0 8px 24px oklch(0.21 0.015 260 / 0.16);
+
+  --font-family: 'Inter', system-ui, sans-serif;
+  --font-display: 'Archivo', var(--font-family);
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
   --space-1: 0.125rem;
   --space-2: 0.25rem;
   --space-3: 0.375rem;
@@ -51,52 +48,49 @@
   --space-10: 1.5rem;
   --space-12: 2rem;
 
-  /* Sidebar Width */
   --sidebar-width: 360px;
 
-  /* Border Radius - Minimal */
   --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
   --radius-full: 9999px;
+  color-scheme: light;
 }
 
-/* Dark Mode Theme */
+/* Dark is manual-only and uses the same creds-theme choice across creds.im. */
 [data-theme="dark"] {
-  --color-bg-primary: #0f0f0f;
-  --color-bg-secondary: #1a1a1a;
-  --color-bg-tertiary: #2a2a2a;
-  --color-bg-card: #1a1a1a;
-  --color-border: #333;
-  --color-border-light: #2a2a2a;
+  --color-bg-primary: oklch(0.17 0.012 260);
+  --color-bg-secondary: oklch(0.19 0.012 260);
+  --color-bg-tertiary: oklch(0.24 0.013 260);
+  --color-bg-card: oklch(0.21 0.013 260);
+  --color-border: oklch(0.93 0.005 250 / 0.28);
+  --color-border-light: oklch(0.93 0.005 250 / 0.12);
 
-  /* Text Colors */
-  --color-text-primary: #ffffff;
-  --color-text-secondary: #a0a0a0;
-  --color-text-tertiary: #808080;
-  --color-text-muted: #666;
+  --color-text-primary: oklch(0.93 0.005 250);
+  --color-text-secondary: oklch(0.78 0.008 250);
+  --color-text-tertiary: oklch(0.65 0.01 250);
+  --color-text-muted: oklch(0.56 0.01 250);
 
-  /* Status Colors */
-  --color-success: #22c55e;
-  --color-success-light: rgba(34, 197, 94, 0.15);
-  --color-warning: #f59e0b;
-  --color-warning-light: rgba(245, 158, 11, 0.15);
-  --color-error: #ef4444;
-  --color-error-light: rgba(239, 68, 68, 0.15);
-  --color-info: #4a9eff;
-  --color-info-light: rgba(74, 158, 255, 0.15);
+  --color-success: oklch(0.8 0.12 155);
+  --color-success-light: oklch(0.72 0.15 155 / 0.16);
+  --color-warning: oklch(0.82 0.12 65);
+  --color-warning-light: oklch(0.78 0.13 65 / 0.16);
+  --color-error: oklch(0.78 0.14 30);
+  --color-error-light: oklch(0.72 0.15 30 / 0.16);
+  --color-info: oklch(0.75 0.12 250);
+  --color-info-light: oklch(0.75 0.12 250 / 0.16);
 
-  /* Accent */
-  --color-accent: #4a9eff;
-  --color-accent-hover: #3a8eef;
+  --color-accent: oklch(0.75 0.12 250);
+  --color-accent-hover: oklch(0.82 0.1 250);
+  --color-focus-ring: oklch(0.7 0.13 250);
 
-  /* Shadows - Darker */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.5);
-  --shadow-xl: 0 4px 12px rgba(0, 0, 0, 0.6);
-  --shadow-image: 0 8px 24px rgba(0, 0, 0, 0.7);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.2);
+  --shadow-md: 0 1px 3px rgb(0 0 0 / 0.26);
+  --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.32);
+  --shadow-xl: 0 4px 12px rgb(0 0 0 / 0.38);
+  --shadow-image: 0 8px 24px rgb(0 0 0 / 0.48);
+  color-scheme: dark;
 }
 
 /* Reset & Base */
@@ -112,14 +106,12 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Global smooth theme transition */
-*,
-*::before,
-*::after {
-  transition: background-color 0.8s cubic-bezier(0.4, 0, 0.2, 1),
-              border-color 0.8s cubic-bezier(0.4, 0, 0.2, 1),
-              color 0.8s cubic-bezier(0.4, 0, 0.2, 1),
-              box-shadow 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+/* Keep theme changes quick; detailed interactions carry their own motion. */
+body,
+.sidebar,
+.main-content,
+.modal-content {
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
 
 body {
@@ -138,6 +130,42 @@ body {
 
 .hidden {
   display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+
+/* Shared quiet theme control for reference and account surfaces. */
+.nav-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.nav-theme-toggle:hover { color: var(--color-text-primary); }
+.nav-theme-toggle::before { content: '◦ '; color: var(--color-text-tertiary); }
+.nav-theme-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
 }
 
 /* Sidebar Toolbar */
@@ -160,6 +188,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .toolbar-logo {
@@ -172,8 +202,8 @@ body {
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -218,8 +248,10 @@ body {
 }
 
 .image-title {
+  font-family: var(--font-display);
   font-size: 1.125rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--color-text-primary);
   margin: 0 0 var(--space-1);
   line-height: 1.4;
@@ -304,8 +336,10 @@ body {
 }
 
 .modal-header h2 {
+  font-family: var(--font-display);
   font-size: 1.5rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--color-text-primary);
   margin: 0;
 }
@@ -373,7 +407,7 @@ body {
   justify-content: center;
   padding: var(--space-8);
   overflow: hidden;
-  background: linear-gradient(135deg, var(--color-bg-primary) 0%, var(--color-bg-secondary) 100%);
+  background: var(--color-bg-primary);
   position: relative;
 }
 
@@ -438,8 +472,10 @@ body {
 }
 
 .welcome-tagline {
+  font-family: var(--font-display);
   font-size: 1.75rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--color-text-primary);
   margin: 0;
   line-height: 1.3;
@@ -455,22 +491,29 @@ body {
 .select-file-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-5);
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-  color: white;
-  font-weight: 600;
-  font-size: 0.9375rem;
+  background: var(--color-text-primary);
+  color: var(--color-bg-primary);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  font-size: 0.85rem;
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 10px 30px -5px rgba(99, 102, 241, 0.4);
+  transition: opacity 0.15s ease;
+  box-shadow: none;
   text-decoration: none;
 }
 
 .select-file-link:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 20px 40px -10px rgba(99, 102, 241, 0.5);
+  opacity: 0.86;
+}
+
+.select-file-link:active {
+  transform: translateY(1px);
 }
 
 .cc-info {
@@ -762,7 +805,7 @@ body {
 }
 
 .digital-source-section .cc-status-card.ai-generated .cc-status-value {
-  color: #b45309;
+  color: var(--color-warning);
 }
 
 /* ========================================
@@ -1225,7 +1268,7 @@ body {
 
 .description-section {
   padding: var(--space-4) var(--space-5);
-  background: linear-gradient(135deg, var(--color-bg-secondary) 0%, var(--color-bg-tertiary) 100%);
+  background: var(--color-bg-secondary);
   border-radius: var(--radius-md);
   border-left: 3px solid var(--color-accent);
   box-shadow: var(--shadow-sm);
@@ -1598,4 +1641,25 @@ body {
 
 .text-error {
   color: var(--color-error);
+}
+
+
+/* Shared creds.im focus and reduced-motion behavior. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

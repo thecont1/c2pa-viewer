@@ -1096,9 +1096,7 @@ function setupDragAndDrop() {
     
     // Handle file selection via button
     fileInput.addEventListener('change', function(e) {
-        console.log('File input change event triggered');
         if (e.target.files && e.target.files.length > 0) {
-            console.log('File selected:', e.target.files[0].name);
             uploadImageFile(e.target.files[0]);
         }
     });
@@ -1195,7 +1193,7 @@ function initTheme() {
     const html = document.documentElement;
 
     // Load saved theme or default to light
-    const savedTheme = localStorage.getItem('theme') || 'light';
+    const savedTheme = localStorage.getItem('creds-theme') || localStorage.getItem('theme') || 'light';
     html.setAttribute('data-theme', savedTheme);
 
     // Toggle theme on button click
@@ -1203,7 +1201,7 @@ function initTheme() {
         const currentTheme = html.getAttribute('data-theme');
         const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
         html.setAttribute('data-theme', newTheme);
-        localStorage.setItem('theme', newTheme);
+        localStorage.setItem('creds-theme', newTheme);
     });
 }
 

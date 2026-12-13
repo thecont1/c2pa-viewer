@@ -1,8 +1,8 @@
 (function () {
-    var KEY = 'c2pa-theme';
+    var KEY = 'creds-theme';
     var root = document.documentElement;
     try {
-        var saved = localStorage.getItem(KEY);
+        var saved = localStorage.getItem(KEY) || localStorage.getItem('c2pa-theme');
         if (saved === 'dark' || saved === 'light') root.setAttribute('data-theme', saved);
     } catch (e) {}
 

@@ -16,13 +16,15 @@ mkdir -p .deploy-stage/functions/api .deploy-stage/app/vendor/trust \
 cp dashboard/index.html dashboard/dashboard.js dashboard/dashboard.css .deploy-stage/dashboard/
 cp docs-site/index.html docs-site/terms.html docs-site/dpa.html docs-site/retention.html .deploy-stage/docs/
 cp landing/index.html .deploy-stage/index.html
-cp landing/theme.js .deploy-stage/theme.js
+cp theme.js landing/landing.js .deploy-stage/
+cp site.css favicon.svg .deploy-stage/
 cp _headers .deploy-stage/
 # styles.css is shared: the app loads it relatively at /app/styles.css,
 # while docs/dashboard link it absolutely at /styles.css.
 cp styles.css .deploy-stage/styles.css
 cp styles.css .deploy-stage/app/styles.css
 cp index.html script.js c2pa-compute.js content_credentials_logo.svg .deploy-stage/app/
+cp theme.js favicon.svg .deploy-stage/app/
 cp functions/_middleware.js .deploy-stage/functions/_middleware.js
 cp functions/api/img.js .deploy-stage/functions/api/img.js
 # img.js imports ../../packages/core/src/ssrf.js — the same relative path must

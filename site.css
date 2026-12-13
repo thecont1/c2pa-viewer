@@ -1,0 +1,321 @@
+/* creds.im service-site stylesheet — shared by every *.creds.im page.
+   Same tokens and components as the apex; keep them in sync. */
+
+:root {
+  --canvas: oklch(0.977 0.002 250);
+  --canvas-raised: oklch(0.995 0.001 250);
+  --ink: oklch(0.21 0.015 260);
+  --ink-soft: oklch(0.42 0.015 260);
+  --ink-faint: oklch(0.52 0.012 260);
+  --rule: oklch(0.21 0.015 260 / 0.14);
+  --rule-strong: oklch(0.21 0.015 260 / 0.32);
+  --live: oklch(0.62 0.15 155);
+  --live-ink: oklch(0.42 0.11 155);
+  --accent: oklch(0.45 0.16 255);
+  --danger: oklch(0.5 0.16 25);
+  --focus-ring: oklch(0.55 0.15 255);
+  color-scheme: light;
+}
+/* Dark is manual-only: footer toggle sets data-theme="dark" on <html>
+   and persists to localStorage. System preference is deliberately not
+   consulted — light is the default for everyone. */
+:root[data-theme="dark"] {
+  --canvas: oklch(0.17 0.012 260);
+  --canvas-raised: oklch(0.21 0.013 260);
+  --ink: oklch(0.93 0.005 250);
+  --ink-soft: oklch(0.78 0.008 250);
+  --ink-faint: oklch(0.65 0.01 250);
+  --rule: oklch(0.93 0.005 250 / 0.16);
+  --rule-strong: oklch(0.93 0.005 250 / 0.38);
+  --live: oklch(0.72 0.15 155);
+  --live-ink: oklch(0.78 0.13 155);
+  --accent: oklch(0.75 0.12 250);
+  --danger: oklch(0.78 0.14 30);
+  --focus-ring: oklch(0.7 0.13 250);
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] .method { color: var(--ink); }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+::selection { background: var(--ink); color: var(--canvas); }
+
+a { color: inherit; text-decoration-color: var(--rule-strong); text-underline-offset: 0.18em; }
+a:hover { text-decoration-color: var(--ink); }
+a:focus-visible, input:focus-visible, button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+
+/* ---------- wordmark ---------- */
+
+.wordmark {
+  padding: 1.1rem clamp(1.25rem, 5vw, 4rem);
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.wordmark .host {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.wordmark .host b { color: var(--ink); font-weight: 500; }
+.wordmark .host:hover { color: var(--ink); }
+.wordmark .up {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+.wordmark .up:hover { color: var(--ink); }
+.wordmark a, footer nav a, .theme-toggle { position: relative; }
+.wordmark a::after, footer nav a::after, .theme-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -0.85rem -0.5rem;
+}
+
+/* ---------- hero ---------- */
+
+.hero {
+  padding: clamp(2rem, 4.5vw, 3.25rem) clamp(1.25rem, 5vw, 4rem) clamp(1.5rem, 3vw, 2.25rem);
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.hero h1 {
+  font-family: 'Archivo', sans-serif;
+  font-weight: 850;
+  font-size: clamp(2.6rem, 7vw, 5.6rem);
+  line-height: 0.96;
+  letter-spacing: -0.025em;
+  max-width: 20ch;
+}
+.hero-sub {
+  margin-top: clamp(1.1rem, 2.2vw, 1.6rem);
+  font-size: clamp(1.05rem, 2vw, 1.3rem);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  text-wrap: balance;
+}
+.hero-sub strong { color: var(--ink); font-weight: 600; }
+
+/* ---------- sections ---------- */
+
+.section {
+  padding: clamp(2.5rem, 6vw, 4.5rem) clamp(1.25rem, 5vw, 4rem);
+  border-top: 1px solid var(--rule);
+}
+.section-inner { max-width: 1200px; margin: 0 auto; }
+.instrument-head {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 0.9rem;
+}
+/* Circled instrument number — one inline SVG per section, identical
+   geometry; only the numeral in <text> changes. Colour is currentColor
+   so it follows the theme without extra rules. */
+.inst-num {
+  width: clamp(1.4rem, 2.8vw, 2rem);
+  height: clamp(1.4rem, 2.8vw, 2rem);
+  color: var(--ink-faint);
+  flex-shrink: 0;
+  align-self: center;
+}
+.inst-num circle { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.inst-num text {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 500;
+  fill: currentColor;
+}
+h2 {
+  font-family: 'Archivo', sans-serif;
+  font-weight: 800;
+  font-size: clamp(1.7rem, 4vw, 2.6rem);
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.section-copy { margin-top: clamp(1.25rem, 3vw, 2rem); max-width: 44rem; }
+.section-copy p { color: var(--ink-soft); margin-bottom: 1rem; }
+.section-copy p strong { color: var(--ink); font-weight: 600; }
+.section-copy p:last-child { margin-bottom: 0; }
+
+/* ---------- link list (doors) ---------- */
+
+.instrument-body {
+  margin-top: clamp(2rem, 4vw, 3rem);
+  display: grid;
+  grid-template-columns: minmax(0, 32rem) minmax(0, 26rem);
+  gap: clamp(1.75rem, 5vw, 4.5rem);
+  justify-content: space-between;
+}
+@media (max-width: 760px) {
+  .instrument-body { grid-template-columns: 1fr; }
+}
+.instrument-links { align-self: start; }
+.instrument-links h3 {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-weight: 500;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 0.9rem;
+}
+.link-list { list-style: none; }
+.link-list li { border-top: 1px solid var(--rule); }
+.link-list li:last-child { border-bottom: 1px solid var(--rule); }
+.link-list a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.85rem 0.1rem;
+  text-decoration: none;
+}
+.link-list a:hover .link-title { text-decoration: underline; text-underline-offset: 0.18em; }
+.link-title { font-weight: 600; font-size: 1rem; }
+.link-desc {
+  font-size: 0.82rem;
+  color: var(--ink-faint);
+  text-align: right;
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .link-list a { flex-direction: column; gap: 0.15rem; }
+  .link-desc { text-align: left; }
+}
+
+/* ---------- docs: tables & code ---------- */
+
+.doc-table { width: 100%; border-collapse: collapse; margin-top: 1.4rem; font-size: 0.92rem; }
+.doc-table th {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-weight: 500;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  text-align: left;
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.doc-table td {
+  padding: 0.7rem 0.75rem 0.7rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.doc-table td:first-child { white-space: nowrap; }
+.doc-table .mono { font-size: 0.82rem; }
+.doc-table .endpoint { color: var(--accent); }
+@media (max-width: 560px) {
+  .doc-table { font-size: 0.84rem; }
+  .doc-table td:first-child { white-space: normal; }
+  .doc-table th, .doc-table td { overflow-wrap: anywhere; }
+}
+
+pre.code {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  background: var(--canvas-raised);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  margin: 0.9rem 0 1.4rem;
+  color: var(--ink);
+}
+pre.code .c { color: var(--ink-faint); }
+
+.method {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  padding: 0.12rem 0.45rem;
+  border-radius: 2px;
+  background: var(--rule);
+  color: var(--ink-soft);
+}
+.method.post { color: oklch(0.45 0.12 155); background: oklch(0.62 0.15 155 / 0.13); }
+.method.get  { color: var(--accent); background: color-mix(in oklch, var(--accent) 12%, transparent); }
+
+/* ---------- footer ---------- */
+
+footer {
+  border-top: 1px solid var(--rule);
+  padding: clamp(1.75rem, 4vw, 2.75rem) clamp(1.25rem, 5vw, 4rem);
+}
+.foot-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.foot-copy { font-size: 0.85rem; color: var(--ink-faint); }
+.foot-copy a { color: inherit; }
+footer nav { display: flex; gap: 1.25rem; font-size: 0.8rem; align-items: baseline; }
+footer nav a {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+footer nav a:hover { color: var(--ink); }
+.theme-toggle {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle::before { content: '◦ '; color: var(--rule-strong); }
+
+/* ---------- entrance ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .rise-1 { animation-delay: 0.05s; }
+  .rise-2 { animation-delay: 0.16s; }
+  .rise-3 { animation-delay: 0.28s; }
+  @keyframes rise {
+    to { opacity: 1; transform: none; }
+  }
+}

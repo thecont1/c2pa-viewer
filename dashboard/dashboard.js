@@ -67,9 +67,11 @@ function welcomeView() {
       </div>
       <h3>C2PA rate card</h3>
       <table class="kv-table">
-        <tr><th>Operation</th><th>Price</th></tr>
+        <thead><tr><th>Operation</th><th>Price</th></tr></thead>
+        <tbody>
         <tr><td>Sync verify — <span class="mono">POST /v1/verify</span>, <span class="mono">GET /v1/verify/mini</span></td><td>$0.0004 per image</td></tr>
         <tr><td>Async verify — <span class="mono">POST /v1/jobs</span></td><td>$0.002 per image</td></tr>
+        </tbody>
       </table>
       <p class="dash-muted">Authenticate with <span class="mono">Authorization: Bearer creds_live_…</span>. Sync verifications over 20&nbsp;MiB and slow fetches use async jobs (up to the per-key cap).</p>
     </div>
@@ -174,21 +176,25 @@ async function dashboardView() {
     <div class="dash-card">
       <h2>Monthly history</h2>
       ${months.length ? `<table class="kv-table">
-        <tr><th>Month</th><th>Verifications</th><th>Bytes processed</th></tr>
+        <thead><tr><th>Month</th><th>Verifications</th><th>Bytes processed</th></tr></thead>
+        <tbody>
         ${months.map((m) => `<tr><td class="mono">${esc(m.month)}</td><td>${fmtInt(m.verify_count)}</td><td>${fmtBytes(m.bytes_total)}</td></tr>`).join('')}
+        </tbody>
       </table>` : '<p class="dash-muted">No usage yet.</p>'}
     </div>
 
     <div class="dash-card">
       <h2>Recent jobs</h2>
       ${jobRows.length ? `<table class="kv-table">
-        <tr><th>Job</th><th>File</th><th>Status</th><th>Created</th></tr>
+        <thead><tr><th>Job</th><th>File</th><th>Status</th><th>Created</th></tr></thead>
+        <tbody>
         ${jobRows.map((j) => `<tr>
           <td class="mono">${esc(j.job_id.slice(0, 16))}…</td>
           <td>${esc(j.filename || '—')}</td>
           <td><span class="badge badge-${esc(j.status)}">${esc(j.status)}</span></td>
           <td class="dash-muted">${esc((j.created_at || '').slice(0, 16).replace('T', ' '))}</td>
         </tr>`).join('')}
+        </tbody>
       </table>` : '<p class="dash-muted">No async jobs yet — use POST /v1/jobs for large files.</p>'}
     </div>
 

@@ -3,22 +3,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>API Dashboard — C2PA Viewer</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>API dashboard — c2pa.creds.im</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/dashboard/dashboard.css">
 </head>
 <body>
 <header class="dash-header">
-  <a class="dash-brand" href="/">C2PA Viewer <span class="dash-brand-sub">API Dashboard</span></a>
+  <a class="dash-brand" href="/">c2pa.creds.im <span class="dash-brand-sub">API dashboard</span></a>
   <nav class="dash-nav">
     <a href="/docs">Docs</a>
     <a href="/app/">Viewer</a>
+    <button class="nav-theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
     <button id="nav-signout" class="btn btn-quiet" hidden>Sign out</button>
   </nav>
 </header>
 
+<h1 class="sr-only">API dashboard</h1>
 <main id="app" class="dash-main">
   <div class="dash-loading">Loading…</div>
 </main>

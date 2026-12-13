@@ -3,16 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <!-- base href removed: assets resolve relative to the page path so the
          app works at the domain root and under any path prefix (e.g. /c2pa/) -->
-    <title>Image Metadata Viewer</title>
+    <title>Content Credentials Verifier — c2pa.creds.im</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
     <div class="container">
+        <h1 class="sr-only">Content Credentials Verifier</h1>
         <!-- Main Image Area -->
         <div class="main-content full-drop-zone" id="dropZone">
             <div class="image-container">
@@ -85,7 +88,7 @@
             
             <!-- Image Title Header -->
             <div class="image-title-header" id="imageTitleHeader">
-                <h1 class="image-title" id="imageTitle"></h1>
+                <h2 class="image-title" id="imageTitle"></h2>
                 <p class="image-caption" id="imageCaption"></p>
             </div>
                 

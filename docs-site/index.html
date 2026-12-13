@@ -3,17 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>API Documentation — C2PA Viewer</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>API docs — c2pa.creds.im</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css">
 <style>
 body { background: var(--color-bg-primary); }
 .docs-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-5) var(--space-8); background: var(--color-bg-card); border-bottom: 1px solid var(--color-border); }
-.docs-brand { font-weight: 700; font-size: 1.05rem; color: var(--color-text-primary); text-decoration: none; }
+.docs-brand { font-family: var(--font-display); letter-spacing: -0.01em; font-weight: 700; font-size: 1.05rem; color: var(--color-text-primary); text-decoration: none; }
 .docs-brand span { font-weight: 500; color: var(--color-text-secondary); margin-left: var(--space-2); font-size: 0.85rem; }
-.docs-nav { display: flex; gap: var(--space-5); }
-.docs-nav a { color: var(--color-text-secondary); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+.docs-nav { display: flex; align-items: center; gap: var(--space-5); }
+.docs-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-text-secondary); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
 .docs-nav a:hover { color: var(--color-text-primary); }
 .docs-layout { display: grid; grid-template-columns: 220px 1fr; max-width: 1100px; margin: 0 auto; padding: var(--space-8) var(--space-6); gap: var(--space-8); }
 .docs-toc { position: sticky; top: var(--space-6); align-self: start; font-size: 0.85rem; }
@@ -21,8 +23,8 @@ body { background: var(--color-bg-primary); }
 .docs-toc a:hover { color: var(--color-text-primary); }
 .docs-toc .toc-h3 { padding-left: var(--space-4); font-size: 0.8rem; }
 .docs-content { min-width: 0; }
-.docs-content h1 { font-size: 1.6rem; margin: 0 0 var(--space-4); }
-.docs-content h2 { font-size: 1.2rem; margin: var(--space-12) 0 var(--space-4); padding-top: var(--space-6); border-top: 1px solid var(--color-border); }
+.docs-content h1 { font-family: var(--font-display); letter-spacing: -0.01em; font-size: 1.6rem; margin: 0 0 var(--space-4); }
+.docs-content h2 { font-family: var(--font-display); letter-spacing: -0.01em; font-size: 1.2rem; margin: var(--space-12) 0 var(--space-4); padding-top: var(--space-6); border-top: 1px solid var(--color-border); }
 .docs-content h2:first-of-type { border-top: none; padding-top: 0; margin-top: var(--space-6); }
 .docs-content h3 { font-size: 1rem; margin: var(--space-8) 0 var(--space-3); }
 .docs-content p, .docs-content li { font-size: 0.9rem; line-height: 1.65; color: var(--color-text-primary); }
@@ -39,15 +41,27 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 .docs-table th { color: var(--color-text-secondary); font-weight: 600; font-size: 0.8rem; }
 .callout { background: var(--color-info-light); border-left: 3px solid var(--color-info); padding: var(--space-4) var(--space-5); border-radius: 0 var(--radius-md) var(--radius-md) 0; margin: var(--space-4) 0; font-size: 0.875rem; }
 .callout-warning { background: var(--color-warning-light); border-left-color: var(--color-warning); }
-@media (max-width: 800px) { .docs-layout { grid-template-columns: 1fr; } .docs-toc { position: static; } }
+@media (max-width: 800px) {
+  .docs-layout { grid-template-columns: 1fr; }
+  .docs-toc { position: static; }
+  .docs-table th, .docs-table td { overflow-wrap: anywhere; }
+  .docs-table code { overflow-wrap: anywhere; word-break: break-word; }
+}
+@media (max-width: 520px) {
+  .docs-layout { padding-left: var(--space-4); padding-right: var(--space-4); }
+  table.docs-table { font-size: 0.78rem; }
+  .docs-table th, .docs-table td { padding: var(--space-2) var(--space-2); }
+  pre { font-size: 0.74rem; }
+}
 </style>
 </head>
 <body>
 <header class="docs-header">
-  <a class="docs-brand" href="/">C2PA Viewer <span>API Documentation</span></a>
+  <a class="docs-brand" href="/">c2pa.creds.im <span>API docs</span></a>
   <nav class="docs-nav">
     <a href="/dashboard">Dashboard</a>
     <a href="/app/">Viewer</a>
+    <button class="nav-theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
   </nav>
 </header>
 
@@ -85,10 +99,14 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <h2 id="authentication">Authentication</h2>
 <p>Every endpoint except the public ones uses a bearer key: <code>Authorization: Bearer creds_live_…</code></p>
 <table class="docs-table">
+<thead>
 <tr><th>Key kind</th><th>Prefix</th><th>Behavior</th></tr>
+</thead>
+<tbody>
 <tr><td>creds.im account</td><td><code>creds_live_</code></td><td>Production. Spend is metered against the shared prepaid wallet at <a href="https://billing.creds.im">billing.creds.im</a>.</td></tr>
 <tr><td>Live (legacy)</td><td><code>c2pa_live_</code></td><td>Existing keys keep working on their original monthly quota. Key management stays on <a href="/dashboard">the dashboard</a>.</td></tr>
 <tr><td>Test</td><td><code>c2pa_test_</code></td><td>Sandbox — only accepts the fixture corpus, never metered.</td></tr>
+</tbody>
 </table>
 <p>Keys are shown <strong>exactly once</strong> at creation — only their hash is stored. Lost keys cannot be recovered; rotate or revoke them at <a href="https://billing.creds.im">billing.creds.im</a> (legacy <code>c2pa_</code> keys: <code>POST /v1/key/rotate</code> needs the current key, so protect it).</p>
 <p>Rate limit: <strong>60 requests/minute per key</strong> (429 <code>rate_limited</code> with <code>Retry-After</code>).</p>
@@ -96,9 +114,13 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <h2 id="pricing">Pricing &amp; credits</h2>
 <p><code>creds_live_</code> keys draw from a prepaid credit balance shared across every creds.im service. Every account gets <strong>$1 free credit each month</strong>; top up anytime with prepaid packs at <a href="https://billing.creds.im">billing.creds.im</a>. Prices below are the c2pa rate card:</p>
 <table class="docs-table">
+<thead>
 <tr><th>Operation</th><th>Price</th><th>Charged when</th></tr>
+</thead>
+<tbody>
 <tr><td>Sync verify — <code>POST /v1/verify</code>, <code>GET /v1/verify/mini</code></td><td>$0.0004 per image</td><td>The verification succeeds</td></tr>
 <tr><td>Async verify — <code>POST /v1/jobs</code></td><td>$0.002 per image</td><td>The job is accepted (a job that later fails is not refunded)</td></tr>
+</tbody>
 </table>
 <p>Insufficient balance returns <strong>402 <code>insufficient_credits</code></strong> with the remaining <code>available_micros</code> — top up at <a href="https://billing.creds.im">billing.creds.im</a>. Legacy <code>c2pa_</code> keys are unaffected: they keep their monthly quota and answer 429 <code>quota_exceeded</code> on exhaustion.</p>
 
@@ -138,11 +160,15 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <h2 id="keys">Key management</h2>
 <p>The endpoints below manage <strong>legacy <code>c2pa_</code> keys</strong>. <code>creds_live_</code> keys are managed at <a href="https://billing.creds.im">billing.creds.im</a> — create, rotate, revoke, view usage and top up there; the endpoints below return 403 for account keys (job submission and polling still work).</p>
 <table class="docs-table">
+<thead>
 <tr><th>Endpoint</th><th>Purpose</th></tr>
+</thead>
+<tbody>
 <tr><td><span class="method method-get">GET</span><span class="endpoint">/v1/key</span></td><td>Metadata, tier, billing status, current-month usage</td></tr>
 <tr><td><span class="method method-get">GET</span><span class="endpoint">/v1/usage</span></td><td>Monthly usage history (12 months)</td></tr>
 <tr><td><span class="method method-post">POST</span><span class="endpoint">/v1/key/rotate</span></td><td>Successor key, effective immediately, no overlap window</td></tr>
 <tr><td><span class="method method-post">POST</span><span class="endpoint">/v1/key/revoke</span></td><td>Permanent revocation</td></tr>
+</tbody>
 </table>
 <p>Rotation inherits tier, quota, scopes and the Stripe billing linkage — a rotated paid key never loses its subscription.</p>
 
@@ -155,18 +181,25 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <h2 id="mcp">MCP server</h2>
 <p>The API is also an MCP server at <code>POST /mcp</code> (streamable HTTP, bearer key). Tools:</p>
 <table class="docs-table">
+<thead>
 <tr><th>Tool</th><th>Purpose</th></tr>
+</thead>
+<tbody>
 <tr><td><code>verify_image</code></td><td>Compact trust card for a url or base64 image</td></tr>
 <tr><td><code>verify_image_detailed</code></td><td>Full VerifyResult</td></tr>
 <tr><td><code>submit_verification_job</code> / <code>get_verification_job</code></td><td>Async pipeline from MCP clients</td></tr>
 <tr><td><code>explain_validation_code</code></td><td>Human meaning of any validator code</td></tr>
 <tr><td><code>list_trust_lists</code></td><td>Trust-list provenance</td></tr>
+</tbody>
 </table>
 
 <h2 id="errors">Errors</h2>
 <p>Every error is <a href="https://www.rfc-editor.org/rfc/rfc9457">RFC 9457</a> <code>application/problem+json</code> with a machine-readable <code>code</code>:</p>
 <table class="docs-table">
+<thead>
 <tr><th>Status</th><th>code</th><th>Meaning</th></tr>
+</thead>
+<tbody>
 <tr><td>401</td><td><code>unauthorized</code></td><td>Missing/malformed/unknown key</td></tr>
 <tr><td>403</td><td><code>forbidden</code></td><td>Revoked key, sandbox violation, Turnstile failure</td></tr>
 <tr><td>404</td><td><code>job_not_found</code></td><td>Unknown job — or another key's job (ownership isolation)</td></tr>
@@ -178,6 +211,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <tr><td>429</td><td><code>rate_limited</code> / <code>quota_exceeded</code></td><td>Per-minute limit / legacy monthly quota</td></tr>
 <tr><td>502</td><td><code>upstream_fetch_failed</code></td><td>The asset URL could not be fetched</td></tr>
 <tr><td>503</td><td><code>billing_unavailable</code></td><td>The creds.im billing service could not be reached — retry</td></tr>
+</tbody>
 </table>
 
 <h2 id="sdks">SDKs</h2>
