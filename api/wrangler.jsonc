@@ -80,6 +80,16 @@
       }
     ]
   },
+  "services": [
+    {
+      // Shared prepaid credit wallet for every creds.im service. Named
+      // entrypoint — reachable only through this binding, never on the
+      // public fetch handler.
+      "binding": "BILLING",
+      "service": "creds-billing",
+      "entrypoint": "BillingRPC"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {

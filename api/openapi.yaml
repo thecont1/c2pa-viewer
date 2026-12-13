@@ -12,8 +12,9 @@ info:
     the production deployment; until then treat every path as relative to this
     server's `/v1` base.
 
-    Authentication uses bearer API keys (`Authorization: Bearer c2pa_live_…`).
-    `c2pa_test_…` keys run against the sandbox and never bill quota.
+    Authentication uses bearer API keys (`Authorization: Bearer creds_live_…`
+    for creds.im accounts; legacy `c2pa_live_…` keys keep their monthly quota
+    and `c2pa_test_…` keys run against the sandbox and never bill quota).
 
     All error responses use `application/problem+json` (RFC 9457) with an
     additional machine-readable `code` member.
@@ -399,6 +400,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/InsufficientCredits'
         '403':
           $ref: '#/components/responses/Forbidden'
         '413':
@@ -462,6 +465,8 @@ paths:
                     more: https://c2pa.creds.im/?uri=https%3A%2F%2Fexample.com%2Fplain.jpg
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/InsufficientCredits'
         '403':
           $ref: '#/components/responses/Forbidden'
         '413':
@@ -562,6 +567,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/InsufficientCredits'
         '403':
           $ref: '#/components/responses/Forbidden'
         '413':
@@ -676,41 +683,25 @@ paths:
   /signup/free:
     post:
       tags: [keys]
-      summary: Create a free-tier API key (self-service signup)
+      summary: Retired — free-tier self-service signup moved to creds.im
       operationId: signupFree
       security: []
       description: |
-        The single unauthenticated write surface. Requires a Cloudflare
-        Turnstile token; per-IP rate limited. The plaintext key is returned
-        exactly once — only its hash is stored.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [turnstile_token]
-              properties:
-                turnstile_token: { type: string }
-                name: { type: string, maxLength: 120 }
+        Free `c2pa_` keys are no longer issued. API access now uses one
+        creds.im account across every creds.im service — $1 free credit
+        monthly, prepaid packs — created at https://billing.creds.im.
       responses:
-        '201':
-          description: Key created. Store the plaintext — it is never shown again.
+        '410':
+          description: Signup retired.
           content:
-            application/json:
-              schema:
-                type: object
-                required: [key, display_prefix, tier, quota_monthly, created_at]
-                properties:
-                  key: { type: string, example: c2pa_live_… }
-                  display_prefix: { type: string }
-                  tier: { type: string, enum: [free] }
-                  quota_monthly: { type: integer, example: 500 }
-                  created_at: { type: string }
-                  notice: { type: string }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '422': { $ref: '#/components/responses/Unprocessable' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/gone
+                title: Gone
+                status: 410
+                code: gone
+                detail: 'Create a creds.im account at https://billing.creds.im'
   /key:
     get:
       tags: [keys]
@@ -802,134 +793,6 @@ paths:
                   display_prefix: { type: string }
                   revoked_at: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
-  /billing/checkout:
-    post:
-      tags: [billing]
-      summary: Create a Stripe checkout session for a paid tier
-      operationId: createCheckout
-      security: []
-      description: |
-        Optional bearer auth: an authenticated key upgrades in place (the
-        plaintext never changes); an anonymous caller starts the keyless
-        new-customer flow (Turnstile required) and reveals the key once at
-        /billing/reveal after payment. 503 billing_not_configured when the
-        deployment has no billing provider attached.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [tier]
-              properties:
-                tier: { type: string, enum: [sync_only, sync_async] }
-                units:
-                  type: integer
-                  minimum: 1
-                  maximum: 100
-                  default: 1
-                  description: >-
-                    Quota units — quota_monthly = units x 10,000 (sync_only) or
-                    units x 25,000 (sync_async). Changeable later via the
-                    customer portal's quantity selector.
-                period:
-                  type: string
-                  enum: [month, year]
-                  default: month
-                turnstile_token: { type: string }
-      responses:
-        '201':
-          description: Checkout session created — redirect the user to checkout_url.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  checkout_url: { type: string }
-                  session_id: { type: string }
-        '422': { $ref: '#/components/responses/Unprocessable' }
-        '503':
-          description: Billing not configured.
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /billing/reveal:
-    get:
-      tags: [billing]
-      summary: Reveal the key provisioned by a keyless checkout (exactly once)
-      operationId: revealKey
-      security: []
-      parameters:
-        - name: session_id
-          in: query
-          required: true
-          schema: { type: string }
-      description: |
-        Verifies the checkout session with Stripe, provisions the key in that
-        instant, and returns the plaintext in the same response — plaintext
-        never rests at storage. The first successful reveal wins; every later
-        attempt is 410.
-      responses:
-        '201':
-          description: Key provisioned and revealed. Store it now.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  key: { type: string }
-                  display_prefix: { type: string }
-                  tier: { type: string }
-                  quota_monthly: { type: integer }
-                  created_at: { type: string }
-                  notice: { type: string }
-        '402':
-          description: Checkout session not yet paid.
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-        '410':
-          description: Key already revealed.
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /billing/portal:
-    post:
-      tags: [billing]
-      summary: Create a Stripe customer portal session for the calling key
-      operationId: createPortal
-      responses:
-        '200':
-          description: Portal session — redirect the user to portal_url.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  portal_url: { type: string }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '422': { $ref: '#/components/responses/Unprocessable' }
-  /billing/webhook:
-    post:
-      tags: [billing]
-      summary: Stripe webhook receiver (signature-authenticated)
-      operationId: stripeWebhook
-      security: []
-      description: |
-        Server-to-server endpoint for Stripe events. Authentication is the
-        Stripe-Signature header — callers cannot use this endpoint without the
-        webhook signing secret. Handles tier upgrades, downgrades and
-        payment-failure lifecycle.
-      responses:
-        '200':
-          description: Event acknowledged.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  received: { type: boolean }
-        '401': { $ref: '#/components/responses/Unauthorized' }
 webhooks:
   jobCompleted:
     post:
@@ -971,8 +834,12 @@ components:
       type: http
       scheme: bearer
       description: |
-        `Authorization: Bearer c2pa_live_…` for production keys,
-        `c2pa_test_…` for sandbox keys.
+        `Authorization: Bearer creds_live_…` — a creds.im account key;
+        spend is metered against the shared prepaid wallet at
+        https://billing.creds.im (which also owns account, usage and key
+        management for these keys). Legacy `c2pa_live_…` keys keep their
+        monthly quota; `c2pa_test_…` keys run against the sandbox and
+        never bill quota.
   parameters:
     Include:
       name: include
@@ -1130,6 +997,28 @@ components:
             title: Internal Server Error
             status: 500
             code: internal_error
+    InsufficientCredits:
+      description: >-
+        A creds.im account key whose prepaid wallet cannot cover the
+        reservation — top up at https://billing.creds.im. Never returned
+        for legacy c2pa_ keys (they answer 429 quota_exceeded instead).
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - type: object
+                properties:
+                  available_micros:
+                    type: [integer, 'null']
+                    description: Remaining wallet balance in micro-USD at rejection time.
+          example:
+            type: https://c2pa.creds.im/problems/insufficient_credits
+            title: Payment Required
+            status: 402
+            code: insufficient_credits
+            detail: 'Not enough creds.im credit — top up at https://billing.creds.im'
+            available_micros: 0
   schemas:
     Code:
       type: object
@@ -1461,5 +1350,9 @@ components:
             - job_not_found
             - result_expired
             - internal_error
+            - gone
+            - conflict
+            - insufficient_credits
+            - billing_unavailable
         detail: { type: string }
         instance: { type: string, format: uri }

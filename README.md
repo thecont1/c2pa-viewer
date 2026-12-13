@@ -52,15 +52,18 @@ expensive.
 
 ### Pricing
 
-| Tier | Price | Verifications / month |
-|---|---|---|
-| Free | $0 | 500 — sync only |
-| Sync Only | $3.99/mo or $44.99/yr per 10,000 | buy in multiples |
-| Sync+Async | $9.99/mo or $99.99/yr per 25,000 | adds async jobs + webhooks |
+API access uses one [creds.im](https://billing.creds.im) account across
+every service — $1 free credit monthly, prepaid packs, pay per image:
 
-Self-service signup, usage meters, and billing live at
-[creds.im/dashboard](https://c2pa.creds.im/dashboard/).
-Full API documentation: [creds.im/docs](https://c2pa.creds.im/docs/).
+| Operation | Price |
+|---|---|
+| Sync verify (`POST /v1/verify`, `GET /v1/verify/mini`) | $0.0004 per image |
+| Async verify (`POST /v1/jobs`) | $0.002 per image |
+
+Accounts, keys, usage and top-ups live at
+[billing.creds.im](https://billing.creds.im); legacy `c2pa_` keys keep
+their original monthly quota. Full API documentation:
+[creds.im/docs](https://c2pa.creds.im/docs/).
 
 ## For engineers
 

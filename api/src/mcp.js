@@ -13,6 +13,7 @@ import * as z from 'zod/v4';
 
 import { authenticateBearer } from './auth.js';
 import { reserveQuota, releaseQuota } from './quota.js';
+import { reserveCreds, releaseCreds, BillingError } from './creds-billing.js';
 import { problem } from './errors.js';
 import {
     runVerification,
@@ -220,15 +221,31 @@ async function runMeteredVerification(args, context, resultInclude) {
     // once per authenticated /mcp HTTP request in Hono middleware; the quota
     // reservation is necessarily tool-aware and therefore lives here. The
     // commit lands inside runVerification on success; every failure shape
-    // releases in the finally below.
-    let reservation;
-    try {
-        reservation = await reserveQuota(context.env, context.keyRow);
-    } catch (e) {
-        console.error('quota reserve failed:', e);
-        throw toolInputError('Usage store unavailable.');
+    // releases in the finally below. Creds keys reserve/commit/release
+    // against the shared wallet through the BILLING binding instead — the
+    // hold {accountId, reservationId} plays the quota token's role.
+    const isCreds = context.keyKind === 'creds';
+    let quotaToken = null;
+    let credsHold = null;
+    if (isCreds) {
+        try {
+            credsHold = await reserveCreds(context.env, context.presentedKey, 'verify_sync');
+        } catch (e) {
+            if (e instanceof BillingError) throw toolInputError(e.detail);
+            console.error('billing reserve failed:', e);
+            throw toolInputError('Usage store unavailable.');
+        }
+    } else {
+        let reservation;
+        try {
+            reservation = await reserveQuota(context.env, context.keyRow);
+        } catch (e) {
+            console.error('quota reserve failed:', e);
+            throw toolInputError('Usage store unavailable.');
+        }
+        if (!reservation) throw toolInputError(`Monthly quota of ${context.keyRow.quota_monthly} verifications exhausted.`);
+        quotaToken = reservation.token;
     }
-    if (!reservation) throw toolInputError(`Monthly quota of ${context.keyRow.quota_monthly} verifications exhausted.`);
 
     try {
         const input = await acquireToolInput(args, context.env);
@@ -239,10 +256,11 @@ async function runMeteredVerification(args, context, resultInclude) {
             include: resultInclude,
             strip_gps: args.strip_gps,
             keyKind: context.keyKind,
-            quotaToken: reservation.token,
+            quotaToken: isCreds ? credsHold : quotaToken,
         });
     } finally {
-        await releaseQuota(context.env, context.keyRow, reservation.token);
+        if (isCreds) await releaseCreds(context.env, credsHold);
+        else await releaseQuota(context.env, context.keyRow, quotaToken);
     }
 }
 
@@ -333,10 +351,16 @@ function createServer(context) {
             // replay lookup — so a replayed submission recovers its job even
             // when the key has since reached its quota.
             const { idempotency_key: idempotencyKey, include, ...rest } = args;
-            const created = await createJobRecord(context.env, context.keyRow, context.keyKind, {
-                ...rest,
-                ...(include ? { include: include.join(',') } : {}),
-            }, idempotencyKey || null);
+            let created;
+            try {
+                created = await createJobRecord(context.env, context.keyRow, context.keyKind, {
+                    ...rest,
+                    ...(include ? { include: include.join(',') } : {}),
+                }, idempotencyKey || null, context.presentedKey);
+            } catch (e) {
+                if (e instanceof BillingError) throw toolInputError(e.detail);
+                throw e;
+            }
             return jsonResult(created.payload);
         },
     );
@@ -418,6 +442,7 @@ function mcpHandlerFor(c) {
         executionCtx: c.executionCtx,
         keyRow: c.get('keyRow'),
         keyKind: c.get('keyKind'),
+        presentedKey: c.get('presentedKey'),
         trustAnchors: c.get('trustAnchors'),
     };
     return createMcpHandler(() => createServer(context), {
@@ -449,6 +474,7 @@ export async function mcpAuthMw(c, next) {
 
     c.set('keyRow', auth.row);
     c.set('keyKind', auth.kind);
+    c.set('presentedKey', auth.presentedKey);
     await next();
 }
 

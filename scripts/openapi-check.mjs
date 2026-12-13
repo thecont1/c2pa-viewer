@@ -36,6 +36,10 @@ const ALLOWED_WARNINGS = [
   // /openapi.json serves the spec document itself; a 4xx response is not
   // meaningful for it (the document either exists or the route is absent).
   'operation-4xx-response',
+  // POST /signup/free is retired and answers 410 only — a 2xx response would
+  // be a lie. The rule is waived spec-wide because redocly emits only the
+  // rule name; keep an eye on operations that genuinely lack a success path.
+  'operation-2xx-response',
 ];
 
 let failures = 0;

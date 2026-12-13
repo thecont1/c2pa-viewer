@@ -1,7 +1,12 @@
 // API key primitives — pure JS, no workerd/web dependencies, so both the
 // Worker (auth.js) and the admin CLI (scripts/keyctl.mjs) import this module.
 //
-// Key format:  c2pa_live_<32 base62 chars>  /  c2pa_test_<32 base62 chars>
+// Key formats:
+//   c2pa_live_<32 base62> / c2pa_test_<32 base62> — this service's own keys,
+//     looked up in D1 by hash.
+//   creds_live_<32 base62> — a creds.im account key. NOT looked up here:
+//     the account lives at https://billing.creds.im and every call is
+//     authorized + metered through the BILLING service binding instead.
 // Storage:     sha256 hex of the full key in keys.key_hash — plaintext is
 //              never stored nor logged.
 // display_prefix: key kind prefix + first 8 secret chars, e.g.
@@ -48,6 +53,7 @@ export function keyKind(key) {
     if (typeof key !== 'string') return null;
     if (key.startsWith('c2pa_live_')) return 'live';
     if (key.startsWith('c2pa_test_')) return 'test';
+    if (key.startsWith('creds_live_')) return 'creds';
     return null;
 }
 

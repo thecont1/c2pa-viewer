@@ -1,16 +1,11 @@
 // API Dashboard — key-authenticated self-service for the c2pa-verify API.
-// No account layer: the API key IS the credential, stored in localStorage.
+// No account layer: the legacy c2pa_ API key IS the credential, stored in
+// localStorage. New API access uses one creds.im account across every
+// service — billing, usage and key management for creds_live_ keys live at
+// https://billing.creds.im.
 
 const API = 'https://c2pa.creds.im';
-// Cloudflare Turnstile sitekey — production widget 'c2pa-verify-dashboard'
-// (managed mode, domains: creds.im + pages.dev previews + localhost).
-const TURNSTILE_SITEKEY = '0x4AAAAAAGTefC4DoXlf2sZ7';
-
-const TIERS = [
-    { id: 'free', name: 'Free', price: 0, quota: '500', blurb: 'Personal projects and evaluation — sync verification' },
-    { id: 'sync_only', name: 'Sync Only', price: 3.99, annual: 47.99, quota: '10,000', unit: true, blurb: 'Sync verification, sold in multiples of 10,000/month' },
-    { id: 'sync_async', name: 'Sync+Async', price: 9.99, annual: 99.99, quota: '25,000', unit: true, blurb: 'Sync + async jobs with webhooks, sold in multiples of 25,000/month', featured: true },
-];
+const BILLING = 'https://billing.creds.im';
 
 const app = document.getElementById('app');
 const navSignout = document.getElementById('nav-signout');
@@ -64,25 +59,24 @@ function welcomeView() {
     navSignout.hidden = true;
     render(`
     <div class="dash-card">
-      <h2>Verify content authenticity programmatically</h2>
-      <p class="dash-muted">C2PA manifest verification, trust-chain validation, provenance extraction and nutritional-label data — as an API, an async job pipeline, or an MCP server. Pick a tier to get a key in under a minute.</p>
-      <div class="tier-grid">
-        ${TIERS.map((t) => `
-        <div class="tier-card ${t.featured ? 'tier-featured' : ''}">
-          <div class="tier-name">${t.name}</div>
-          <div class="tier-price">$${t.price}<span>/mo</span></div>
-          <div class="tier-quota">${t.quota} verifications / month</div>
-          <p class="dash-muted">${t.blurb}</p>
-          ${t.id === 'free'
-            ? `<button class="btn" data-signup-free>Get a free key</button>`
-            : `<button class="btn" data-checkout="${t.id}">Subscribe — $${t.price}/mo</button>`}
-        </div>`).join('')}
+      <h2>API access</h2>
+      <p class="dash-muted">API access now uses one <strong>creds.im</strong> account across every service — $1 free credit monthly, prepaid packs. Create your account and manage billing, usage and keys there.</p>
+      <div class="dash-row">
+        <a class="btn" href="${BILLING}" target="_blank" rel="noopener">Open billing.creds.im</a>
+        <span class="dash-muted">Works on c2pa and FlatWrite.</span>
       </div>
-      <div id="signup-zone"></div>
+      <h3>C2PA rate card</h3>
+      <table class="kv-table">
+        <tr><th>Operation</th><th>Price</th></tr>
+        <tr><td>Sync verify — <span class="mono">POST /v1/verify</span>, <span class="mono">GET /v1/verify/mini</span></td><td>$0.0004 per image</td></tr>
+        <tr><td>Async verify — <span class="mono">POST /v1/jobs</span></td><td>$0.002 per image</td></tr>
+      </table>
+      <p class="dash-muted">Authenticate with <span class="mono">Authorization: Bearer creds_live_…</span>. Sync verifications over 20&nbsp;MiB and slow fetches use async jobs (up to the per-key cap).</p>
     </div>
     <div class="dash-card">
-      <h2>Already have a key?</h2>
-      <label class="dash-label" for="key-input">Paste your API key</label>
+      <h2>Legacy c2pa_ key</h2>
+      <p class="dash-muted">Existing <span class="mono">c2pa_live_…</span> keys keep working on their original monthly quota — no migration needed. This dashboard manages those keys only; creds.im account keys are managed at <a href="${BILLING}">billing.creds.im</a>.</p>
+      <label class="dash-label" for="key-input">Paste your c2pa_ API key</label>
       <input id="key-input" class="dash-input mono" type="password" placeholder="c2pa_live_…" autocomplete="off">
       <div class="dash-row" style="margin-top: var(--space-4)">
         <button class="btn" id="key-submit">Open dashboard</button>
@@ -98,60 +92,6 @@ function welcomeView() {
         if (r.status === 200) { setKey(k); dashboardView(); }
         else document.getElementById('key-error').innerHTML = errorBox((r.json && r.json.detail) || 'This key is not valid.');
     };
-
-    for (const btn of document.querySelectorAll('[data-signup-free]')) {
-        btn.onclick = () => freeSignupView();
-    }
-    for (const btn of document.querySelectorAll('[data-checkout]')) {
-        btn.onclick = () => paidCheckout(btn.dataset.checkout, btn);
-    }
-}
-
-// ---------------------------------------------------------- signup ----
-
-function freeSignupView() {
-    const zone = document.getElementById('signup-zone');
-    zone.innerHTML = `
-      <h3>Free tier signup</h3>
-      <p class="dash-muted">One verification below — your key appears immediately.</p>
-      <div id="turnstile-box"></div>
-      <div id="signup-status"></div>`;
-    const renderWidget = () => {
-        if (!window.turnstile) { setTimeout(renderWidget, 200); return; }
-        window.turnstile.render('#turnstile-box', {
-            sitekey: TURNSTILE_SITEKEY,
-            callback: async (token) => {
-                document.getElementById('signup-status').innerHTML = '<p class="dash-muted">Creating your key…</p>';
-                const r = await api('/v1/signup/free', { method: 'POST', body: { turnstile_token: token } });
-                if (r.status === 201) keyRevealView(r.json);
-                else document.getElementById('signup-status').innerHTML = errorBox((r.json && r.json.detail) || 'Signup failed — retry.');
-            },
-        });
-    };
-    renderWidget();
-}
-
-async function paidCheckout(tier, btn) {
-    btn.disabled = true;
-    const zone = document.getElementById('signup-zone');
-    zone.innerHTML = `<h3>${esc(tier)} checkout</h3><div id="turnstile-box"></div><div id="signup-status"></div>`;
-    const renderWidget = () => {
-        if (!window.turnstile) { setTimeout(renderWidget, 200); return; }
-        window.turnstile.render('#turnstile-box', {
-            sitekey: TURNSTILE_SITEKEY,
-            callback: async (token) => {
-                document.getElementById('signup-status').innerHTML = '<p class="dash-muted">Opening secure checkout…</p>';
-                const r = await api('/v1/billing/checkout', { method: 'POST', body: { tier, turnstile_token: token } });
-                if (r.status === 201 && r.json && r.json.checkout_url) {
-                    window.location.href = r.json.checkout_url;
-                } else {
-                    document.getElementById('signup-status').innerHTML = errorBox((r.json && r.json.detail) || 'Checkout unavailable.');
-                    btn.disabled = false;
-                }
-            },
-        });
-    };
-    renderWidget();
 }
 
 // ------------------------------------------------------ key reveal ----
@@ -174,29 +114,6 @@ function keyRevealView(data) {
         e.target.textContent = 'Copied';
     };
     document.getElementById('reveal-open').onclick = () => { setKey(data.key); dashboardView(); };
-}
-
-// ---------------------------------------------------- checkout return ----
-
-async function checkoutSuccessView(sessionId) {
-    render(`<div class="dash-card"><h2>Provisioning your key…</h2><p class="dash-muted">Payment confirmed — creating your key. This takes a few seconds.</p><div id="reveal-status"></div></div>`);
-    for (let attempt = 0; attempt < 20; attempt++) {
-        const r = await api(`/v1/billing/reveal?session_id=${encodeURIComponent(sessionId)}`);
-        if (r.status === 201) { keyRevealView(r.json); return; }
-        if (r.status === 422) {
-            // Upgrade checkout — the existing key's tier updates through the
-            // webhook; there is no new key to reveal. The key already stored
-            // in this browser carries the upgrade.
-            dashboardView();
-            return;
-        }
-        if (r.status === 410) {
-            document.getElementById('reveal-status').innerHTML = errorBox('This key was already revealed. If you lost it, rotate it from the dashboard of any copy you still hold — otherwise contact support.');
-            return;
-        }
-        await new Promise((res) => setTimeout(res, 2500));
-    }
-    document.getElementById('reveal-status').innerHTML = errorBox('Provisioning is taking longer than expected — your payment is confirmed. Refresh this page in a minute or contact support.');
 }
 
 // -------------------------------------------------------- dashboard ----
@@ -243,7 +160,6 @@ async function dashboardView() {
       <div class="dash-row">
         <h2 style="margin:0">Usage</h2>
         <span class="badge badge-${esc(k.tier)}">${esc(k.tier)}</span>
-        ${k.billing_status && k.billing_status !== 'none' && k.billing_status !== 'active' ? `<span class="badge badge-${esc(k.billing_status)}">${esc(k.billing_status.replace('_', ' '))}</span>` : ''}
         <div class="dash-spacer"></div>
         <span class="mono dash-muted">${esc(k.display_prefix)}…</span>
       </div>
@@ -252,32 +168,7 @@ async function dashboardView() {
         <span><strong>${fmtInt(u.verify_count)}</strong> of ${k.quota_monthly ? fmtInt(k.quota_monthly) : 'unlimited'} verifications this month</span>
         <span>${fmtBytes(u.bytes_total)} processed</span>
       </div>
-      ${k.quota_monthly && u.verify_count >= k.quota_monthly ? errorBox('Monthly quota exhausted — upgrade for more, or wait for the month to roll over.') : ''}
-    </div>
-
-    <div class="dash-card">
-      <h2>Plan &amp; billing</h2>
-      <div class="dash-row">
-        ${(k.billing_status && k.billing_status !== 'none' && k.billing_status !== 'canceled')
-        ? `<button class="btn" id="portal-btn">Manage billing</button>`
-        : `<div class="upgrade-picker">
-             <label>Tier
-               <select id="up-tier">
-                 <option value="sync_async">Sync+Async — $9.99/mo per 25,000</option>
-                 <option value="sync_only">Sync Only — $3.99/mo per 10,000</option>
-               </select></label>
-             <label>Units
-               <select id="up-units">${[1, 2, 3, 4, 5, 10, 20].map((n) => `<option value="${n}"${n === 1 ? ' selected' : ''}>${n}×</option>`).join('')}</select></label>
-             <label>Period
-               <select id="up-period">
-                 <option value="month">Monthly</option>
-                 <option value="year">Annual — one month free</option>
-               </select></label>
-             <button class="btn" id="up-go">Upgrade</button>
-           </div>
-           <p class="dash-muted" id="up-summary"></p>`}
-      </div>
-      <div id="billing-status"></div>
+      ${k.quota_monthly && u.verify_count >= k.quota_monthly ? errorBox('Monthly quota exhausted — it resets on the UTC month boundary.') : ''}
     </div>
 
     <div class="dash-card">
@@ -312,50 +203,8 @@ async function dashboardView() {
       <div id="keyman-status"></div>
     </div>`);
 
-    const upGo = document.getElementById('up-go');
-    if (upGo) {
-        const summary = document.getElementById('up-summary');
-        const updateSummary = () => {
-            const tier = document.getElementById('up-tier').value;
-            const units = Number(document.getElementById('up-units').value);
-            const period = document.getElementById('up-period').value;
-            const t = TIERS.find((x) => x.id === tier);
-            if (!t) return;
-            const unitQuota = Number(t.quota.replace(/,/g, ''));
-            const price = period === 'year' ? t.annual * units : t.price * units;
-            summary.textContent = `${(unitQuota * units).toLocaleString('en-US')} verifications/month — $${price.toFixed(2)}/${period === 'year' ? 'yr' : 'mo'}`;
-        };
-        for (const id of ['up-tier', 'up-units', 'up-period']) {
-            document.getElementById(id).onchange = updateSummary;
-        }
-        updateSummary();
-        upGo.onclick = () => upgradeFlow(
-            document.getElementById('up-tier').value,
-            key,
-            Number(document.getElementById('up-units').value),
-            document.getElementById('up-period').value,
-        );
-    }
-    const portalBtn = document.getElementById('portal-btn');
-    if (portalBtn) portalBtn.onclick = async () => {
-        portalBtn.disabled = true;
-        const r = await api('/v1/billing/portal', { method: 'POST', key });
-        if (r.status === 200 && r.json && r.json.portal_url) window.location.href = r.json.portal_url;
-        else {
-            document.getElementById('billing-status').innerHTML = errorBox((r.json && r.json.detail) || 'Billing portal unavailable.');
-            portalBtn.disabled = false;
-        }
-    };
     document.getElementById('rotate-btn').onclick = () => rotateFlow(key);
     document.getElementById('revoke-btn').onclick = () => revokeFlow(key);
-}
-
-async function upgradeFlow(tier, key, units = 1, period = 'month') {
-    const zone = document.getElementById('billing-status');
-    zone.innerHTML = '<p class="dash-muted">Opening secure checkout…</p>';
-    const r = await api('/v1/billing/checkout', { method: 'POST', key, body: { tier, units, period } });
-    if (r.status === 201 && r.json && r.json.checkout_url) window.location.href = r.json.checkout_url;
-    else zone.innerHTML = errorBox((r.json && r.json.detail) || 'Checkout unavailable.');
 }
 
 function rotateFlow(key) {
@@ -401,10 +250,6 @@ function revokeFlow(key) {
 navSignout.onclick = () => { sessionGen++; setKey(null); welcomeView(); };
 
 (function boot() {
-    const hash = window.location.hash || '';
-    const m = hash.match(/#\/checkout\/success\?session_id=([^&]+)/);
-    if (m) { checkoutSuccessView(decodeURIComponent(m[1])); return; }
-    if (hash.startsWith('#/checkout/cancel')) { welcomeView(); return; }
     if (getKey()) dashboardView();
     else welcomeView();
 })();

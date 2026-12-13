@@ -8,6 +8,7 @@ import { parseInclude, parseTrust, parseStripGps, apiErrorResponse, displayNameF
 import { validateAssetUrl } from './urlfetch.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 import { chargeQuota, reserveQuota, commitQuota, releaseQuota, quotaLimited } from './quota.js';
+import { reserveCreds, commitCreds, releaseCreds, BillingError, billingProblem } from './creds-billing.js';
 
 export const MAX_JOB_BYTES = 1024 * 1024 * 1024; // 1 GiB — absolute architectural ceiling
 // Default per-job cap for async verification. Async verification costs an
@@ -171,15 +172,19 @@ async function jobCreatedPayload(env, row) {
 }
 
 // Shared REST/MCP creation path. Returns { statusCode, payload, row }.
-export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey) {
+// presentedKey is the raw bearer credential — required only when keyKind is
+// 'creds' (the BILLING binding authorizes against it); ignored otherwise.
+export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey, presentedKey) {
     // The tier gate lives in this shared creation path — the single choke
     // point both REST and MCP must pass through — so the two transports can
     // never drift into different entitlements for the same key. Async work
     // costs an order of magnitude more per verification (container time,
     // object storage, webhook delivery) and the lower tiers are priced for
     // the sync cost curve. Test keys bypass: they exist for integration
-    // testing and are already confined to the fixture corpus.
-    if (keyKind !== 'test' && (!keyRow || keyRow.tier !== 'sync_async')) {
+    // testing and are already confined to the fixture corpus. Creds keys
+    // bypass too: their spend is metered per job through the shared wallet
+    // at the verify_async rate, so the tier ladder does not apply.
+    if (keyKind !== 'test' && keyKind !== 'creds' && (!keyRow || keyRow.tier !== 'sync_async')) {
         throw new ApiError('forbidden', 'async jobs require a Sync+Async tier key — sync verification (POST /v1/verify) is available on all tiers');
     }
     const capBytes = Number.isInteger(keyRow.max_job_bytes) && keyRow.max_job_bytes > 0
@@ -208,7 +213,14 @@ export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey
     // after a transient D1 error is never blocked by an orphaned charge; a
     // concurrent idempotent replay releases rather than double-charging.
     let reservation = { token: null };
-    if (keyKind !== 'test') {
+    let credsHold = null;
+    if (keyKind === 'creds') {
+        // Creds keys reserve against the shared prepaid wallet through the
+        // BILLING binding — same point in the lifecycle as the quota
+        // reserve below (after the idempotent replay check, before the
+        // insert). BillingError propagates to the transport's mapper.
+        credsHold = await reserveCreds(env, presentedKey, 'verify_async');
+    } else if (keyKind !== 'test') {
         try {
             reservation = await reserveQuota(env, keyRow);
         } catch (e) {
@@ -253,10 +265,17 @@ export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey
         // The reservation must be released on every non-inserted path —
         // including the idempotency lookup itself throwing. The replay return
         // above is covered here as well: no charge for a replayed submission.
-        if (!inserted) await releaseQuota(env, keyRow, reservation.token);
+        if (!inserted) {
+            if (keyKind === 'creds') await releaseCreds(env, credsHold);
+            else await releaseQuota(env, keyRow, reservation.token);
+        }
     }
     // The job exists — finalize the charge exactly once.
-    await commitQuota(env, keyRow, reservation.token, 0);
+    if (keyKind === 'creds') {
+        await commitCreds(env, credsHold, 'verify_async', 1);
+    } else {
+        await commitQuota(env, keyRow, reservation.token, 0);
+    }
 
     row = await getJobRow(env.DB, jobId);
     if (input.url) {
@@ -294,10 +313,13 @@ export async function createJobHandler(c) {
     // choke point shared with the MCP transport — not in this handler.
     try {
         const created = await createJobRecord(
-            c.env, c.get('keyRow'), c.get('keyKind'), body, c.req.header('idempotency-key')
+            c.env, c.get('keyRow'), c.get('keyKind'), body, c.req.header('idempotency-key'), c.get('presentedKey')
         );
         return Response.json(created.payload, { status: created.statusCode });
     } catch (e) {
+        if (e instanceof BillingError) {
+            return billingProblem(e);
+        }
         if (e instanceof ApiError) {
             if (e.kind === 'not_configured') {
                 return problem(503, 'internal_error', { detail: 'direct upload not yet configured' });

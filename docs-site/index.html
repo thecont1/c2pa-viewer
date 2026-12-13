@@ -55,12 +55,12 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <nav class="docs-toc">
   <a href="#quickstart">Quickstart</a>
   <a href="#authentication">Authentication</a>
-  <a href="#tiers">Tiers &amp; quotas</a>
+  <a href="#pricing">Pricing &amp; credits</a>
   <a href="#verify">Verify synchronously</a>
   <a href="#jobs">Async jobs</a>
   <a href="#webhooks">Webhooks</a>
   <a href="#keys">Key management</a>
-  <a href="#billing">Billing</a>
+  <a href="#billing">Billing &amp; accounts</a>
   <a href="#trust">Trust lists</a>
   <a href="#mcp">MCP server</a>
   <a href="#errors">Errors</a>
@@ -74,35 +74,33 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <p><strong>Base URL:</strong> <code>https://c2pa.creds.im</code> &nbsp;·&nbsp; <strong>OpenAPI 3.1:</strong> <code>GET /v1/openapi.json</code></p>
 
 <h2 id="quickstart">Quickstart</h2>
-<p>1. Get a free key at the <a href="/dashboard">dashboard</a> (500 verifications/month, no card required) or programmatically:</p>
-<pre><code>curl -X POST https://c2pa.creds.im/v1/signup/free \
-  -H 'content-type: application/json' \
-  -d '{"turnstile_token": "&lt;token from the Turnstile widget&gt;"}'</code></pre>
+<p>1. Create a <strong>creds.im</strong> account at <a href="https://billing.creds.im">billing.creds.im</a> — one account covers every creds.im service, with $1 free credit monthly and prepaid packs. Copy your <code>creds_live_…</code> key from the account page.</p>
 <p>2. Verify an image:</p>
 <pre><code>curl -X POST https://c2pa.creds.im/v1/verify \
-  -H "authorization: Bearer c2pa_live_…" \
+  -H "authorization: Bearer creds_live_…" \
   -H 'content-type: application/json' \
   -d '{"url": "https://example.com/photo.jpg"}'</code></pre>
 <p>3. Read the verdict: <code>status</code> is one of <code>trusted</code>, <code>valid_untrusted</code>, <code>invalid</code>, <code>unverified</code>.</p>
 
 <h2 id="authentication">Authentication</h2>
-<p>Every endpoint except the public ones uses a bearer key: <code>Authorization: Bearer c2pa_live_…</code></p>
+<p>Every endpoint except the public ones uses a bearer key: <code>Authorization: Bearer creds_live_…</code></p>
 <table class="docs-table">
 <tr><th>Key kind</th><th>Prefix</th><th>Behavior</th></tr>
-<tr><td>Live</td><td><code>c2pa_live_</code></td><td>Production. Counted against monthly quota.</td></tr>
+<tr><td>creds.im account</td><td><code>creds_live_</code></td><td>Production. Spend is metered against the shared prepaid wallet at <a href="https://billing.creds.im">billing.creds.im</a>.</td></tr>
+<tr><td>Live (legacy)</td><td><code>c2pa_live_</code></td><td>Existing keys keep working on their original monthly quota. Key management stays on <a href="/dashboard">the dashboard</a>.</td></tr>
 <tr><td>Test</td><td><code>c2pa_test_</code></td><td>Sandbox — only accepts the fixture corpus, never metered.</td></tr>
 </table>
-<p>Keys are shown <strong>exactly once</strong> at creation — only their SHA-256 hash is stored. Lost keys cannot be recovered; rotate instead (<code>POST /v1/key/rotate</code> needs the current key, so protect it).</p>
+<p>Keys are shown <strong>exactly once</strong> at creation — only their hash is stored. Lost keys cannot be recovered; rotate or revoke them at <a href="https://billing.creds.im">billing.creds.im</a> (legacy <code>c2pa_</code> keys: <code>POST /v1/key/rotate</code> needs the current key, so protect it).</p>
 <p>Rate limit: <strong>60 requests/minute per key</strong> (429 <code>rate_limited</code> with <code>Retry-After</code>).</p>
 
-<h2 id="tiers">Tiers &amp; quotas</h2>
+<h2 id="pricing">Pricing &amp; credits</h2>
+<p><code>creds_live_</code> keys draw from a prepaid credit balance shared across every creds.im service. Every account gets <strong>$1 free credit each month</strong>; top up anytime with prepaid packs at <a href="https://billing.creds.im">billing.creds.im</a>. Prices below are the c2pa rate card:</p>
 <table class="docs-table">
-<tr><th>Tier</th><th>Price</th><th>Verifications / month</th><th>Async jobs</th></tr>
-<tr><td>Free</td><td>$0</td><td>500</td><td>No — sync only</td></tr>
-<tr><td>Sync Only</td><td>$3.99/mo or $44.99/yr per unit</td><td>10,000 per unit, in multiples up to 100×</td><td>No — sync only</td></tr>
-<tr><td>Sync+Async</td><td>$9.99/mo or $99.99/yr per unit</td><td>25,000 per unit, in multiples up to 100×</td><td>Yes</td></tr>
+<tr><th>Operation</th><th>Price</th><th>Charged when</th></tr>
+<tr><td>Sync verify — <code>POST /v1/verify</code>, <code>GET /v1/verify/mini</code></td><td>$0.0004 per image</td><td>The verification succeeds</td></tr>
+<tr><td>Async verify — <code>POST /v1/jobs</code></td><td>$0.002 per image</td><td>The job is accepted (a job that later fails is not refunded)</td></tr>
 </table>
-<p>Quotas are hard caps enforced atomically per key. A verification counts when it succeeds (sync) or is accepted (async jobs); failed verifications and every test-key call are free. Exhaustion returns 429 <code>quota_exceeded</code>; the count resets on the UTC month boundary. Job submissions charge at acceptance — a job that later fails is not refunded.</p>
+<p>Insufficient balance returns <strong>402 <code>insufficient_credits</code></strong> with the remaining <code>available_micros</code> — top up at <a href="https://billing.creds.im">billing.creds.im</a>. Legacy <code>c2pa_</code> keys are unaffected: they keep their monthly quota and answer 429 <code>quota_exceeded</code> on exhaustion.</p>
 
 <h2 id="verify">Verify synchronously</h2>
 <p><span class="method method-post">POST</span><span class="endpoint">/v1/verify</span></p>
@@ -125,7 +123,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <li><strong>Direct upload</strong>: omit <code>url</code> — the response is <code>awaiting_upload</code> with a presigned PUT session; upload the bytes, R2 notifies the pipeline automatically</li>
 </ul>
 <pre><code>curl -X POST https://c2pa.creds.im/v1/jobs \
-  -H "authorization: Bearer c2pa_live_…" -H 'content-type: application/json' \
+  -H "authorization: Bearer creds_live_…" -H 'content-type: application/json' \
   -H 'Idempotency-Key: order-4173' \
   -d '{"url": "https://example.com/big.jpg", "filename": "big.jpg",
        "webhook_url": "https://you.example/hooks/c2pa"}'</code></pre>
@@ -138,6 +136,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <p><code>v1</code> is HMAC-SHA256 of the string <code>"&lt;t&gt;.&lt;raw body&gt;"</code> keyed by the webhook signing secret (available on the dashboard while rotating a key — store it when issued). Verify the timestamp is fresh (5 minutes), then compare constant-time.</p>
 
 <h2 id="keys">Key management</h2>
+<p>The endpoints below manage <strong>legacy <code>c2pa_</code> keys</strong>. <code>creds_live_</code> keys are managed at <a href="https://billing.creds.im">billing.creds.im</a> — create, rotate, revoke, view usage and top up there; the endpoints below return 403 for account keys (job submission and polling still work).</p>
 <table class="docs-table">
 <tr><th>Endpoint</th><th>Purpose</th></tr>
 <tr><td><span class="method method-get">GET</span><span class="endpoint">/v1/key</span></td><td>Metadata, tier, billing status, current-month usage</td></tr>
@@ -147,13 +146,8 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 </table>
 <p>Rotation inherits tier, quota, scopes and the Stripe billing linkage — a rotated paid key never loses its subscription.</p>
 
-<h2 id="billing">Billing</h2>
-<p>Paid tiers run through Stripe checkout. Two flows:</p>
-<ul>
-<li><strong>Upgrade in place</strong> — <code>POST /v1/billing/checkout {"tier":"pro"}</code> with your key: the same key becomes paid, plaintext unchanged.</li>
-<li><strong>New customer</strong> — checkout without a key (dashboard handles this): after payment the success page reveals a fresh key exactly once via <code>GET /v1/billing/reveal?session_id=…</code>. The key is provisioned at reveal time — plaintext never rests at storage anywhere.</li>
-</ul>
-<p>Manage payment methods, invoices and cancellation through <code>POST /v1/billing/portal</code> (Stripe customer portal). Cancellation downgrades the key to free at the end of the subscription; failed payments mark it <code>past_due</code> but never hard-cut service.</p>
+<h2 id="billing">Billing &amp; accounts</h2>
+<p>Billing moved to <a href="https://billing.creds.im">billing.creds.im</a>. One creds.im account covers every service: create an account, buy prepaid credit packs, and manage keys and usage there. <code>creds_live_</code> keys spend from the shared wallet at the c2pa rate card above; the old subscription tiers and the <code>/v1/billing/*</code> endpoints are retired (410/404).</p>
 
 <h2 id="trust">Trust lists</h2>
 <p><span class="method method-get">GET</span><span class="endpoint">/v1/trust-lists</span> (public) — provenance and digests of the vendored trust lists. The <code>trust</code> parameter on verification selects which lists may produce a <code>trusted</code> verdict; <code>trust.basis</code> in the result reports which list actually matched.</p>
@@ -179,9 +173,11 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <tr><td>413</td><td><code>payload_too_large</code></td><td>Asset over the 20 MiB sync cap</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Format the engine cannot read</td></tr>
 <tr><td>422</td><td><code>invalid_request</code></td><td>Malformed input, unparseable asset</td></tr>
-<tr><td>429</td><td><code>rate_limited</code> / <code>quota_exceeded</code></td><td>Per-minute limit / monthly quota</td></tr>
+<tr><td>402</td><td><code>insufficient_credits</code></td><td>creds.im wallet cannot cover the reservation — top up at billing.creds.im</td></tr>
+<tr><td>410</td><td><code>gone</code></td><td>Retired endpoint (e.g. <code>/v1/signup/free</code>)</td></tr>
+<tr><td>429</td><td><code>rate_limited</code> / <code>quota_exceeded</code></td><td>Per-minute limit / legacy monthly quota</td></tr>
 <tr><td>502</td><td><code>upstream_fetch_failed</code></td><td>The asset URL could not be fetched</td></tr>
-<tr><td>503</td><td><code>billing_not_configured</code></td><td>Deployment has no billing provider attached</td></tr>
+<tr><td>503</td><td><code>billing_unavailable</code></td><td>The creds.im billing service could not be reached — retry</td></tr>
 </table>
 
 <h2 id="sdks">SDKs</h2>

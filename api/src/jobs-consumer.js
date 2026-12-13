@@ -340,7 +340,9 @@ async function processJob(env, jobId, token) {
             strip_gps: row.strip_gps !== 0,
         });
         await finishJob(env, row, 'succeeded', result, sizeBytes);
-        if (!isTest) await incrementUsageBytes(env, row.key_id, sizeBytes);
+        // Creds keys ('creds:<hash>' job owners) bill through the shared
+        // wallet at acceptance — they never touch the c2pa usage ledger.
+        if (!isTest && !String(row.key_id).startsWith('creds:')) await incrementUsageBytes(env, row.key_id, sizeBytes);
     } catch (e) {
         if (e instanceof TerminalJobError) {
             await finishJob(env, row, 'failed', e.problem, sizeBytes || null);

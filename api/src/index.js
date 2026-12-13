@@ -11,12 +11,11 @@
 import { Hono } from 'hono';
 import { parse as parseYaml } from 'yaml';
 
-import { authMw, optionalAuthMw, rateLimitMw, quotaMw } from './auth.js';
+import { authMw, rateLimitMw, quotaMw } from './auth.js';
 import { corsMw, dashboardCorsMw, preflightMw } from './cors.js';
 import { verifyHandler, miniHandler } from './verify.js';
 import { createJobHandler, getJobHandler } from './jobs.js';
-import { signupFreeHandler, getKeyHandler, getUsageHandler, rotateKeyHandler, revokeKeyHandler, listJobsHandler } from './keyman.js';
-import { checkoutHandler, revealHandler, portalHandler, webhookHandler, billingRateLimitMw } from './billing.js';
+import { getKeyHandler, getUsageHandler, rotateKeyHandler, revokeKeyHandler, listJobsHandler } from './keyman.js';
 import { jobsQueueHandler } from './jobs-consumer.js';
 import { JobRunner } from './job-runner.js';
 import { QuotaCounter } from './quota-do.js';
@@ -72,23 +71,17 @@ app.get('/v1/verify/mini', corsMw, authMw, rateLimitMw, quotaMw, miniHandler);
 app.post('/v1/jobs', corsMw, authMw, rateLimitMw, createJobHandler);
 app.get('/v1/jobs/:job_id', corsMw, authMw, rateLimitMw, getJobHandler);
 
-// Phase 4 self-service. Signup is the single unauthenticated write surface
-// (Turnstile + per-IP limited inside the handler); everything else is keyed
+// Phase 4 self-service. Free-key signup is retired — new accounts are
+// creds.im accounts at https://billing.creds.im. Everything else is keyed
 // by the presented key itself and never consumes verification quota.
-app.post('/v1/signup/free', dashboardCorsMw, signupFreeHandler);
+app.post('/v1/signup/free', dashboardCorsMw, (c) => problem(410, 'gone', {
+    detail: 'Create a creds.im account at https://billing.creds.im',
+}));
 app.get('/v1/key', dashboardCorsMw, corsMw, authMw, rateLimitMw, getKeyHandler);
 app.get('/v1/usage', dashboardCorsMw, corsMw, authMw, rateLimitMw, getUsageHandler);
 app.post('/v1/key/rotate', dashboardCorsMw, corsMw, authMw, rateLimitMw, rotateKeyHandler);
 app.post('/v1/key/revoke', dashboardCorsMw, corsMw, authMw, rateLimitMw, revokeKeyHandler);
 app.get('/v1/jobs', dashboardCorsMw, corsMw, authMw, rateLimitMw, listJobsHandler);
-
-// Phase 4 billing. The webhook is unauthenticated by design — the Stripe
-// signature IS the credential. Checkout accepts optional key auth (upgrade in
-// place vs keyless new-customer flow); reveal and portal speak for themselves.
-app.post('/v1/billing/checkout', dashboardCorsMw, billingRateLimitMw, optionalAuthMw, checkoutHandler);
-app.get('/v1/billing/reveal', dashboardCorsMw, billingRateLimitMw, revealHandler);
-app.post('/v1/billing/portal', dashboardCorsMw, corsMw, authMw, rateLimitMw, portalHandler);
-app.post('/v1/billing/webhook', billingRateLimitMw, webhookHandler);
 
 // Public endpoints.
 app.get('/v1/trust-lists', async (c) => c.json(await trustListsPayload()));

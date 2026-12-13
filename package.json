@@ -14,6 +14,7 @@
     "test:api": "bun scripts/smoke-api.mjs",
     "test:contract": "bun scripts/contract-test.mjs",
     "test:mcp": "bun scripts/smoke-mcp.mjs",
+    "test:creds": "bun scripts/creds-integration.mjs",
     "smoke:jobs": "bun scripts/smoke-jobs.mjs",
     "test:load": "bun scripts/loadtest.mjs"
   },

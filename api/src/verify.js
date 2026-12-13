@@ -14,6 +14,7 @@ import { problem, ApiError, MAX_SYNC_BYTES, MAX_RAW_BODY_BYTES, payloadTooLarge 
 import { fetchAsset } from './urlfetch.js';
 import { SANDBOX_SHA256 } from './sandbox-hashes.js';
 import { commitQuota } from './quota.js';
+import { commitCreds } from './creds-billing.js';
 import { RATELIMIT_POLICY, RATELIMIT_LIMIT } from './auth.js';
 
 // c2pa-wasm engine version — literal, matching the pinned
@@ -280,6 +281,13 @@ async function parseVerifyInput(c) {
 export async function meterVerification(env, keyRow, keyKind, bytes, quotaToken) {
     if (!keyRow) return;
     if (keyKind === 'test') return;
+    if (keyKind === 'creds') {
+        // The hold is {accountId, reservationId} from BILLING.authorize;
+        // commit settles it at the verify_sync price. Failures only log,
+        // same posture as the quota commit.
+        await commitCreds(env, quotaToken, 'verify_sync', 1);
+        return;
+    }
     await commitQuota(env, keyRow, quotaToken, bytes.byteLength);
 }
 

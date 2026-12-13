@@ -19,8 +19,9 @@
 // verify.js where the hash is computed — and usage is never metered.
 
 import { problem } from './errors.js';
-import { keyKind, lookupKey } from './keys-mw.js';
+import { keyKind, lookupKey, sha256HexText } from './keys-mw.js';
 import { reserveQuota, releaseQuota } from './quota.js';
+import { reserveCreds, releaseCreds, BillingError, billingProblem } from './creds-billing.js';
 
 export const RATELIMIT_POLICY = '60;w=60';
 export const RATELIMIT_LIMIT = '60';
@@ -54,6 +55,28 @@ export async function authenticateBearer(env, headerValue) {
                 headers: { 'WWW-Authenticate': 'Bearer' },
                 reason: 'malformed',
             },
+        };
+    }
+
+    if (kind === 'creds') {
+        // creds.im account key: the account lives at billing.creds.im and
+        // is authorized + metered through the BILLING binding at the
+        // reserve point — a bogus key passes this gate and fails there as
+        // 401. The synthetic row carries no D1 state; its id is a stable
+        // per-key hash so rate limiting still keys per credential.
+        const hash = await sha256HexText(presented);
+        return {
+            row: {
+                id: `creds:${hash.slice(0, 16)}`,
+                type: 'server',
+                scopes: '["verify"]',
+                tier: 'creds',
+                quota_monthly: null,
+                allowed_origins: null,
+                revoked_at: null,
+            },
+            kind,
+            presentedKey: presented,
         };
     }
 
@@ -95,18 +118,22 @@ export async function authenticateBearer(env, headerValue) {
         };
     }
 
-    return { row, kind };
+    return { row, kind, presentedKey: presented };
 }
 
-// Optional bearer auth for endpoints that serve both authenticated and
-// anonymous callers (billing checkout). A presented key is fully validated —
-// a bad key is still a 401/403, only ABSENCE is anonymous.
-export async function optionalAuthMw(c, next) {
-    if (!c.req.header('authorization')) {
-        await next();
-        return;
+// The self-service dashboard endpoints. A creds.im account key has no
+// account surface here — billing, usage and key management live at
+// https://billing.creds.im. Job submission (POST /v1/jobs) and job polling
+// (GET /v1/jobs/{job_id}) stay available: they are metered API surface,
+// not account management.
+function isCredsDashboardRoute(method, path) {
+    if (method === 'GET') {
+        return path === '/v1/key' || path === '/v1/usage' || path === '/v1/jobs';
     }
-    return await authMw(c, next);
+    if (method === 'POST') {
+        return path === '/v1/key/rotate' || path === '/v1/key/revoke';
+    }
+    return false;
 }
 
 export async function authMw(c, next) {
@@ -127,8 +154,15 @@ export async function authMw(c, next) {
         });
     }
 
+    if (kind === 'creds' && isCredsDashboardRoute(c.req.method, path)) {
+        return problem(403, 'forbidden', {
+            detail: 'This is a creds.im account key — manage billing, usage and keys at https://billing.creds.im',
+        });
+    }
+
     c.set('keyRow', row);
     c.set('keyKind', kind);
+    c.set('presentedKey', auth.presentedKey);
     await next();
 }
 
@@ -187,14 +221,24 @@ export async function rateLimitMw(c, next) {
 // the DO covers the worker-crash case.
 export async function quotaMw(c, next) {
     const keyRow = c.get('keyRow');
-    let reservation;
+    const keyKind = c.get('keyKind');
+    let reservation = null;
+    let credsHold = null;
     try {
-        reservation = await reserveQuota(c.env, keyRow);
+        if (keyKind === 'creds') {
+            // creds.im keys reserve against the shared prepaid wallet via
+            // the BILLING binding; the hold {accountId, reservationId} is
+            // stashed where the quota token goes.
+            credsHold = await reserveCreds(c.env, c.get('presentedKey'), 'verify_sync');
+        } else {
+            reservation = await reserveQuota(c.env, keyRow);
+        }
     } catch (e) {
+        if (e instanceof BillingError) return billingProblem(e);
         console.error('quota reserve failed:', e);
         return problem(500, 'internal_error', { detail: 'Usage store unavailable.' });
     }
-    if (!reservation) {
+    if (keyKind !== 'creds' && !reservation) {
         return problem(429, 'quota_exceeded', {
             detail: `Monthly quota of ${keyRow.quota_monthly} verifications exhausted.`,
             headers: {
@@ -203,10 +247,11 @@ export async function quotaMw(c, next) {
             },
         });
     }
-    c.set('quotaToken', reservation.token);
+    c.set('quotaToken', keyKind === 'creds' ? credsHold : reservation.token);
     try {
         await next();
     } finally {
-        await releaseQuota(c.env, keyRow, reservation.token);
+        if (keyKind === 'creds') await releaseCreds(c.env, credsHold);
+        else await releaseQuota(c.env, keyRow, reservation.token);
     }
 }

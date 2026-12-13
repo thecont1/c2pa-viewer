@@ -1,8 +1,8 @@
-// Self-service key management (Phase 4). Two surfaces:
+// Self-service key management (Phase 4). Free-key signup is retired —
+// POST /v1/signup/free now answers 410 and new accounts are creds.im
+// accounts at https://billing.creds.im. What remains is the legacy
+// c2pa_-key surface:
 //
-//   POST /v1/signup/free   — PUBLIC, Turnstile-verified creation of a
-//                            free-tier live key. The plaintext is returned
-//                            exactly once; only the hash is stored.
 //   /v1/key*               — authenticated by the key itself: metadata,
 //                            usage history, rotation, self-revocation.
 //   GET /v1/jobs           — paginated job history for the calling key.
@@ -15,121 +15,7 @@ import { problem } from './errors.js';
 import { generateKey, sha256HexText, parseJsonArray } from './keys-mw.js';
 import { getUsage, currentMonth } from './db.js';
 
-const TIER_QUOTAS = { free: 500 };
-
 function nowIso() { return new Date().toISOString(); }
-
-// ------------------------------------------------------------ signup ----
-
-async function verifyTurnstile(env, token, ip) {
-    if (!env.TURNSTILE_SECRET) return { error: 'not_configured' };
-    const form = new URLSearchParams();
-    form.set('secret', env.TURNSTILE_SECRET);
-    form.set('response', token);
-    if (ip) form.set('remoteip', ip);
-    let resp;
-    try {
-        resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-            method: 'POST',
-            headers: { 'content-type': 'application/x-www-form-urlencoded' },
-            body: form.toString(),
-            signal: AbortSignal.timeout(10000),
-        });
-    } catch (e) {
-        console.error('turnstile siteverify failed:', e);
-        return { error: 'unavailable' };
-    }
-    const body = await resp.json().catch(() => ({}));
-    return { ok: body.success === true };
-}
-
-export async function signupFreeHandler(c) {
-    if (!c.env.TURNSTILE_SECRET) {
-        return problem(503, 'internal_error', { detail: 'signup is not configured' });
-    }
-    let body;
-    try { body = await c.req.json(); } catch {
-        return problem(422, 'invalid_request', { detail: 'request body must be JSON' });
-    }
-    const token = body && body.turnstile_token;
-    if (!token || typeof token !== 'string') {
-        return problem(422, 'invalid_request', { detail: 'turnstile_token is required' });
-    }
-    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : null;
-
-    // Per-IP throttle on top of Turnstile — signup is the one unauthenticated
-    // write surface, so both layers apply.
-    const ip = c.req.header('cf-connecting-ip') || 'unknown';
-    if (c.env.SIGNUP_RATELIMIT) {
-        try {
-            const outcome = await c.env.SIGNUP_RATELIMIT.limit({ key: `signup:${ip}` });
-            if (!outcome.success) {
-                return problem(429, 'rate_limited', { detail: 'Too many signups from this network — try again shortly.' });
-            }
-        } catch (e) {
-            console.error('signup rate limit failed:', e);
-        }
-    }
-
-    const check = await verifyTurnstile(c.env, token, ip);
-    if (check.error === 'unavailable') {
-        return problem(503, 'internal_error', { detail: 'signup verification unavailable — retry' });
-    }
-    if (!check.ok) {
-        return problem(403, 'forbidden', { detail: 'Turnstile verification failed.' });
-    }
-
-    // One-use enforcement: Cloudflare validates the same token repeatedly
-    // within its validity window, so a solved challenge could otherwise mint
-    // keys until the IP throttle bites. The token hash is claimed before the
-    // key insert; a failed insert releases the claim so legitimate retries
-    // after a transient error are not locked out.
-    const tokenHash = await sha256HexText(token);
-    try {
-        await c.env.DB.batch([
-            c.env.DB.prepare(
-                `INSERT INTO turnstile_tokens (token_hash, created_at) VALUES (?, ?)`
-            ).bind(tokenHash, nowIso()),
-            c.env.DB.prepare(
-                `DELETE FROM turnstile_tokens WHERE created_at < ?`
-            ).bind(new Date(Date.now() - 24 * 3600 * 1000).toISOString()),
-        ]);
-    } catch (e) {
-        if (String(e).includes('UNIQUE')) {
-            return problem(403, 'forbidden', { detail: 'this verification was already used — complete the challenge again.' });
-        }
-        console.error('turnstile token claim failed:', e);
-        return problem(500, 'internal_error', { detail: 'signup unavailable — retry' });
-    }
-
-    const { plaintext, displayPrefix } = generateKey('live');
-    const hash = await sha256HexText(plaintext);
-    const id = crypto.randomUUID();
-    const now = nowIso();
-    try {
-        await c.env.DB.prepare(
-            `INSERT INTO keys (id, key_hash, display_prefix, name, type, tier, scopes, quota_monthly, created_at)
-             VALUES (?, ?, ?, ?, 'server', 'free', '["verify"]', ?, ?)`
-        ).bind(id, hash, displayPrefix, name, TIER_QUOTAS.free, now).run();
-    } catch (e) {
-        console.error('signup key insert failed:', e);
-        try {
-            await c.env.DB.prepare('DELETE FROM turnstile_tokens WHERE token_hash = ?').bind(tokenHash).run();
-        } catch (cleanupErr) {
-            console.error('turnstile token release failed:', cleanupErr);
-        }
-        return problem(500, 'internal_error', { detail: 'key creation failed' });
-    }
-
-    return Response.json({
-        key: plaintext,
-        display_prefix: displayPrefix,
-        tier: 'free',
-        quota_monthly: TIER_QUOTAS.free,
-        created_at: now,
-        notice: 'Store this key now — it is shown exactly once and cannot be recovered.',
-    }, { status: 201 });
-}
 
 // -------------------------------------------------------- key self-service ----
 

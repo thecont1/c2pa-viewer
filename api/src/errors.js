@@ -16,8 +16,9 @@ const CODE_TITLES = {
     job_not_found: 'Job not found',
     internal_error: 'Internal Server Error',
     billing_not_configured: 'Service Unavailable',
-    billing_unavailable: 'Bad Gateway',
+    billing_unavailable: 'Service Unavailable',
     payment_required: 'Payment Required',
+    insufficient_credits: 'Payment Required',
     not_found: 'Not Found',
     gone: 'Gone',
 };
