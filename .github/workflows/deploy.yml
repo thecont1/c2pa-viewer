@@ -2,7 +2,10 @@
 #   CLOUDFLARE_API_TOKEN  — Cloudflare API token. Minimum permissions for the
 #                           API worker job: Workers Scripts:Edit, D1:Edit,
 #                           Containers:Edit (the worker deploys the
-#                           c2pa-verify-job-runner container image), Account:Read.
+#                           c2pa-verify-job-runner container image),
+#                           Zone Workers Routes:Edit on the creds.im zone
+#                           (wrangler re-asserts the /v1/* and /mcp* zone
+#                           routes on every deploy), Account:Read.
 #                           The Pages job uses the same token and therefore also
 #                           needs Cloudflare Pages:Edit.
 #   CLOUDFLARE_ACCOUNT_ID — Cloudflare account ID for the target account.
