@@ -6,7 +6,7 @@
 
 import { toApiResult } from '../../packages/core/src/index.js';
 import { resolveMime } from './verify.js';
-import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow } from './jobs.js';
+import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredError } from './jobs.js';
 import { TRUST_ANCHORS } from './trust-info.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 import { SANDBOX_SHA256 } from './sandbox-hashes.js';
@@ -391,11 +391,24 @@ async function postWebhook(urlString, body, signature) {
 async function processWebhook(env, message, body) {
     const row = await getJobRow(env.DB, body.job_id);
     if (!row || !row.webhook_url || (row.status !== 'succeeded' && row.status !== 'failed')) return;
+    let jobView;
+    try {
+        jobView = await jobPayload(env, row);
+    } catch (e) {
+        // The result object can pass its 7-day retention before a webhook
+        // delivery is retried far enough out — there is nothing left to send,
+        // and retrying cannot bring it back. Acknowledge, don't retry.
+        if (e instanceof ResultExpiredError) {
+            console.warn(`webhook skipped for ${row.job_id}: result object expired`);
+            return;
+        }
+        throw e;
+    }
     const payload = {
         // api/openapi.yaml is authoritative here: even terminal failures are
         // delivered as the single documented webhook event name job.completed.
         event: 'job.completed',
-        job: await jobPayload(env, row),
+        job: jobView,
     };
     const raw = JSON.stringify(payload);
     const t = Math.floor(Date.now() / 1000);

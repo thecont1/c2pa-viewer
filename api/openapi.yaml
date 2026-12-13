@@ -609,6 +609,17 @@ paths:
                 title: Job not found
                 status: 404
                 code: job_not_found
+        '410':
+          description: The job succeeded but its result object has passed the 7-day retention window; the job record itself is kept for audit.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://c2pa.creds.im/problems/result_expired
+                title: Result expired
+                status: 410
+                code: result_expired
         '429':
           $ref: '#/components/responses/RateLimited'
   /trust-lists:
@@ -1448,6 +1459,7 @@ components:
             - invalid_request
             - upstream_fetch_failed
             - job_not_found
+            - result_expired
             - internal_error
         detail: { type: string }
         instance: { type: string, format: uri }

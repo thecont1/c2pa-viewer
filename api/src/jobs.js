@@ -314,6 +314,17 @@ export async function createJobHandler(c) {
     }
 }
 
+// Thrown when a succeeded job's result object has passed its retention window
+// (results/ expires after 7 days). The job row outlives the object copy, so
+// callers must translate this into a clean "result expired" answer rather
+// than a 500 — polling an old job is expected, not exceptional.
+export class ResultExpiredError extends Error {
+    constructor(jobId) {
+        super(`result object expired for job ${jobId}`);
+        this.jobId = jobId;
+    }
+}
+
 // Assemble the public Job object. Reads the stored VerifyResult only for a
 // succeeded job; error is the stored problem+json object for a failed job.
 export async function jobPayload(env, row) {
@@ -325,7 +336,7 @@ export async function jobPayload(env, row) {
     };
     if (row.status === 'succeeded') {
         const obj = await env.JOBS_BUCKET.get(`results/${row.job_id}.json`);
-        if (!obj) throw new Error(`missing result object for job ${row.job_id}`);
+        if (!obj) throw new ResultExpiredError(row.job_id);
         out.result = await obj.json();
     }
     if (row.status === 'failed' && row.error) {
@@ -342,5 +353,14 @@ export async function getJobHandler(c) {
     if (!row || row.key_id !== c.get('keyRow').id) {
         return problem(404, 'job_not_found', { detail: 'Job not found.' });
     }
-    return Response.json(await jobPayload(c.env, row));
+    try {
+        return Response.json(await jobPayload(c.env, row));
+    } catch (e) {
+        if (e instanceof ResultExpiredError) {
+            return problem(410, 'result_expired', {
+                detail: 'The verification result for this job has expired. Results are retained for 7 days after completion; the job record itself is kept for audit.',
+            });
+        }
+        throw e;
+    }
 }

@@ -22,7 +22,7 @@ import {
 import { fetchAsset } from './urlfetch.js';
 import { explainValidationCode } from './validation-codes.js';
 import { trustListsPayload } from './trust-info.js';
-import { createJobRecord, getJobRow, jobPayload } from './jobs.js';
+import { createJobRecord, getJobRow, jobPayload, ResultExpiredError } from './jobs.js';
 
 const SERVER_INSTRUCTIONS = [
     'This server verifies C2PA provenance in image files using the same engine and trust lists as the c2pa-verify REST API.',
@@ -354,7 +354,14 @@ function createServer(context) {
         async ({ job_id: jobId }) => {
             const row = await getJobRow(context.env.DB, jobId);
             if (!row || row.key_id !== context.keyRow.id) throw toolInputError('Job not found.');
-            return jsonResult(await jobPayload(context.env, row));
+            try {
+                return jsonResult(await jobPayload(context.env, row));
+            } catch (e) {
+                if (e instanceof ResultExpiredError) {
+                    throw toolInputError('The verification result for this job has expired. Results are retained for 7 days after completion; the job record itself is kept for audit.');
+                }
+                throw e;
+            }
         },
     );
 
