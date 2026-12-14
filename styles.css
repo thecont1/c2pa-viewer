@@ -26,6 +26,7 @@
   --color-accent: oklch(0.45 0.16 255);
   --color-accent-hover: oklch(0.38 0.14 255);
   --color-focus-ring: oklch(0.55 0.15 255);
+  --scrim: oklch(0.18 0.012 260 / 0.58);
 
   /* Hairline-first surfaces; shadows stay quiet and utilitarian. */
   --shadow-sm: 0 1px 2px oklch(0.21 0.015 260 / 0.06);
@@ -208,7 +209,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   color: var(--color-text-primary);
   padding: 0;
 }
@@ -272,8 +273,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
+  background: var(--scrim);
   display: none;
   align-items: center;
   justify-content: center;
@@ -310,7 +310,7 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-md);
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .modal-close:hover {
@@ -460,17 +460,6 @@ body {
   position: relative;
 }
 
-.cc-logo-large {
-  width: 280px;
-  height: auto;
-  opacity: 0.15;
-  transition: opacity 0.3s ease;
-}
-
-.welcome-zone.dragover .cc-logo-large {
-  opacity: 0.25;
-}
-
 .welcome-tagline {
   font-family: var(--font-display);
   font-size: 1.75rem;
@@ -506,6 +495,8 @@ body {
   transition: opacity 0.15s ease;
   box-shadow: none;
   text-decoration: none;
+  position: relative;
+  z-index: 2;
 }
 
 .select-file-link:hover {
@@ -529,19 +520,6 @@ body {
   margin: 0 0 0.75rem 0;
 }
 
-.cc-learn-more {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--color-accent);
-  text-decoration: none;
-  transition: color 0.15s ease;
-}
-
-.cc-learn-more:hover {
-  color: var(--color-accent-hover);
-  text-decoration: underline;
-}
-
 /* Inline CC logo in info box */
 .cc-logo-inline {
   width: 300px;
@@ -556,15 +534,6 @@ body {
   filter: grayscale(0%) opacity(1);
 }
 
-/* Spinner animation for loading */
-.spinner {
-  animation: spin 1s linear infinite;
-}
-
-.spinner svg {
-  color: var(--color-accent);
-}
-
 /* Subtle Dot Spinner - positioned behind select button */
 .loading-indicator {
   position: absolute;
@@ -575,11 +544,6 @@ body {
   opacity: 0.5;
   z-index: 1;
   pointer-events: none;
-}
-
-.select-file-link {
-  position: relative;
-  z-index: 2;
 }
 
 .spinner-dots {
@@ -719,25 +683,37 @@ body {
 
 .cc-status-card.verified .cc-status-icon {
   background: var(--color-success);
-  color: white;
+  color: var(--color-bg-primary);
 }
 
 .cc-status-card.verified .cc-status-icon::after {
   content: '';
   width: 14px;
   height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
-  background-size: contain;
-  background-repeat: no-repeat;
+  background: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.cc-status-card.unverified .cc-status-icon {
+  color: var(--color-text-tertiary);
 }
 
 .cc-status-card.unverified .cc-status-icon::after {
   content: '';
   width: 14px;
   height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa0a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='12' y1='8' x2='12' y2='12'%3E%3C/line%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'%3E%3C/line%3E%3C/svg%3E");
-  background-size: contain;
-  background-repeat: no-repeat;
+  background: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='12' y1='8' x2='12' y2='12'%3E%3C/line%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'%3E%3C/line%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='12' y1='8' x2='12' y2='12'%3E%3C/line%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'%3E%3C/line%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 .cc-status-title {
@@ -792,16 +768,20 @@ body {
 
 .digital-source-section .cc-status-card.ai-generated .cc-status-icon {
   background: var(--color-warning);
-  color: white;
+  color: var(--color-bg-primary);
 }
 
 .digital-source-section .cc-status-card.ai-generated .cc-status-icon::after {
   content: '';
   width: 14px;
   height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A1.5 1.5 0 0 0 6 14.5 1.5 1.5 0 0 0 7.5 16 1.5 1.5 0 0 0 9 14.5 1.5 1.5 0 0 0 7.5 13m9 0a1.5 1.5 0 0 0-1.5 1.5 1.5 1.5 0 0 0 1.5 1.5 1.5 1.5 0 0 0 1.5-1.5 1.5 1.5 0 0 0-1.5-1.5M12 17a1 1 0 0 0-1 1 1 1 0 0 0 1 1 1 1 0 0 0 1-1 1 1 0 0 0-1-1z'/%3E%3C/svg%3E");
-  background-size: contain;
-  background-repeat: no-repeat;
+  background: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A1.5 1.5 0 0 0 6 14.5 1.5 1.5 0 0 0 7.5 16 1.5 1.5 0 0 0 9 14.5 1.5 1.5 0 0 0 7.5 13m9 0a1.5 1.5 0 0 0-1.5 1.5 1.5 1.5 0 0 0 1.5 1.5 1.5 1.5 0 0 0 1.5-1.5 1.5 1.5 0 0 0-1.5-1.5M12 17a1 1 0 0 0-1 1 1 1 0 0 0 1 1 1 1 0 0 0 1-1 1 1 0 0 0-1-1z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A1.5 1.5 0 0 0 6 14.5 1.5 1.5 0 0 0 7.5 16 1.5 1.5 0 0 0 9 14.5 1.5 1.5 0 0 0 7.5 13m9 0a1.5 1.5 0 0 0-1.5 1.5 1.5 1.5 0 0 0 1.5 1.5 1.5 1.5 0 0 0 1.5-1.5 1.5 1.5 0 0 0-1.5-1.5M12 17a1 1 0 0 0-1 1 1 1 0 0 0 1 1 1 1 0 0 0 1-1 1 1 0 0 0-1-1z'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 .digital-source-section .cc-status-card.ai-generated .cc-status-value {
@@ -1107,7 +1087,7 @@ body {
   font-size: 0.6875rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .expand-btn:hover {
@@ -1334,7 +1314,7 @@ body {
   border-radius: 0;
   color: var(--color-text-secondary);
   text-decoration: none;
-  transition: all 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
   border: none;
 }
 
@@ -1413,31 +1393,14 @@ body {
 }
 
 /* ========================================
-   LOADING & ERROR STATES
+   LOGO THEME & MOTION
    ======================================== */
-
-.loading-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(250, 250, 250, 0.9);
-  backdrop-filter: blur(4px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  gap: var(--space-4);
-}
 
 /* The Content Credentials logo asset is pure black on transparent; <img>
    content cannot inherit page colors, so invert it for dark mode — black
    becomes white with shapes preserved exactly. */
 [data-theme="dark"] .toolbar-logo,
 [data-theme="dark"] .cc-logo-inline,
-[data-theme="dark"] .cc-logo-large,
 [data-theme="dark"] .modal-logo {
   filter: invert(1);
 }
@@ -1445,59 +1408,14 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   [data-theme="dark"] .toolbar-logo,
   [data-theme="dark"] .cc-logo-inline,
-  [data-theme="dark"] .cc-logo-large,
   [data-theme="dark"] .modal-logo {
     transition: filter 0.2s ease;
   }
 }
 
-[data-theme="dark"] .loading-overlay {
-  background: rgba(15, 15, 15, 0.9);
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: var(--radius-full);
-  animation: spin 0.8s linear infinite;
-}
-
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-.loading-overlay p {
-  font-size: 0.875rem;
-  color: var(--color-text-secondary);
-}
-
-.error-message {
-  position: fixed;
-  bottom: var(--space-6);
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--color-error);
-  color: white;
-  padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  font-size: 0.875rem;
-  z-index: 1001;
-  animation: slideUp 0.3s ease;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
   }
 }
 
@@ -1610,9 +1528,6 @@ body {
     display: none !important;
   }
 
-  .cc-logo-large {
-    width: 200px;
-  }
 
   .welcome-tagline {
     font-size: 1.1rem;

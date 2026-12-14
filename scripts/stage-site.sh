@@ -20,7 +20,7 @@ cp theme.js landing/landing.js .deploy-stage/
 cp site.css favicon.svg .deploy-stage/
 cp _headers .deploy-stage/
 # styles.css is shared: the app loads it relatively at /app/styles.css,
-# while docs/dashboard link it absolutely at /styles.css.
+# while the dashboard links it absolutely at /styles.css.
 cp styles.css .deploy-stage/styles.css
 cp styles.css .deploy-stage/app/styles.css
 cp index.html script.js c2pa-compute.js content_credentials_logo.svg .deploy-stage/app/

@@ -1,96 +1,72 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>API docs — c2pa.creds.im</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<meta name="description" content="C2PA Verify API documentation: synchronous verification, async jobs, webhooks, key management, MCP tools, pricing, and errors.">
+<meta property="og:title" content="C2PA Verify API docs">
+<meta property="og:description" content="REST, async jobs, webhooks, and MCP documentation for c2pa.creds.im.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://c2pa.creds.im/docs/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/styles.css">
-<style>
-body { background: var(--color-bg-primary); }
-.docs-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-5) var(--space-8); background: var(--color-bg-card); border-bottom: 1px solid var(--color-border); }
-.docs-brand { font-family: var(--font-display); letter-spacing: -0.01em; font-weight: 700; font-size: 1.05rem; color: var(--color-text-primary); text-decoration: none; }
-.docs-brand span { font-weight: 500; color: var(--color-text-secondary); margin-left: var(--space-2); font-size: 0.85rem; }
-.docs-nav { display: flex; align-items: center; gap: var(--space-5); }
-.docs-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-text-secondary); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
-.docs-nav a:hover { color: var(--color-text-primary); }
-.docs-layout { display: grid; grid-template-columns: 220px 1fr; max-width: 1100px; margin: 0 auto; padding: var(--space-8) var(--space-6); gap: var(--space-8); }
-.docs-toc { position: sticky; top: var(--space-6); align-self: start; font-size: 0.85rem; }
-.docs-toc a { display: block; padding: var(--space-2) 0; color: var(--color-text-secondary); text-decoration: none; }
-.docs-toc a:hover { color: var(--color-text-primary); }
-.docs-toc .toc-h3 { padding-left: var(--space-4); font-size: 0.8rem; }
-.docs-content { min-width: 0; }
-.docs-content h1 { font-family: var(--font-display); letter-spacing: -0.01em; font-size: 1.6rem; margin: 0 0 var(--space-4); }
-.docs-content h2 { font-family: var(--font-display); letter-spacing: -0.01em; font-size: 1.2rem; margin: var(--space-12) 0 var(--space-4); padding-top: var(--space-6); border-top: 1px solid var(--color-border); }
-.docs-content h2:first-of-type { border-top: none; padding-top: 0; margin-top: var(--space-6); }
-.docs-content h3 { font-size: 1rem; margin: var(--space-8) 0 var(--space-3); }
-.docs-content p, .docs-content li { font-size: 0.9rem; line-height: 1.65; color: var(--color-text-primary); }
-.docs-content ul { padding-left: var(--space-8); }
-code { font-family: var(--font-mono); font-size: 0.85em; background: var(--color-bg-tertiary); padding: 1px 5px; border-radius: 3px; }
-pre { background: #1e1e1e; color: #d4d4d4; padding: var(--space-5); border-radius: var(--radius-md); overflow-x: auto; font-size: 0.8rem; line-height: 1.5; }
-pre code { background: none; padding: 0; color: inherit; }
-.method { display: inline-block; font-family: var(--font-mono); font-weight: 700; font-size: 0.75rem; padding: 2px 8px; border-radius: 3px; margin-right: var(--space-2); }
-.method-post { background: var(--color-success-light); color: var(--color-success); }
-.method-get { background: var(--color-info-light); color: var(--color-info); }
-.endpoint { font-family: var(--font-mono); font-size: 0.9rem; font-weight: 600; }
-table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin: var(--space-4) 0; }
-.docs-table th, .docs-table td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: 1px solid var(--color-border-light); vertical-align: top; }
-.docs-table th { color: var(--color-text-secondary); font-weight: 600; font-size: 0.8rem; }
-.callout { background: var(--color-info-light); border-left: 3px solid var(--color-info); padding: var(--space-4) var(--space-5); border-radius: 0 var(--radius-md) var(--radius-md) 0; margin: var(--space-4) 0; font-size: 0.875rem; }
-.callout-warning { background: var(--color-warning-light); border-left-color: var(--color-warning); }
-@media (max-width: 800px) {
-  .docs-layout { grid-template-columns: 1fr; }
-  .docs-toc { position: static; }
-  .docs-table th, .docs-table td { overflow-wrap: anywhere; }
-  .docs-table code { overflow-wrap: anywhere; word-break: break-word; }
-}
-@media (max-width: 520px) {
-  .docs-layout { padding-left: var(--space-4); padding-right: var(--space-4); }
-  table.docs-table { font-size: 0.78rem; }
-  .docs-table th, .docs-table td { padding: var(--space-2) var(--space-2); }
-  pre { font-size: 0.74rem; }
-}
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,700;0,850;1,500&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<header class="docs-header">
-  <a class="docs-brand" href="/">c2pa.creds.im <span>API docs</span></a>
-  <nav class="docs-nav">
-    <a href="/dashboard">Dashboard</a>
-    <a href="/app/">Viewer</a>
-    <button class="nav-theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
-  </nav>
+
+<header class="wordmark">
+  <a class="host" href="/"><b>c2pa</b>.creds.im</a>
+  <a class="up" href="https://creds.im/">creds.im</a>
 </header>
 
-<div class="docs-layout">
-<nav class="docs-toc">
-  <a href="#quickstart">Quickstart</a>
-  <a href="#authentication">Authentication</a>
-  <a href="#pricing">Pricing &amp; credits</a>
-  <a href="#verify">Verify synchronously</a>
-  <a href="#jobs">Async jobs</a>
-  <a href="#webhooks">Webhooks</a>
-  <a href="#keys">Key management</a>
-  <a href="#billing">Billing &amp; accounts</a>
-  <a href="#trust">Trust lists</a>
-  <a href="#mcp">MCP server</a>
-  <a href="#errors">Errors</a>
-  <a href="#sdks">SDKs</a>
-  <a href="#legal">Legal</a>
-</nav>
+<main>
+  <section class="hero">
+    <h1 class="rise rise-1">API docs</h1>
+    <p class="hero-sub rise rise-2">
+      The C2PA Verify HTTP surface, written for builders and agents. One host —
+      <span class="mono">c2pa.creds.im</span> — one shared creds.im wallet.
+      OpenAPI at <a href="https://c2pa.creds.im/v1/openapi.json" target="_blank" rel="noopener">/v1/openapi.json</a>.
+    </p>
+  </section>
 
-<main class="docs-content">
-<h1>C2PA Verify API</h1>
+  <section class="section" aria-label="C2PA Verify API reference">
+    <div class="section-inner">
+      <div class="instrument-head">
+        <svg class="inst-num" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="14.75"/>
+          <text x="16" y="16.5" text-anchor="middle" dominant-baseline="central">1</text>
+        </svg>
+        <h2>C2PA Verify API</h2>
+      </div>
+      <div class="doc-layout">
+      <nav class="doc-toc" aria-label="Documentation sections">
+        <a href="#quickstart">Quickstart</a>
+        <a href="#authentication">Authentication</a>
+        <a href="#pricing">Pricing &amp; credits</a>
+        <a href="#verify">Verify synchronously</a>
+        <a href="#jobs">Async jobs</a>
+        <a href="#webhooks">Webhooks</a>
+        <a href="#keys">Key management</a>
+        <a href="#billing">Billing &amp; accounts</a>
+        <a href="#trust">Trust lists</a>
+        <a href="#mcp">MCP server</a>
+        <a href="#errors">Errors</a>
+        <a href="#sdks">SDKs</a>
+        <a href="#legal">Legal</a>
+      </nav>
+
+        <div class="doc-copy">
 <p>Verify content authenticity programmatically: C2PA manifest validation, trust-chain verification against the official trust lists, provenance extraction, and nutritional-label metadata — as a synchronous API, an asynchronous job pipeline for large assets, or an MCP server for AI agents.</p>
 <p><strong>Base URL:</strong> <code>https://c2pa.creds.im</code> &nbsp;·&nbsp; <strong>OpenAPI 3.1:</strong> <code>GET /v1/openapi.json</code></p>
 
 <h2 id="quickstart">Quickstart</h2>
 <p>1. Create a <strong>creds.im</strong> account at <a href="https://billing.creds.im">billing.creds.im</a> — one account covers every creds.im service, with $1 free credit monthly and prepaid packs. Copy your <code>creds_live_…</code> key from the account page.</p>
 <p>2. Verify an image:</p>
-<pre><code>curl -X POST https://c2pa.creds.im/v1/verify \
+<pre class="code"><code>curl -X POST https://c2pa.creds.im/v1/verify \
   -H "authorization: Bearer creds_live_…" \
   -H 'content-type: application/json' \
   -d '{"url": "https://example.com/photo.jpg"}'</code></pre>
@@ -98,7 +74,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 
 <h2 id="authentication">Authentication</h2>
 <p>Every endpoint except the public ones uses a bearer key: <code>Authorization: Bearer creds_live_…</code></p>
-<table class="docs-table">
+<table class="doc-table">
 <thead>
 <tr><th>Key kind</th><th>Prefix</th><th>Behavior</th></tr>
 </thead>
@@ -113,7 +89,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 
 <h2 id="pricing">Pricing &amp; credits</h2>
 <p><code>creds_live_</code> keys draw from a prepaid credit balance shared across every creds.im service. Every account gets <strong>$1 free credit each month</strong>; top up anytime with prepaid packs at <a href="https://billing.creds.im">billing.creds.im</a>. Prices below are the c2pa rate card:</p>
-<table class="docs-table">
+<table class="doc-table">
 <thead>
 <tr><th>Operation</th><th>Price</th><th>Charged when</th></tr>
 </thead>
@@ -125,7 +101,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <p>Insufficient balance returns <strong>402 <code>insufficient_credits</code></strong> with the remaining <code>available_micros</code> — top up at <a href="https://billing.creds.im">billing.creds.im</a>. Legacy <code>c2pa_</code> keys are unaffected: they keep their monthly quota and answer 429 <code>quota_exceeded</code> on exhaustion.</p>
 
 <h2 id="verify">Verify synchronously</h2>
-<p><span class="method method-post">POST</span><span class="endpoint">/v1/verify</span></p>
+<p><span class="method post">POST</span> <span class="endpoint">/v1/verify</span></p>
 <p>Full verification of one asset up to <strong>20 MiB</strong>. Input is one of:</p>
 <ul>
 <li><strong>JSON url</strong>: <code>{"url": "https://…"}</code> — the service fetches with SSRF protection (redirects re-validated, private hosts blocked)</li>
@@ -134,17 +110,17 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 </ul>
 <p>Query parameters: <code>include</code> (sections: <code>exif,iptc,gps,thumbnails,raw_manifest</code>; default <code>exif,iptc</code>), <code>trust</code> (<code>c2pa</code> or <code>c2pa_and_itl</code>, default the latter), <code>strip_gps</code> (default true).</p>
 <p>The response is the full <code>VerifyResult</code> — validation state, trust basis, active manifest, claim generator, signer chain, provenance rows, EXIF/IPTC sections, thumbnails, and the asset digest. See the schemas in <a href="https://c2pa.creds.im/v1/openapi.json">the OpenAPI document</a>.</p>
-<p><span class="method method-get">GET</span><span class="endpoint">/v1/verify/mini?url=…</span> — compact trust card (the same payload the viewer's nutritional label uses).</p>
+<p><span class="method get">GET</span> <span class="endpoint">/v1/verify/mini?url=…</span> — compact trust card (the same payload the viewer's nutritional label uses).</p>
 <div class="callout">Need results for files that take a while to fetch, or webhook delivery instead of polling? Use async jobs — assets up to 20 MiB by default; larger caps are negotiated per key (contact the operator).</div>
 
 <h2 id="jobs">Async jobs</h2>
-<p><span class="method method-post">POST</span><span class="endpoint">/v1/jobs</span> — submit; <span class="method method-get">GET</span><span class="endpoint">/v1/jobs/{job_id}</span> — poll; <span class="method method-get">GET</span><span class="endpoint">/v1/jobs</span> — list.</p>
+<p><span class="method post">POST</span> <span class="endpoint">/v1/jobs</span> — submit; <span class="method get">GET</span> <span class="endpoint">/v1/jobs/{job_id}</span> — poll; <span class="method get">GET</span> <span class="endpoint">/v1/jobs</span> — list.</p>
 <p>Two input modes:</p>
 <ul>
 <li><strong>URL job</strong>: <code>{"url": "https://…", "filename": "x.jpg"}</code> — accepted instantly, fetched server-side</li>
 <li><strong>Direct upload</strong>: omit <code>url</code> — the response is <code>awaiting_upload</code> with a presigned PUT session; upload the bytes, R2 notifies the pipeline automatically</li>
 </ul>
-<pre><code>curl -X POST https://c2pa.creds.im/v1/jobs \
+<pre class="code"><code>curl -X POST https://c2pa.creds.im/v1/jobs \
   -H "authorization: Bearer creds_live_…" -H 'content-type: application/json' \
   -H 'Idempotency-Key: order-4173' \
   -d '{"url": "https://example.com/big.jpg", "filename": "big.jpg",
@@ -154,20 +130,20 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 
 <h2 id="webhooks">Webhooks</h2>
 <p>Attach <code>webhook_url</code> at job creation. Delivery is <strong>at least once</strong>: the callback is retried after non-2xx responses, transport errors, or a 30-second timeout, up to four attempts total. Deduplicate by job identifier — the same terminal state may be delivered more than once. The callback is signed:</p>
-<pre><code>X-C2PA-Signature: t=1732300800,v1=&lt;hex&gt;</code></pre>
+<pre class="code"><code>X-C2PA-Signature: t=1732300800,v1=&lt;hex&gt;</code></pre>
 <p><code>v1</code> is HMAC-SHA256 of the string <code>"&lt;t&gt;.&lt;raw body&gt;"</code> keyed by the webhook signing secret (available on the dashboard while rotating a key — store it when issued). Verify the timestamp is fresh (5 minutes), then compare constant-time.</p>
 
 <h2 id="keys">Key management</h2>
 <p>The endpoints below manage <strong>legacy <code>c2pa_</code> keys</strong>. <code>creds_live_</code> keys are managed at <a href="https://billing.creds.im">billing.creds.im</a> — create, rotate, revoke, view usage and top up there; the endpoints below return 403 for account keys (job submission and polling still work).</p>
-<table class="docs-table">
+<table class="doc-table">
 <thead>
 <tr><th>Endpoint</th><th>Purpose</th></tr>
 </thead>
 <tbody>
-<tr><td><span class="method method-get">GET</span><span class="endpoint">/v1/key</span></td><td>Metadata, tier, billing status, current-month usage</td></tr>
-<tr><td><span class="method method-get">GET</span><span class="endpoint">/v1/usage</span></td><td>Monthly usage history (12 months)</td></tr>
-<tr><td><span class="method method-post">POST</span><span class="endpoint">/v1/key/rotate</span></td><td>Successor key, effective immediately, no overlap window</td></tr>
-<tr><td><span class="method method-post">POST</span><span class="endpoint">/v1/key/revoke</span></td><td>Permanent revocation</td></tr>
+<tr><td><span class="method get">GET</span> <span class="endpoint">/v1/key</span></td><td>Metadata, tier, billing status, current-month usage</td></tr>
+<tr><td><span class="method get">GET</span> <span class="endpoint">/v1/usage</span></td><td>Monthly usage history (12 months)</td></tr>
+<tr><td><span class="method post">POST</span> <span class="endpoint">/v1/key/rotate</span></td><td>Successor key, effective immediately, no overlap window</td></tr>
+<tr><td><span class="method post">POST</span> <span class="endpoint">/v1/key/revoke</span></td><td>Permanent revocation</td></tr>
 </tbody>
 </table>
 <p>Rotation inherits tier, quota, scopes and the Stripe billing linkage — a rotated paid key never loses its subscription.</p>
@@ -176,11 +152,11 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <p>Billing moved to <a href="https://billing.creds.im">billing.creds.im</a>. One creds.im account covers every service: create an account, buy prepaid credit packs, and manage keys and usage there. <code>creds_live_</code> keys spend from the shared wallet at the c2pa rate card above; the old subscription tiers and the <code>/v1/billing/*</code> endpoints are retired (410/404).</p>
 
 <h2 id="trust">Trust lists</h2>
-<p><span class="method method-get">GET</span><span class="endpoint">/v1/trust-lists</span> (public) — provenance and digests of the vendored trust lists. The <code>trust</code> parameter on verification selects which lists may produce a <code>trusted</code> verdict; <code>trust.basis</code> in the result reports which list actually matched.</p>
+<p><span class="method get">GET</span> <span class="endpoint">/v1/trust-lists</span> (public) — provenance and digests of the vendored trust lists. The <code>trust</code> parameter on verification selects which lists may produce a <code>trusted</code> verdict; <code>trust.basis</code> in the result reports which list actually matched.</p>
 
 <h2 id="mcp">MCP server</h2>
 <p>The API is also an MCP server at <code>POST /mcp</code> (streamable HTTP, bearer key). Tools:</p>
-<table class="docs-table">
+<table class="doc-table">
 <thead>
 <tr><th>Tool</th><th>Purpose</th></tr>
 </thead>
@@ -195,7 +171,7 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 
 <h2 id="errors">Errors</h2>
 <p>Every error is <a href="https://www.rfc-editor.org/rfc/rfc9457">RFC 9457</a> <code>application/problem+json</code> with a machine-readable <code>code</code>:</p>
-<table class="docs-table">
+<table class="doc-table">
 <thead>
 <tr><th>Status</th><th>code</th><th>Meaning</th></tr>
 </thead>
@@ -220,11 +196,11 @@ table.docs-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; m
 <li><strong>TypeScript</strong>: <a href="https://github.com/thecont1/c2pa-viewer/tree/main/sdk/typescript">sdk/typescript</a> — works in Node 18+, Bun, Deno, workers</li>
 <li><strong>Python</strong>: <a href="https://github.com/thecont1/c2pa-viewer/tree/main/sdk/python">sdk/python</a> — 3.9+, stdlib only</li>
 </ul>
-<pre><code>import { C2paClient } from 'c2pa-verify';
+<pre class="code"><code>import { C2paClient } from 'c2pa-verify';
 const api = new C2paClient('c2pa_live_…');
 const result = await api.verify({ url: 'https://example.com/photo.jpg' });
 console.log(result.status);</code></pre>
-<pre><code>from c2pa_verify import C2paClient
+<pre class="code"><code>from c2pa_verify import C2paClient
 api = C2paClient('c2pa_live_…')
 result = api.verify(url='https://example.com/photo.jpg')
 print(result['status'])</code></pre>
@@ -235,7 +211,22 @@ print(result['status'])</code></pre>
 <li><a href="/docs/dpa.html">Data Processing Addendum</a></li>
 <li><a href="/docs/retention.html">Data retention statement</a></li>
 </ul>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
-</div>
+
+<footer>
+  <div class="foot-inner">
+    <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
+    <nav aria-label="Footer">
+      <a href="/">home</a>
+      <a href="/dashboard/">dashboard</a>
+      <a href="/app/">app</a>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
+    </nav>
+  </div>
+</footer>
 </body>
 </html>

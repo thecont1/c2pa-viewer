@@ -165,7 +165,7 @@ async function dashboardView() {
         <div class="dash-spacer"></div>
         <span class="mono dash-muted">${esc(k.display_prefix)}…</span>
       </div>
-      <div class="usage-meter"><div class="usage-meter-fill ${meterClass}" style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="usage-meter"><div class="usage-meter-fill ${meterClass}" style="--usage:${(pct / 100).toFixed(3)}"></div></div>
       <div class="usage-figures">
         <span><strong>${fmtInt(u.verify_count)}</strong> of ${k.quota_monthly ? fmtInt(k.quota_monthly) : 'unlimited'} verifications this month</span>
         <span>${fmtBytes(u.bytes_total)} processed</span>

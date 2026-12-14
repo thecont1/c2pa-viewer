@@ -1,30 +1,44 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Processing Addendum — c2pa.creds.im</title>
+<meta name="description" content="Data Processing Addendum for the C2PA Verify API at c2pa.creds.im.">
+<meta property="og:title" content="Data Processing Addendum — C2PA Verify API">
+<meta property="og:description" content="Data processing terms for the C2PA Verify API at c2pa.creds.im.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://c2pa.creds.im/docs/dpa.html">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<title>Data Processing Addendum — C2PA Verify API</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/styles.css">
-<style>
-body { background: var(--color-bg-primary); }
-.legal-main { max-width: 760px; margin: 0 auto; padding: var(--space-8) var(--space-6); }
-.legal-main h1 { font-family: var(--font-display); letter-spacing: -0.01em; font-size: 1.5rem; margin: 0 0 var(--space-2); }
-.legal-main h2 { font-family: var(--font-display); letter-spacing: -0.01em; font-size: 1.05rem; margin: var(--space-10) 0 var(--space-3); }
-.legal-main p, .legal-main li { font-size: 0.9rem; line-height: 1.7; }
-.legal-main ul { padding-left: var(--space-8); }
-.doc-meta { color: var(--color-text-secondary); font-size: 0.85rem; margin-bottom: var(--space-8); }
-.backlink { color: var(--color-accent); text-decoration: none; font-size: 0.85rem; }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,700;0,850;1,500&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<main class="legal-main">
-<a class="backlink" href="/docs">← Documentation</a>
-<h1>Data Processing Addendum</h1>
-<p class="doc-meta">C2PA Verify API · Effective 2026-11-26 · Draft v1 — pending legal review before commercial launch</p>
+
+<header class="wordmark">
+  <a class="host" href="/"><b>c2pa</b>.creds.im</a>
+  <a class="up" href="https://creds.im/">creds.im</a>
+</header>
+
+<main>
+  <section class="hero">
+    <h1 class="rise rise-1">Data Processing Addendum</h1>
+    <p class="hero-sub rise rise-2"><span class="mono">C2PA Verify API · Effective 2026-11-26 · Draft v1 — pending legal review before commercial launch</span></p>
+  </section>
+
+  <section class="section" aria-label="Data Processing Addendum">
+    <div class="section-inner">
+      <div class="instrument-head">
+        <svg class="inst-num" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="14.75"/>
+          <text x="16" y="16.5" text-anchor="middle" dominant-baseline="central">1</text>
+        </svg>
+        <h2>Legal</h2>
+      </div>
+      <div class="doc-copy">
 
 <p>This Addendum forms part of the Terms of Service where a customer processes personal data through the C2PA Verify API. The customer is the data controller; the Service operator is the data processor.</p>
 
@@ -64,6 +78,21 @@ body { background: var(--color-bg-primary); }
 
 <h2>7. Termination</h2>
 <p>On key revocation or subscription end, associated job records and usage aggregates are retained per the retention schedule for audit — revocation itself does not delete them; deletion is manual on request or per the retention targets. Assets in object storage continue to auto-delete on the bucket lifecycle schedule (1 day for assets, 7 days for result copies) regardless of account state.</p>
+      </div>
+    </div>
+  </section>
 </main>
+
+<footer>
+  <div class="foot-inner">
+    <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
+    <nav aria-label="Footer">
+      <a href="/docs/">docs</a>
+      <a href="/dashboard/">dashboard</a>
+      <a href="/app/">app</a>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
+    </nav>
+  </div>
+</footer>
 </body>
 </html>

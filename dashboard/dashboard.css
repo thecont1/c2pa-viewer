@@ -1,3 +1,5 @@
+body { overflow: auto; height: auto; min-height: 100vh; }
+
 /* Dashboard — extends the viewer design system */
 
 .dash-header {
@@ -60,7 +62,7 @@
 .tier-quota { color: var(--color-text-secondary); font-size: 0.875rem; margin: var(--space-2) 0 var(--space-5); }
 
 .usage-meter { background: var(--color-bg-tertiary); border-radius: 999px; height: 10px; overflow: hidden; margin: var(--space-3) 0 var(--space-2); }
-.usage-meter-fill { background: var(--color-accent); height: 100%; border-radius: 999px; transition: width 0.4s; }
+.usage-meter-fill { background: var(--color-accent); height: 100%; border-radius: 999px; transform-origin: left center; transform: scaleX(var(--usage, 0)); transition: transform 0.4s ease; }
 .usage-meter-fill.usage-warn { background: var(--color-warning); }
 .usage-meter-fill.usage-crit { background: var(--color-error); }
 .usage-figures { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--color-text-secondary); }
