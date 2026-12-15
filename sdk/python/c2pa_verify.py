@@ -1,7 +1,7 @@
 """c2pa-verify — thin Python client for the C2PA Verify API. Stdlib only.
 
     from c2pa_verify import C2paClient
-    api = C2paClient('c2pa_live_…')
+    api = C2paClient('creds_live_…')
     result = api.verify(url='https://example.com/photo.jpg')
     print(result['status'])
 """
@@ -140,13 +140,6 @@ class C2paClient:
 
     def revoke(self) -> dict:
         return self._request('POST', '/v1/key/revoke', {})
-
-    def checkout(self, tier: str) -> dict:
-        """Stripe checkout session to upgrade this key in place (pro|scale)."""
-        return self._request('POST', '/v1/billing/checkout', {'tier': tier})
-
-    def portal(self) -> dict:
-        return self._request('POST', '/v1/billing/portal', {})
 
     def trust_lists(self) -> dict:
         return self._request('GET', '/v1/trust-lists')

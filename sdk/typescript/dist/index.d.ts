@@ -3,7 +3,7 @@
  * Zero dependencies; works in Node 18+, Bun, Deno, and edge workers.
  *
  *   import { C2paClient } from './index.js';
- *   const api = new C2paClient('c2pa_live_…');
+ *   const api = new C2paClient('creds_live_…');
  *   const result = await api.verify({ url: 'https://example.com/photo.jpg' });
  */
 export interface VerifyInput {
@@ -85,14 +85,6 @@ export declare class C2paClient {
         key: string;
     }>;
     revoke(): Promise<Record<string, unknown>>;
-    /** Create a Stripe checkout session to upgrade this key in place. */
-    checkout(tier: 'pro' | 'scale'): Promise<{
-        checkout_url: string;
-    }>;
-    /** Stripe customer portal link. */
-    portal(): Promise<{
-        portal_url: string;
-    }>;
     /** Trust-list provenance. */
     trustLists(): Promise<Record<string, unknown>>;
 }

@@ -3,7 +3,7 @@
  * Zero dependencies; works in Node 18+, Bun, Deno, and edge workers.
  *
  *   import { C2paClient } from './index.js';
- *   const api = new C2paClient('c2pa_live_…');
+ *   const api = new C2paClient('creds_live_…');
  *   const result = await api.verify({ url: 'https://example.com/photo.jpg' });
  */
 export class C2paError extends Error {
@@ -99,12 +99,6 @@ export class C2paClient {
     /** Rotate the key — returns the successor plaintext exactly once. */
     rotate() { return this.request('POST', '/v1/key/rotate', {}); }
     revoke() { return this.request('POST', '/v1/key/revoke', {}); }
-    /** Create a Stripe checkout session to upgrade this key in place. */
-    checkout(tier) {
-        return this.request('POST', '/v1/billing/checkout', { tier });
-    }
-    /** Stripe customer portal link. */
-    portal() { return this.request('POST', '/v1/billing/portal', {}); }
     /** Trust-list provenance. */
     trustLists() { return this.request('GET', '/v1/trust-lists'); }
 }

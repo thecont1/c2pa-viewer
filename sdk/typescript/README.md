@@ -5,9 +5,9 @@ Thin zero-dependency client for the [C2PA Verify API](https://c2pa.creds.im/docs
 ```ts
 import { C2paClient } from 'c2pa-verify';
 
-const api = new C2paClient('c2pa_live_…');
+const api = new C2paClient('creds_live_…');
 const result = await api.verify({ url: 'https://example.com/photo.jpg' });
-console.log(result.status); // trusted | valid_untrusted | invalid | unverified
+console.log(result.status); // trusted | valid_untrusted | invalid | no_manifest
 
 // Large files: async pipeline
 const job = await api.createJob({ url: 'https://example.com/big.jpg', filename: 'big.jpg' });

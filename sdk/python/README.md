@@ -5,9 +5,9 @@ Thin stdlib-only client for the [C2PA Verify API](https://c2pa.creds.im/docs). P
 ```python
 from c2pa_verify import C2paClient
 
-api = C2paClient('c2pa_live_…')
+api = C2paClient('creds_live_…')
 result = api.verify(url='https://example.com/photo.jpg')
-print(result['status'])  # trusted | valid_untrusted | invalid | unverified
+print(result['status'])  # trusted | valid_untrusted | invalid | no_manifest
 
 # Local files
 result = api.verify_file('photo.jpg')
