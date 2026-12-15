@@ -1,0 +1,37 @@
+# C2PA Verify — c2pa.creds.im
+
+C2PA Content Credentials verification for people, applications, and agents. Production API and browser embed usage are wallet-metered.
+
+## Start here
+- Integration wizard: https://c2pa.creds.im/integrate/
+- Browser embed guide: https://c2pa.creds.im/docs/embed.html
+- REST API documentation: https://c2pa.creds.im/docs/
+- OpenAPI 3.1: https://c2pa.creds.im/v1/openapi.json
+- Human verifier: https://c2pa.creds.im/app/
+- MCP endpoint: https://c2pa.creds.im/mcp
+- Account, keys, usage, and top-ups: https://billing.creds.im
+
+## Key model
+- `creds_live_…` is a secret server-side wallet key. Use it only in backend, build, worker, or private agent environments; never ship or commit it.
+- `c2pa_pub_…` is a publishable browser site key. It is restricted to URL verification, exact configured origins, 60 requests/minute, and a monthly anti-abuse cap. Successful calls are still metered to the linked creds.im wallet. Browser origin checks are not strong client authentication; caps and billing are the primary controls.
+- The manual browser verifier is free for human use. The browser embed and server/MCP API are metered.
+
+## API behavior
+- Full URL verification: `POST /v1/verify` with JSON `{ "url": "https://…" }`.
+- Mini verification: `GET /v1/verify/mini?url=…`.
+- Full results use statuses `trusted`, `valid_untrusted`, `invalid`, or `no_manifest`.
+- Default full response includes `exif,iptc,thumbnails`; GPS and raw manifest are explicit opt-ins. Manifest thumbnails are embedded previews, not original image bytes.
+- Account and wallet controls are managed at billing.creds.im. Publishable site-key origins, cap, rotation, and revocation are managed at `/v1/site-keys` using a secret `creds_live_…` key.
+
+## Integration notes
+- Embed script: https://c2pa.creds.im/embed/v1.js
+- Mark only intended images with `data-c2pa`; map transformed CDN URLs to canonical originals through `resolveImageUrl(img)`.
+- The embed uses a serialized, de-duplicated lazy mini-verification queue and loads full details only when a visitor opens the overlay.
+- Add `https://c2pa.creds.im` to the host page's `script-src` and `connect-src`; no iframe, eval, inline handlers, or browser WASM is required.
+- Keep accessible names, visible focus, keyboard dismissal, and the site's existing image semantics.
+
+## Example
+```html
+<script src="https://c2pa.creds.im/embed/v1.js" data-key="c2pa_pub_YOUR_KEY" defer></script>
+<img src="https://example.com/photo.jpg" data-c2pa alt="Description of the image">
+```

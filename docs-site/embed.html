@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser embed guide — c2pa.creds.im</title>
+  <meta name="description" content="Install the C2PA Verify browser badge and overlay with a publishable site key; configure CSP, origins, usage caps, and framework integrations.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,700;0,850;1,500&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <style>.embed-copy{max-width:58rem;margin:0;padding:0}.embed-copy h1{margin:.5rem 0 1rem;font:850 clamp(2.2rem,6vw,4rem)/1 Archivo,system-ui,sans-serif}.embed-copy h2{margin:2.1rem 0 .65rem;font:700 1.55rem/1.25 Archivo,system-ui,sans-serif}.embed-copy h3{margin:1.4rem 0 .5rem}.embed-copy p,.embed-copy li{color:var(--ink-soft);line-height:1.65}.embed-copy p{margin:.7rem 0}.embed-copy ul,.embed-copy ol{padding-left:1.3rem}.embed-copy li{margin:.4rem 0}.embed-copy a{color:inherit;text-underline-offset:.16em}.embed-copy pre{overflow:auto;margin:.8rem 0;padding:1rem;border:1px solid var(--rule);background:var(--canvas-raised);white-space:pre-wrap;overflow-wrap:anywhere}.embed-copy code,.embed-copy pre{font:400 .88rem/1.55 'IBM Plex Mono',monospace}.embed-callout{margin:1rem 0;padding:1rem;border-left:3px solid var(--warn-ink);background:var(--canvas-raised)}.embed-table{width:100%;border-collapse:collapse;margin:1rem 0}.embed-table th,.embed-table td{padding:.6rem;border:1px solid var(--rule);text-align:left;vertical-align:top}.embed-table th{color:var(--ink);background:var(--canvas-raised)}@media(max-width:600px){.embed-table{font-size:.88rem}.embed-table th,.embed-table td{padding:.45rem}}</style>
+</head>
+<body>
+<header class="wordmark">
+  <div class="service-switcher host" data-service-switcher>
+    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+      <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+    <ul class="service-menu" id="service-menu" hidden>
+      <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+      <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+      <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+      <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+    </ul>
+  </div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">dark</button>
+</header>
+<main>
+  <section class="hero">
+    <h1 class="rise rise-1">Add the browser badge and overlay</h1>
+    <p class="hero-sub rise rise-2">
+      The hosted integration is a dependency-free script at
+      <code>https://c2pa.creds.im/embed/v1.js</code>. It adds a keyboard-operable
+      badge to explicitly opted-in images and fetches the full details only when a
+      visitor opens the panel. The panel stays on your site; it is not an iframe.
+    </p>
+  </section>
+
+  <section class="section" aria-label="Browser embed integration guide">
+    <div class="section-inner">
+      <div class="instrument-head">
+        <svg class="inst-num" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="14.75"/>
+          <text x="16" y="16.5" text-anchor="middle" dominant-baseline="central">1</text>
+        </svg>
+        <h2>Integration guide</h2>
+      </div>
+      <div class="doc-copy embed-copy">
+  <p><a href="/integrate/">Open the guided setup</a> to create a site key, set exact origins and a monthly cap, and generate a copyable snippet.</p>
+
+  <h2>Two complementary API lanes</h2>
+  <table class="embed-table"><thead><tr><th>Lane</th><th>Key</th><th>Use it for</th></tr></thead><tbody>
+    <tr><td>Browser embed</td><td><code>c2pa_pub_…</code></td><td>In-page verification badge and overlay. URL inputs only; restricted by configured origins, 60 requests/minute, and a monthly cap. It is still wallet-metered.</td></tr>
+    <tr><td>Server / MCP API</td><td><code>creds_live_…</code></td><td>Full JSON results, custom UI, jobs, build-time metadata, workers, and agents. Keep the secret key in server-side environment variables or a secret manager.</td></tr>
+  </tbody></table>
+  <p>The free <a href="/app/">human verifier</a> is a separate manual-use path. Both API lanes use the shared creds.im wallet; new accounts receive $1 monthly credit and can top up at <a href="https://billing.creds.im">billing.creds.im</a>.</p>
+
+  <h2>Quick start: plain HTML</h2>
+  <ol>
+    <li>Create or sign in at <a href="https://billing.creds.im">billing.creds.im</a>.</li>
+    <li>Use <a href="/integrate/">the wizard</a> to authorize with your secret key, register exact origins, and generate a <code>c2pa_pub_…</code> key. The secret <code>creds_live_…</code> key never belongs in browser code.</li>
+    <li>Load the script and add <code>data-c2pa</code> to the images you want checked.</li>
+  </ol>
+  <pre><code>&lt;script src="https://c2pa.creds.im/embed/v1.js"
+        data-key="c2pa_pub_YOUR_32_CHARACTER_KEY" defer&gt;&lt;/script&gt;
+&lt;img src="https://example.com/photos/photo.jpg"
+     data-c2pa alt="A description of the photograph"&gt;</code></pre>
+  <p>Images are opt-in by default: the script scans <code>img[data-c2pa]</code>, checks images lazily near the viewport, and supports images added later to the DOM.</p>
+
+  <h2>Framework examples</h2>
+  <h3>Astro</h3>
+  <pre><code>&lt;!-- In a shared layout; include once per document. --&gt;
+&lt;script is:inline src="https://c2pa.creds.im/embed/v1.js"
+        data-key="c2pa_pub_YOUR_32_CHARACTER_KEY" defer&gt;&lt;/script&gt;
+&lt;img src={image.src} data-c2pa alt={image.alt} loading="lazy" /&gt;</code></pre>
+  <h3>React</h3>
+  <pre><code>useEffect(() =&gt; {
+  window.C2PAEmbed?.init({ key: import.meta.env.VITE_C2PA_SITE_KEY });
+}, []);
+
+&lt;img src={originalUrl} data-c2pa alt={description} /&gt;</code></pre>
+  <p>Load the external script once in the document shell. Do not put a <code>creds_live_…</code> value in a <code>VITE_</code>, <code>NEXT_PUBLIC_</code>, or other client-exposed variable.</p>
+  <h3>Vue</h3>
+  <pre><code>&lt;script setup&gt;
+import { onMounted } from 'vue';
+onMounted(() =&gt; window.C2PAEmbed?.init({ key: import.meta.env.VITE_C2PA_SITE_KEY }));
+&lt;/script&gt;
+&lt;template&gt;&lt;img :src="originalUrl" data-c2pa :alt="description" /&gt;&lt;/template&gt;</code></pre>
+
+  <h2>Transformed image URLs</h2>
+  <p>If your page serves resized or transformed URLs, configure <code>resolveImageUrl(img)</code> so verification targets the original asset rather than a transient transform URL. Keep this mapping same-origin and deterministic; the service still applies its URL-fetch and SSRF protections.</p>
+  <pre><code>window.C2PAEmbedConfig = {
+  key: 'c2pa_pub_YOUR_32_CHARACTER_KEY',
+  resolveImageUrl(img) {
+    const url = new URL(img.currentSrc || img.src, location.href);
+    // Replace this example with your CDN's canonical-original mapping.
+    url.searchParams.delete('w');
+    url.searchParams.delete('q');
+    return url.href;
+  }
+};</code></pre>
+  <p>The same runtime exposes <code>window.C2PAEmbed.open(imgOrUrl)</code>, <code>.verify(imgOrUrl)</code>, <code>.mini(imgOrUrl)</code>, and <code>.init(config)</code>. Optional settings include an image <code>selector</code>, <code>showUnverified</code> (default false), and small badge, metadata, and theme customization options.</p>
+
+  <h2>Content Security Policy</h2>
+  <p>Allow the hosted script and API requests from your site. Merge these sources into existing directives instead of adding duplicate directives:</p>
+  <pre><code>script-src 'self' https://c2pa.creds.im;
+connect-src 'self' https://c2pa.creds.im;</code></pre>
+  <p>The script attaches listeners in JavaScript. It does not use <code>eval</code>, <code>new Function</code>, inline handler attributes, a frame, or browser-side WASM. Keep a restrictive <code>script-src-attr 'none'</code> policy if your site uses one; do not add <code>wasm-unsafe-eval</code> for this embed. The overlay injects styles, so permit inline styles if your CSP currently blocks them. No iframe permission is needed.</p>
+
+  <h2>Usage, latency, and errors</h2>
+  <ul>
+    <li>Mini results are cached in memory by canonical image URL and requested through a single serialized queue with de-duplication, one request at a time, and adaptive backoff honoring <code>Retry-After</code>.</li>
+    <li>At $0.0004 per successful verification, a complete scroll through 111 unique images can use up to 111 mini units ($0.0444), plus a full verification for every details panel opened. The default 2,500/month anti-abuse cap is about $1 of gross verification usage, or around 22 complete 111-image scrolls before any overlay opens. Choose a higher cap when real traffic requires it; 10,000 is about $4 and 25,000 about $10.</li>
+    <li>Origin matching is an important browser safeguard but not proof of identity outside browsers: non-browser clients can forge an <code>Origin</code> header. The monthly cap and wallet metering are the primary usage controls.</li>
+    <li>401 means missing/invalid key; 403 means origin or operation is not allowed; 402 means wallet credit is insufficient; 429 means minute rate or monthly cap was reached; 503 means billing or quota service is temporarily unavailable. Unsigned images receive no negative badge by default. Enable <code>showUnverified</code> only if that is the desired product behavior.</li>
+  </ul>
+
+  <h2>Data and privacy</h2>
+  <p>The browser sends the canonical image URL to the API; it does not upload the original image bytes. The API fetches the URL under its URL-safety and size limits. Full results omit GPS by default. Manifest thumbnails are only previews already embedded in the C2PA manifest, not copies or derivatives of the source image; when no manifest preview exists, the panel shows none.</p>
+  <p>The script keeps mini/full responses in page memory only. It does not persist keys or result caches in local storage. The full verification happens only when the visitor opens the details panel; no full JSON is requested just to display a badge.</p>
+
+  <h2>Custom UI: use the server lane</h2>
+  <p>For custom components or build-time metadata, call <code>POST /v1/verify</code> from a trusted server with a secret <code>creds_live_…</code> key. Use <code>include=exif,iptc</code> when thumbnails are not needed, or the default <code>exif,iptc,thumbnails</code> when your UI needs embedded previews. The full <code>VerifyResult</code> exposes <code>metadata.photography</code>, dimensions, MIME, IPTC, provenance, and typed thumbnail objects. See the <a href="/v1/openapi.json">OpenAPI schema</a> and <a href="/docs/">API reference</a>.</p>
+  <p>Do not make server API calls from browser code with a secret key. To integrate a server-rendered or agent workflow, keep credentials in an environment secret, cache descriptive metadata where appropriate, and do not treat cached verification verdicts as security truth.</p>
+
+  <h2>Upgrade, rotate, or top up</h2>
+  <p>Open <a href="/integrate/">the setup wizard</a> to update origins or caps. A lost publishable key cannot be retrieved; rotation reveals a new key once and disables the previous key immediately. Wallet credit and secret <code>creds_live_…</code> keys are managed at <a href="https://billing.creds.im">billing.creds.im</a>. If the wallet is short, top up there and retry. Cap exhaustion means the site's monthly limit needs review, not necessarily that the traffic is abusive.</p>
+
+  <h2>Agent integration prompt</h2>
+  <p>Use the prompt generated by the wizard for your exact key and allowed origins. It instructs an agent to use only the publishable key in browser code, keep server secrets in environment variables, map transformed image URLs back to originals, update CSP, preserve keyboard accessibility, and scan the client bundle for accidental <code>creds_live_</code> leakage.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="foot-inner">
+    <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
+  </div>
+</footer>
+</body>
+</html>

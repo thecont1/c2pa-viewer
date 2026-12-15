@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add C2PA verification to your site — c2pa.creds.im</title>
+  <meta name="description" content="Set up the C2PA browser embed: create a publishable site key, allow exact origins, and copy a ready-to-use integration snippet.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,700;0,850;1,500&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/integrate/integrate.css">
+  <script src="/integrate/integrate.js" defer></script>
+</head>
+<body>
+<header class="wordmark">
+  <div class="service-switcher host" data-service-switcher>
+    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+      <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+    <ul class="service-menu" id="service-menu" hidden>
+      <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+      <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+      <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+      <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+    </ul>
+  </div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">dark</button>
+</header>
+<main class="integrate-main">
+  <section class="hero">
+    <h1 class="rise rise-1">C2PA Verify</h1>
+    <p class="hero-sub rise rise-2">
+      Content Credentials verification for <strong>humans and machines</strong>.
+      Check images free in the browser, embed the verdict on your site, or verify
+      programmatically through the shared creds.im wallet.
+    </p>
+    <nav class="instrument-links rise rise-3" aria-label="C2PA Verify links">
+      <p class="menu-label">Things you can do</p>
+      <ul class="link-list">
+        <li><a href="/" data-app-url="/app/" aria-label="Open the verifier in a new window and go to the C2PA Verify homepage">
+          <span class="link-title">Open the verifier</span>
+          <span class="link-desc">browser-based — free</span>
+        </a></li>
+        <li><a href="/docs/">
+          <span class="link-title">Read the docs</span>
+          <span class="link-desc">REST · MCP · embed</span>
+        </a></li>
+        <li><a href="https://billing.creds.im" target="_blank" rel="noopener" aria-label="Get a creds.im API key at billing.creds.im">
+          <span class="link-title">Get API key</span>
+          <span class="link-desc">$1 free credit monthly</span>
+        </a></li>
+        <li><a href="/integrate/" aria-current="page">
+          <span class="link-title">Add to site</span>
+          <span class="link-desc">badge &amp; overlay</span>
+        </a></li>
+      </ul>
+    </nav>
+  </section>
+
+  <section class="wizard-card" aria-labelledby="setup-title">
+    <h2 id="setup-title">1. Connect your creds.im account</h2>
+    <p>Create or sign in at <a href="https://billing.creds.im" target="_blank" rel="noopener noreferrer">billing.creds.im</a>, then copy a secret <code>creds_live_…</code> API key. Paste it here to authorize site-key management.</p>
+    <label for="creds-key">Secret creds.im API key</label>
+    <input id="creds-key" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="creds_live_…" aria-describedby="key-help">
+    <p id="key-help" class="field-help">The field clears after each request. The key is not saved in local storage, session storage, cookies, or this service’s database.</p>
+    <div class="security-note" role="note">
+      <strong>Keep the two keys separate.</strong> Your <code>creds_live_…</code> key is secret: never commit it or ship it to a browser. This page sends it only in an HTTPS authorization header to the c2pa.creds.im management API; it is not stored by this page or saved in browser storage. The generated <code>c2pa_pub_…</code> key is designed for browser use and safe to commit.
+    </div>
+
+    <h2>2. Set the allowed site origins and monthly cap</h2>
+    <label for="origins">Exact origins, one per line</label>
+    <textarea id="origins" rows="4" spellcheck="false" autocomplete="off" placeholder="https://www.example.com&#10;http://localhost:4321" aria-describedby="origins-help"></textarea>
+    <p id="origins-help" class="field-help">Use scheme + host + optional port only (no path, wildcard, or trailing slash). Production origins must use HTTPS. HTTP is accepted only for localhost or loopback development.</p>
+
+    <label for="monthly-cap">Monthly embed verification cap</label>
+    <div class="cap-row">
+      <input id="monthly-cap" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="2500" aria-describedby="cap-help">
+      <span id="cap-cost" class="cap-cost" aria-live="polite">About $1.00 at $0.0004 per image</span>
+    </div>
+    <p id="cap-help" class="field-help">This is an anti-abuse ceiling, not a promise of unlimited free use. Every image lazily checked can use one unit; opening its details can use another full verification. A 111-image gallery can use up to 111 mini checks per complete scroll: about $0.0444, or roughly 22 full-scroll views at the default 2,500 cap. Higher caps: 10,000 is about $4; 25,000 is about $10.</p>
+
+    <div class="wizard-actions">
+      <button class="button button-primary" id="setup-key" type="button">Create or load site key</button>
+      <button class="button button-secondary" id="rotate-key" type="button" hidden>Rotate and reveal a new key</button>
+    </div>
+    <p id="wizard-status" class="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="wizard-card output-card" id="key-output" aria-labelledby="output-title" hidden>
+    <h2 id="output-title">3. Install the browser embed</h2>
+    <p id="key-notice"></p>
+    <label for="publishable-key">Publishable site key</label>
+    <textarea id="publishable-key" rows="2" readonly aria-describedby="public-key-help"></textarea>
+    <p id="public-key-help" class="field-help">This <code>c2pa_pub_…</code> key is restricted to URL verification, configured origins, a 60 requests/minute rate limit, and your monthly cap. Requests are still metered to your shared creds.im wallet.</p>
+    <button class="button button-secondary" id="copy-key" type="button">Copy publishable key</button>
+
+    <h3>Copy-paste snippet</h3>
+    <pre class="copy-block"><code id="snippet"></code></pre>
+    <button class="button button-secondary" id="copy-snippet" type="button">Copy snippet</button>
+
+    <h3>Suggested Content Security Policy additions</h3>
+    <pre class="copy-block"><code id="csp"></code></pre>
+    <button class="button button-secondary" id="copy-csp" type="button">Copy CSP directives</button>
+
+    <h3>Ready-made implementation prompt</h3>
+    <p class="field-help">Give this to your coding agent along with the page or repository you want to update.</p>
+    <textarea id="agent-prompt" rows="12" readonly></textarea>
+    <button class="button button-secondary" id="copy-prompt" type="button">Copy agent prompt</button>
+  </section>
+
+  <section class="wizard-card" aria-labelledby="lanes-title">
+    <h2 id="lanes-title">Choose the right integration lane</h2>
+    <ul class="lane-list">
+      <li><strong>Free human verifier:</strong> open the <a href="/app/">browser app</a> to inspect an image manually.</li>
+      <li><strong>Server or MCP API:</strong> use a secret <code>creds_live_…</code> key from a backend, build, worker, or agent runtime. Never place it in client-side code.</li>
+      <li><strong>Browser embed:</strong> use this publishable <code>c2pa_pub_…</code> key for the site badge and overlay. It supports URL inputs only and is constrained by exact origins and a monthly cap.</li>
+    </ul>
+    <p><a href="/docs/embed.html">Read the embed guide</a> · <a href="/docs/">API documentation</a> · <a href="https://billing.creds.im" target="_blank" rel="noopener noreferrer">Manage account and credits</a></p>
+  </section>
+</main>
+<footer>
+  <div class="foot-inner">
+    <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
+  </div>
+</footer>
+</body>
+</html>

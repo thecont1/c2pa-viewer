@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>C2PA embed browser test</title>
+  <style>
+    body { font: 16px/1.5 sans-serif; margin: 2rem; }
+    img { display: inline-block; width: 220px; height: 140px; margin: 1rem; border: 1px solid #777; }
+  </style>
+  <script src="/embed/v1.js" data-key="c2pa_pub_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" defer></script>
+</head>
+<body>
+  <h1>Embed test page</h1>
+  <img id="same-a" src="https://assets.example/same.jpg" data-c2pa alt="First copy of the same image">
+  <img id="same-b" src="https://assets.example/same.jpg" data-c2pa alt="Second copy of the same image">
+  <img id="invalid" src="https://assets.example/invalid.jpg" data-c2pa alt="Image with invalid credentials">
+  <img id="unsigned" src="https://assets.example/unsigned.jpg" data-c2pa alt="Ordinary image without a manifest">
+</body>
+</html>
