@@ -15,9 +15,9 @@
 </head>
 <body>
     <div class="container">
-        <h1 class="sr-only">Content Credentials Verifier</h1>
         <!-- Main Image Area -->
-        <div class="main-content full-drop-zone" id="dropZone">
+        <main class="main-content full-drop-zone" id="dropZone">
+            <h1 class="sr-only">Content Credentials Verifier</h1>
             <div class="image-container">
                 <img id="mainImage" class="framed-image" src="" alt="Main Image" style="display: none;">
             </div>
@@ -45,11 +45,22 @@
                     </a>
                 </div>
             </div>
-        </div>
+        </main>
 
         <!-- Sidebar -->
-        <div class="sidebar">
+        <aside class="sidebar">
             <div class="sidebar-toolbar">
+                <div class="service-switcher host" data-service-switcher>
+                    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+                        <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+                    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+                    <ul class="service-menu" id="service-menu" hidden>
+                        <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+                        <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+                        <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+                        <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+                    </ul>
+                </div>
                 <div class="toolbar-buttons">
                     <button class="toolbar-btn" id="resetBtn" aria-label="Reset to welcome page">
                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -92,7 +103,7 @@
                 <p class="image-caption" id="imageCaption"></p>
             </div>
                 
-            <div class="sidebar-content">
+            <div class="sidebar-content" role="region" aria-label="Image verification details" tabindex="0">
                 <!-- Content Credentials Status - Most Important -->
                 <div class="cc-status-section" id="ccStatusSection">
                     <div class="cc-status-card cc-status-empty" id="ccStatusCard">
@@ -326,7 +337,7 @@
                     <div class="keywords-list" id="keywordsList"></div>
                 </div>
             </div>
-        </div>
+        </aside>
     </div>
 
     <!-- About Modal -->

@@ -12,17 +12,30 @@
 <link rel="stylesheet" href="/dashboard/dashboard.css">
 </head>
 <body>
-<header class="dash-header">
-  <a class="dash-brand" href="/">c2pa.creds.im <span class="dash-brand-sub">API dashboard</span></a>
-  <nav class="dash-nav">
+<header class="wordmark dash-header">
+  <div class="dash-service-line">
+    <div class="service-switcher host" data-service-switcher>
+      <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+        <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+      </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+      <ul class="service-menu" id="service-menu" hidden>
+        <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+        <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+        <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+        <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+      </ul>
+    </div>
+    <span class="dash-brand-sub">API dashboard</span>
+  </div>
+  <nav class="dash-nav" aria-label="Dashboard">
     <a href="/docs">Docs</a>
     <a href="/app/">Viewer</a>
     <button class="nav-theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
     <button id="nav-signout" class="btn btn-quiet" hidden>Sign out</button>
   </nav>
+  <h1 class="sr-only">API dashboard</h1>
 </header>
 
-<h1 class="sr-only">API dashboard</h1>
 <main id="app" class="dash-main">
   <div class="dash-loading">Loading…</div>
 </main>
