@@ -50,7 +50,7 @@
 //   raw_manifest           <- analysis.c2pa.c2pa_data (include: "raw_manifest")
 //
 // include is a subset of ["exif","iptc","gps","thumbnails","raw_manifest"];
-// default ["exif","iptc"]. Sections not listed are omitted entirely.
+// default ["exif","iptc","thumbnails"]. Sections not listed are omitted.
 
 import { emptyC2paResult } from './c2pa.js';
 
@@ -63,11 +63,11 @@ export async function sha256Hex(bytes) {
 const API_INCLUDE = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest']);
 
 function normalizeInclude(include) {
-    const list = Array.isArray(include) && include.length ? include : ['exif', 'iptc'];
+    const list = Array.isArray(include) && include.length ? include : ['exif', 'iptc', 'thumbnails'];
     return new Set(list.filter((s) => API_INCLUDE.has(s)));
 }
 
-function statusFromTrust(c2pa, validation) {
+export function statusFromTrust(c2pa, validation) {
     const state = c2pa.trust && c2pa.trust.state !== undefined ? c2pa.trust.state : null;
     if (state === 'Trusted') return 'trusted';
     if (state === 'Valid') return 'valid_untrusted';
@@ -188,7 +188,10 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
     }
 
     if (exifEntry) {
-        if (inc.has('exif')) out.metadata.exif = exifEntry.exif || {};
+        if (inc.has('exif')) {
+            out.metadata.exif = exifEntry.exif || {};
+            out.metadata.photography = exifEntry.photography || {};
+        }
         if (inc.has('iptc')) out.metadata.iptc = exifEntry.iptc || {};
         if (inc.has('gps')) {
             const gps = exifEntry.gps;
@@ -206,12 +209,23 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
         if (thumbs.claim_thumbnail) {
             t.claim_thumbnail = { mime: thumbMime(thumbs.claim_thumbnail), data_base64: thumbs.claim_thumbnail };
         }
-        if (thumbs.ingredient_thumbnail) {
-            t.ingredient_thumbnails = [{
-                mime: thumbMime(thumbs.ingredient_thumbnail),
-                data_base64: thumbs.ingredient_thumbnail,
-            }];
+        const rawIngredients = Array.isArray(thumbs.ingredient_thumbnails)
+            ? thumbs.ingredient_thumbnails
+            : (thumbs.ingredient_thumbnail ? [{ data_base64: thumbs.ingredient_thumbnail, ingredient_index: 0 }] : []);
+        const ingredientThumbnails = [];
+        for (const [order, item] of rawIngredients.entries()) {
+            const data = typeof item === 'string' ? item : item && item.data_base64;
+            if (typeof data !== 'string' || !data) continue;
+            const normalized = { mime: thumbMime(data), data_base64: data };
+            if (item && typeof item === 'object') {
+                if (Number.isInteger(item.ingredient_index)) normalized.ingredient_index = item.ingredient_index;
+                else normalized.ingredient_index = order;
+                if (item.title !== undefined && item.title !== null) normalized.title = item.title;
+                if (item.relationship !== undefined && item.relationship !== null) normalized.relationship = item.relationship;
+            }
+            ingredientThumbnails.push(normalized);
         }
+        if (ingredientThumbnails.length) t.ingredient_thumbnails = ingredientThumbnails;
         out.thumbnails = t;
     }
 

@@ -10,7 +10,7 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Bearer API key (c2pa_live_... or c2pa_test_...), see https://c2pa.creds.im",
+          "description": "Bearer secret server API key (creds_live_...), or c2pa_test_... for sandbox use; see https://c2pa.creds.im/docs",
           "isRequired": true,
           "isSecret": true
         }

@@ -9,8 +9,9 @@
 // Enforcement (Phase 1):
 //   missing/malformed/unknown key -> 401 unauthorized (+ WWW-Authenticate)
 //   revoked key                   -> 403 forbidden
-//   type 'browser' keys           -> may ONLY call GET /v1/verify/mini;
-//                                    anything else is 403 forbidden
+//   legacy browser keys           -> may ONLY call GET /v1/verify/mini;
+//   linked c2pa_pub_ keys         -> may call mini or URL-only POST /v1/verify
+//   browser Origin                -> exact per-key check before rate/quota work
 //   rate limited                  -> 429 rate_limited  (+ Retry-After,
 //                                    RateLimit-Policy, RateLimit-Limit)
 //   quota exceeded                -> 429 quota_exceeded
@@ -19,9 +20,9 @@
 // verify.js where the hash is computed — and usage is never metered.
 
 import { problem } from './errors.js';
-import { keyKind, lookupKey, sha256HexText } from './keys-mw.js';
+import { keyKind, lookupKey, sha256HexText, parseJsonArray } from './keys-mw.js';
 import { reserveQuota, releaseQuota } from './quota.js';
-import { reserveCreds, releaseCreds, BillingError, billingProblem } from './creds-billing.js';
+import { reserveCreds, reserveDelegatedCreds, releaseCreds, BillingError, billingProblem } from './creds-billing.js';
 
 export const RATELIMIT_POLICY = '60;w=60';
 export const RATELIMIT_LIMIT = '60';
@@ -146,12 +147,31 @@ export async function authMw(c, next) {
     }
     const { row, kind } = auth;
 
-    // Scope check: browser keys may only call GET /v1/verify/mini.
+    // Publishable site keys are stored as browser rows. Reject a corrupted
+    // pub key row before it can reach any account or verification surface.
     const path = new URL(c.req.url).pathname;
-    if (row.type === 'browser' && !(c.req.method === 'GET' && path === '/v1/verify/mini')) {
+    if (kind === 'pub' && (row.type !== 'browser' || !row.creds_account_id)) {
+        return problem(403, 'forbidden', { detail: 'This publishable site key is not linked to an active site-key account.' });
+    }
+
+    if (row.type === 'browser') {
+        const origin = c.req.header('origin');
+        if (origin) {
+            const allowed = parseJsonArray(row.allowed_origins);
+            if (!allowed.includes(origin)) {
+                return problem(403, 'forbidden', { detail: 'This browser origin is not allowed for the API key.' });
+            }
+        }
+        const miniAllowed = c.req.method === 'GET' && path === '/v1/verify/mini';
+        const fullUrlAllowed = kind === 'pub'
+            && row.creds_account_id
+            && c.req.method === 'POST'
+            && path === '/v1/verify';
+        if (!miniAllowed && !fullUrlAllowed) {
         return problem(403, 'forbidden', {
-            detail: 'Browser keys may only call GET /v1/verify/mini.',
+                detail: 'Browser keys may only call GET /v1/verify/mini; linked publishable site keys may also call URL-input POST /v1/verify.',
         });
+        }
     }
 
     if (kind === 'creds' && isCredsDashboardRoute(c.req.method, path)) {
@@ -222,36 +242,53 @@ export async function rateLimitMw(c, next) {
 export async function quotaMw(c, next) {
     const keyRow = c.get('keyRow');
     const keyKind = c.get('keyKind');
-    let reservation = null;
-    let credsHold = null;
+    let quotaToken = null;
+    let billingHold = null;
+    let op = null;
     try {
-        if (keyKind === 'creds') {
-            // creds.im keys reserve against the shared prepaid wallet via
-            // the BILLING binding; the hold {accountId, reservationId} is
-            // stashed where the quota token goes.
-            credsHold = await reserveCreds(c.env, c.get('presentedKey'), 'verify_sync');
+        if (keyKind === 'pub') {
+            op = 'verify_embed';
+            const reservation = await reserveQuota(c.env, keyRow);
+            if (!reservation) {
+                return problem(429, 'quota_exceeded', {
+                    detail: `Monthly quota of ${keyRow.quota_monthly} embed verifications exhausted.`,
+                    headers: { 'RateLimit-Policy': RATELIMIT_POLICY, 'RateLimit-Limit': RATELIMIT_LIMIT },
+                });
+            }
+            quotaToken = reservation.token;
+            try {
+                billingHold = await reserveDelegatedCreds(c.env, keyRow.creds_account_id, op);
+            } catch (e) {
+                await releaseQuota(c.env, keyRow, quotaToken);
+                if (e instanceof BillingError) return billingProblem(e);
+                throw e;
+            }
+        } else if (keyKind === 'creds') {
+            op = 'verify_sync';
+            billingHold = await reserveCreds(c.env, c.get('presentedKey'), op);
         } else {
-            reservation = await reserveQuota(c.env, keyRow);
+            const reservation = await reserveQuota(c.env, keyRow);
+            if (!reservation) {
+                return problem(429, 'quota_exceeded', {
+                    detail: `Monthly quota of ${keyRow.quota_monthly} verifications exhausted.`,
+                    headers: { 'RateLimit-Policy': RATELIMIT_POLICY, 'RateLimit-Limit': RATELIMIT_LIMIT },
+                });
+            }
+            quotaToken = reservation.token;
         }
     } catch (e) {
         if (e instanceof BillingError) return billingProblem(e);
+        if (billingHold) await releaseCreds(c.env, billingHold);
+        if (quotaToken) await releaseQuota(c.env, keyRow, quotaToken);
         console.error('quota reserve failed:', e);
         return problem(500, 'internal_error', { detail: 'Usage store unavailable.' });
     }
-    if (keyKind !== 'creds' && !reservation) {
-        return problem(429, 'quota_exceeded', {
-            detail: `Monthly quota of ${keyRow.quota_monthly} verifications exhausted.`,
-            headers: {
-                'RateLimit-Policy': RATELIMIT_POLICY,
-                'RateLimit-Limit': RATELIMIT_LIMIT,
-            },
-        });
-    }
-    c.set('quotaToken', keyKind === 'creds' ? credsHold : reservation.token);
+    const meteringReservation = { quotaToken, billingHold, op };
+    c.set('meteringReservation', meteringReservation);
     try {
         await next();
     } finally {
-        if (keyKind === 'creds') await releaseCreds(c.env, credsHold);
-        else await releaseQuota(c.env, keyRow, reservation.token);
+        if (billingHold) await releaseCreds(c.env, billingHold);
+        if (quotaToken) await releaseQuota(c.env, keyRow, quotaToken);
     }
 }

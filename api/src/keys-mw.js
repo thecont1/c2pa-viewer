@@ -35,11 +35,9 @@ export function randomBase62(len = SECRET_LEN) {
 // sha256HexText(plaintext); only the hash and displayPrefix may be persisted.
 export function generateKey(kind = 'live') {
     const secret = randomBase62(SECRET_LEN);
-    const plaintext = `c2pa_${kind}_${secret}`;
-    return {
-        plaintext,
-        displayPrefix: plaintext.slice(0, `c2pa_${kind}_`.length + 8),
-    };
+    const prefix = kind === 'pub' ? 'c2pa_pub_' : `c2pa_${kind}_`;
+    const plaintext = `${prefix}${secret}`;
+    return { plaintext, displayPrefix: plaintext.slice(0, prefix.length + 8) };
 }
 
 // sha256 hex of a text string — used for key hashing (keys-mw/keyctl) and
@@ -51,6 +49,7 @@ export async function sha256HexText(text) {
 
 export function keyKind(key) {
     if (typeof key !== 'string') return null;
+    if (key.startsWith('c2pa_pub_')) return 'pub';
     if (key.startsWith('c2pa_live_')) return 'live';
     if (key.startsWith('c2pa_test_')) return 'test';
     if (key.startsWith('creds_live_')) return 'creds';

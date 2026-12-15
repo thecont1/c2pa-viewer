@@ -16,6 +16,7 @@ import { SANDBOX_SHA256 } from './sandbox-hashes.js';
 import { commitQuota } from './quota.js';
 import { commitCreds } from './creds-billing.js';
 import { RATELIMIT_POLICY, RATELIMIT_LIMIT } from './auth.js';
+import { statusFromTrust } from '../../packages/core/src/api-result.js';
 
 // c2pa-wasm engine version — literal, matching the pinned
 // @contentauth/c2pa-wasm dependency in package.json (0.11.6).
@@ -26,7 +27,7 @@ const INCLUDE_ALLOWED = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manif
 // ---------------------------------------------------------------- options --
 
 export function parseInclude(raw) {
-    if (raw === undefined || raw === null || raw === '') return ['exif', 'iptc'];
+    if (raw === undefined || raw === null || raw === '') return ['exif', 'iptc', 'thumbnails'];
     // REST accepts a comma-separated string; MCP supplies an array enum.
     const list = Array.isArray(raw)
         ? raw.map((s) => String(s).trim()).filter(Boolean)
@@ -36,7 +37,7 @@ export function parseInclude(raw) {
             throw new ApiError('invalid', `unknown include section: ${item}`);
         }
     }
-    return list.length ? list : ['exif', 'iptc'];
+    return list.length ? list : ['exif', 'iptc', 'thumbnails'];
 }
 
 export function parseTrust(raw) {
@@ -278,21 +279,27 @@ async function parseVerifyInput(c) {
 // idempotent terminal transitions. Sandbox keys never bill quota; unlimited
 // keys carry a null token and commit as a no-op. The D1 ledger write happens
 // inside the DO off-path.
-export async function meterVerification(env, keyRow, keyKind, bytes, quotaToken) {
+export async function meterVerification(env, keyRow, keyKind, bytes, reservation) {
     if (!keyRow) return;
     if (keyKind === 'test') return;
+    const meter = reservation && typeof reservation === 'object'
+        ? reservation
+        : { quotaToken: reservation, billingHold: keyKind === 'creds' ? reservation : null };
+    const { quotaToken, billingHold } = meter;
     if (keyKind === 'creds') {
-        // The hold is {accountId, reservationId} from BILLING.authorize;
-        // commit settles it at the verify_sync price. Failures only log,
-        // same posture as the quota commit.
-        await commitCreds(env, quotaToken, 'verify_sync', 1);
+        await commitCreds(env, billingHold || quotaToken, meter.op || 'verify_sync', 1);
+        return;
+    }
+    if (keyKind === 'pub') {
+        await commitQuota(env, keyRow, quotaToken, bytes.byteLength);
+        await commitCreds(env, billingHold, meter.op || 'verify_embed', 1);
         return;
     }
     await commitQuota(env, keyRow, quotaToken, bytes.byteLength);
 }
 
 function meter(c, bytes) {
-    return meterVerification(c.env, c.get('keyRow'), c.get('keyKind'), bytes, c.get('quotaToken'));
+    return meterVerification(c.env, c.get('keyRow'), c.get('keyKind'), bytes, c.get('meteringReservation'));
 }
 
 function withRateHeaders(res) {
@@ -410,7 +417,7 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
         strip_gps: stripGps,
     });
 
-    await meterVerification(env, keyRow, keyKind, bytes, opts.quotaToken);
+    await meterVerification(env, keyRow, keyKind, bytes, opts.meteringReservation || opts.quotaToken);
     return result;
 }
 
@@ -418,11 +425,18 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
 
 export async function verifyHandler(c) {
     let input;
+    if (c.get('keyKind') === 'pub' && (c.req.header('content-type') || '').toLowerCase().startsWith('multipart/form-data')) {
+        return problem(403, 'forbidden', { detail: 'Publishable site keys may only verify image URLs; byte uploads are not allowed.' });
+    }
     try {
         input = await parseVerifyInput(c);
     } catch (e) {
         if (e instanceof ApiError) return apiErrorResponse(e);
         throw e;
+    }
+
+    if (c.get('keyKind') === 'pub' && !input.sourceUrl) {
+        return problem(403, 'forbidden', { detail: 'Publishable site keys may only verify image URLs; byte uploads are not allowed.' });
     }
 
     let options;
@@ -442,7 +456,7 @@ export async function verifyHandler(c) {
             include: options.include,
             strip_gps: options.strip_gps,
             keyKind: c.get('keyKind'),
-            quotaToken: c.get('quotaToken'),
+            meteringReservation: c.get('meteringReservation'),
         });
     } catch (e) {
         if (e instanceof ApiError) return apiErrorResponse(e);
@@ -452,7 +466,7 @@ export async function verifyHandler(c) {
     return withRateHeaders(Response.json(result));
 }
 
-const VIEWER_BASE = 'https://c2pa.creds.im/';
+const VIEWER_BASE = 'https://c2pa.creds.im/app/?uri=';
 
 export async function miniHandler(c) {
     const sourceUrl = c.req.query('url');
@@ -502,7 +516,7 @@ export async function miniHandler(c) {
         include: { exif: false, c2pa: true },
     });
 
-    const more = `${VIEWER_BASE}?uri=${encodeURIComponent(sourceUrl)}`;
+    const more = `${VIEWER_BASE}${encodeURIComponent(fetched.finalUrl)}`;
     const c2pa = analysis.c2pa || {};
     const trustBlock = c2pa.trust || {};
     const trust = {
@@ -519,6 +533,7 @@ export async function miniHandler(c) {
             issued_by: null,
             issued_on: null,
             status: 'Unverified',
+            verification_status: statusFromTrust(c2pa, analysis.validation || null),
             trust,
             more,
         };
@@ -538,6 +553,7 @@ export async function miniHandler(c) {
             issued_by: sigInfo.issuer ?? null,
             issued_on: sigInfo.time ? formatDatetimeFull(sigInfo.time, true) : null,
             status: isVerifiedState(c2paData.validation_state) ? 'Authenticity Verified' : 'Unverified',
+            verification_status: statusFromTrust(c2pa, analysis.validation || null),
             trust,
             more,
         };

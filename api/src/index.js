@@ -16,6 +16,7 @@ import { corsMw, dashboardCorsMw, preflightMw } from './cors.js';
 import { verifyHandler, miniHandler } from './verify.js';
 import { createJobHandler, getJobHandler } from './jobs.js';
 import { getKeyHandler, getUsageHandler, rotateKeyHandler, revokeKeyHandler, listJobsHandler } from './keyman.js';
+import { siteKeysGetHandler, siteKeysPostHandler, siteKeysUpdateHandler, siteKeysRotateHandler, siteKeysRevokeHandler } from './site-keys.js';
 import { jobsQueueHandler } from './jobs-consumer.js';
 import { JobRunner } from './job-runner.js';
 import { QuotaCounter } from './quota-do.js';
@@ -82,6 +83,11 @@ app.get('/v1/usage', dashboardCorsMw, corsMw, authMw, rateLimitMw, getUsageHandl
 app.post('/v1/key/rotate', dashboardCorsMw, corsMw, authMw, rateLimitMw, rotateKeyHandler);
 app.post('/v1/key/revoke', dashboardCorsMw, corsMw, authMw, rateLimitMw, revokeKeyHandler);
 app.get('/v1/jobs', dashboardCorsMw, corsMw, authMw, rateLimitMw, listJobsHandler);
+app.get('/v1/site-keys', authMw, rateLimitMw, siteKeysGetHandler);
+app.post('/v1/site-keys', authMw, rateLimitMw, siteKeysPostHandler);
+app.post('/v1/site-keys/update', authMw, rateLimitMw, siteKeysUpdateHandler);
+app.post('/v1/site-keys/rotate', authMw, rateLimitMw, siteKeysRotateHandler);
+app.post('/v1/site-keys/revoke', authMw, rateLimitMw, siteKeysRevokeHandler);
 
 // Public endpoints.
 app.get('/v1/trust-lists', async (c) => c.json(await trustListsPayload()));

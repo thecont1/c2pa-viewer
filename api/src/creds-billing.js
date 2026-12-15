@@ -77,6 +77,15 @@ export async function reserveCreds(env, presentedKey, op, quantity = 1) {
     return { accountId: result.accountId, reservationId: result.reservationId };
 }
 
+// Reserve against an account already identified by the trusted site-key
+// management path. The account ID comes from the persisted browser key row,
+// never from a request body or browser-supplied identifier.
+export async function reserveDelegatedCreds(env, accountId, op, quantity = 1) {
+    const result = await call(env, 'authorizeDelegated', [accountId, { service: SERVICE, op, quantity }]);
+    if (!result || result.ok !== true) throw toBillingError(result);
+    return { accountId: result.accountId, reservationId: result.reservationId };
+}
+
 // Settle a hold at its actual cost. Awaited by design — must land before
 // any release attempt for the same hold. Failures only log: a lost commit
 // under-charges, the same trade commitQuota makes.

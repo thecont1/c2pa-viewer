@@ -25,9 +25,9 @@ export default {
       return Response.json({ ok: true });
     }
 
-    // Full analysis: same JSON shape as the viewer's c2paMetadata, plus the
-    // EXIF entry under `exif`. Runs the trust-profile reads against the
-    // vendored C2PA + Interim trust lists.
+    // Legacy parity route: same JSON shape as the browser viewer's c2paMetadata,
+    // plus its EXIF entry. Keep the older claim/first-ingredient preview fields;
+    // the newer ingredient_thumbnails array is covered by /v1-verify tests.
     if (url.pathname === '/verify' && request.method === 'POST') {
       const mime = request.headers.get('x-mime') || 'image/jpeg';
       const filename = request.headers.get('x-filename') || 'image';
@@ -42,7 +42,8 @@ export default {
           trust: { anchors: TRUST_ANCHORS },
           include: { exif: true, c2pa: true },
         });
-        return Response.json({ ...c2pa, exif });
+        const { ingredient_thumbnails: _apiOnlyIngredientThumbnails, ...legacyThumbnails } = c2pa.thumbnails || {};
+        return Response.json({ ...c2pa, thumbnails: legacyThumbnails, exif });
       } catch (e) {
         return Response.json({ ok: false, error: errMessage(e) }, { status: 500 });
       }
@@ -51,7 +52,7 @@ export default {
     // Public-API-shaped result: runs analyzeBytes then maps through
     // toApiResult. Test harness for the /v1 contract — same wire input as
     // /verify (raw body + x-mime/x-filename) plus query options:
-    //   ?include=exif,iptc,gps,thumbnails,raw_manifest  (default exif,iptc)
+    //   ?include=exif,iptc,gps,thumbnails,raw_manifest  (default exif,iptc,thumbnails)
     //   ?strip_gps=false
     //   ?trust=c2pa|c2pa_and_itl  (default c2pa_and_itl; selects the trust
     //     profile exactly like the production /v1/verify surface)
@@ -59,7 +60,7 @@ export default {
       const mime = request.headers.get('x-mime') || 'image/jpeg';
       const filename = request.headers.get('x-filename') || 'image';
       const bytes = new Uint8Array(await request.arrayBuffer());
-      const include = (url.searchParams.get('include') || 'exif,iptc')
+      const include = (url.searchParams.get('include') || 'exif,iptc,thumbnails')
         .split(',').map((s) => s.trim()).filter(Boolean);
       const stripGps = url.searchParams.get('strip_gps') !== 'false';
       try {

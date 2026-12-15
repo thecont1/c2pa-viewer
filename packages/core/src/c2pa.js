@@ -121,17 +121,27 @@ async function extractThumbnails(manifest, resourceToBytes) {
     }
 
     const ingredients = manifest.ingredients || [];
-    if (ingredients.length > 0) {
-        const ingThumb = ingredients[0] && ingredients[0].thumbnail;
-        if (ingThumb && typeof ingThumb === 'object' && ingThumb.identifier) {
-            try {
-                const bytes = await resourceToBytes(ingThumb.identifier);
-                thumbnails.ingredient_thumbnail = bytesToBase64(bytes);
-            } catch (e) {
-                console.warn('ingredient thumbnail failed:', e);
+    const ingredientThumbnails = [];
+    for (const [index, ingredient] of ingredients.entries()) {
+        const thumb = ingredient && ingredient.thumbnail;
+        if (!thumb || typeof thumb !== 'object' || !thumb.identifier) continue;
+        try {
+            const bytes = await resourceToBytes(thumb.identifier);
+            const dataBase64 = bytesToBase64(bytes);
+            ingredientThumbnails.push({
+                data_base64: dataBase64,
+                ingredient_index: index,
+                title: ingredient.title ?? null,
+                relationship: ingredient.relationship ?? null,
+            });
+            if (thumbnails.ingredient_thumbnail === undefined) {
+                thumbnails.ingredient_thumbnail = dataBase64;
             }
+        } catch (e) {
+            console.warn(`ingredient thumbnail ${index} failed:`, e);
         }
     }
+    if (ingredientThumbnails.length) thumbnails.ingredient_thumbnails = ingredientThumbnails;
     return thumbnails;
 }
 

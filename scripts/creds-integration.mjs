@@ -12,6 +12,9 @@
 //   2. POST /v1/verify with an unfunded creds_live_ key whose free allowance
 //      cannot cover the estimate -> 402 insufficient_credits.
 //   3. POST /v1/verify with a well-formed but unknown creds_live_ key -> 401.
+//   4. Create a linked c2pa_pub_ site key, verify a URL through the embed lane,
+//      and assert the wallet receipt is verify_embed; disallowed origins and
+//      byte uploads must neither verify nor commit a spend.
 //
 // FREE_MONTHLY_MICROS is pinned to 300 for the creds-billing dev instance so
 // the free-first split is observable (300 free + 100 paid = 400 charged) and
@@ -35,8 +38,10 @@ const API_WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
 
 const PORT_BILLING = 8921;
 const PORT_API = 8922;
+const PORT_UPSTREAM = 8923;
 const BASE_BILLING = `http://localhost:${PORT_BILLING}`;
 const BASE_API = `http://localhost:${PORT_API}`;
+const BASE_UPSTREAM = `http://127.0.0.1:${PORT_UPSTREAM}`;
 
 const FREE_MONTHLY_MICROS = 300; // < 400 so unfunded accounts 402 immediately
 
@@ -135,12 +140,14 @@ function stopChild(child) {
     });
 }
 
-async function req(method, url, { key, body, raw, headers = {} } = {}) {
+async function req(method, url, { key, body, raw, form, headers = {} } = {}) {
     const h = { ...headers };
     if (key) h.authorization = `Bearer ${key}`;
     let payload;
     if (raw !== undefined) {
         payload = raw;
+    } else if (form !== undefined) {
+        payload = form;
     } else if (body !== undefined) {
         h['content-type'] = 'application/json';
         payload = JSON.stringify(body);
@@ -148,7 +155,7 @@ async function req(method, url, { key, body, raw, headers = {} } = {}) {
     const resp = await fetch(url, { method, headers: h, body: payload });
     let json = null;
     try { json = await resp.json(); } catch { }
-    return { status: resp.status, json };
+    return { status: resp.status, json, headers: resp.headers };
 }
 
 // Stripe webhook signature: t=<unix>,v1=<hex hmac-sha256(secret, `${t}.${body}`)>
@@ -184,14 +191,17 @@ async function main() {
         throw new Error('STRIPE_WEBHOOK_SECRET missing from creds-billing/.dev.vars — cannot sign the funding webhook');
     }
 
-    for (const port of [PORT_BILLING, PORT_API]) {
+    for (const port of [PORT_BILLING, PORT_API, PORT_UPSTREAM]) {
         if (!(await portFree(port))) throw new Error(`port ${port} already in use`);
     }
 
     info('== creds-billing local D1: migrate + seed ==');
     billingD1(['--file', 'migrations/0001_init.sql']);
+    const { applyLocalMigrations } = await import('./migrate-local.mjs');
+    applyLocalMigrations(API_DIR);
     const funded = await seedAccount('funded');
     const broke = await seedAccount('broke');
+    const image = readFileSync(join(FIXTURES, 'C.jpg'));
     info(`seeded funded account ${funded.accountId} key ${funded.displayPrefix}…`);
     info(`seeded unfunded account ${broke.accountId} key ${broke.displayPrefix}…`);
 
@@ -199,6 +209,7 @@ async function main() {
     const childBilling = startWrangler(BILLING_WRANGLER, BILLING_DIR, PORT_BILLING,
         ['--var', `FREE_MONTHLY_MICROS:${FREE_MONTHLY_MICROS}`]);
     let childApi = null;
+    let fixtureServer = null;
     try {
         await waitHealth(childBilling, BASE_BILLING);
         info('creds-billing healthy');
@@ -206,9 +217,19 @@ async function main() {
         info('== boot c2pa-verify-api wrangler dev --local (containerless config) ==');
         const { writeContainerlessWranglerConfig } = await import('./containerless-config.mjs');
         const genConfig = await writeContainerlessWranglerConfig(API_DIR);
-        childApi = startWrangler(API_WRANGLER, API_DIR, PORT_API, [], genConfig);
+        childApi = startWrangler(API_WRANGLER, API_DIR, PORT_API,
+            ['--var', 'ALLOW_LOCAL_UPSTREAM:1'], genConfig);
         await waitHealth(childApi, BASE_API);
         info('c2pa-verify-api healthy');
+
+        fixtureServer = Bun.serve({
+            port: PORT_UPSTREAM,
+            hostname: '127.0.0.1',
+            fetch(request) {
+                if (new URL(request.url).pathname !== '/C.jpg') return new Response('not found', { status: 404 });
+                return new Response(image, { headers: { 'content-type': 'image/jpeg' } });
+            },
+        });
 
         // Give the dev-registry binding a moment to connect, then fund the
         // first account through the real signed webhook route.
@@ -248,7 +269,6 @@ async function main() {
         row('stripe webhook funds wallet', fund.status === 200 && fund.json && fund.json.handled === true,
             `status=${fund.status} ${JSON.stringify(fund.json).slice(0, 200)}`);
 
-        const image = readFileSync(join(FIXTURES, 'C.jpg'));
         const verifyBody = { data: image.toString('base64'), mime: 'image/jpeg' };
 
         info('== 1. funded creds key: POST /v1/verify ==');
@@ -268,6 +288,98 @@ async function main() {
         row('charged free-first (300 free + 100 paid)',
             !!spend && spend.fromFreeMicros === FREE_MONTHLY_MICROS && spend.fromPaidMicros === 400 - FREE_MONTHLY_MICROS,
             spend ? `fromFree=${spend.fromFreeMicros} fromPaid=${spend.fromPaidMicros}` : 'no spend row');
+
+        info('== 1b. publishable site key: URL-only verify_embed path ==');
+        const createSiteKey = await req('POST', `${BASE_API}/v1/site-keys`, {
+            key: funded.plaintext,
+            body: {},
+        });
+        const publishableKey = createSiteKey.json && createSiteKey.json.key;
+        row('site-key creation returns one c2pa_pub_ key',
+            createSiteKey.status === 201 && typeof publishableKey === 'string'
+            && /^c2pa_pub_[A-Za-z0-9]{32}$/.test(publishableKey),
+            `status=${createSiteKey.status} key_returned=${typeof publishableKey === 'string'}`);
+
+        const allowedOrigin = 'https://embed.integration.example';
+        const sourceUrl = `${BASE_UPSTREAM}/C.jpg`;
+        const updateSiteKey = await req('POST', `${BASE_API}/v1/site-keys/update`, {
+            key: funded.plaintext,
+            body: { origins: [allowedOrigin], monthly_cap: 10_000 },
+        });
+        const updatedSiteKey = updateSiteKey.json && updateSiteKey.json.site_key;
+        row('site-key update applies exact origin and monthly cap',
+            updateSiteKey.status === 200 && updatedSiteKey
+            && updatedSiteKey.origins.includes(allowedOrigin) && updatedSiteKey.monthly_cap === 10_000,
+            `status=${updateSiteKey.status} monthly_cap=${updatedSiteKey && updatedSiteKey.monthly_cap}`);
+
+        let embedResult = null;
+        if (publishableKey) {
+            embedResult = await req('POST', `${BASE_API}/v1/verify`, {
+                key: publishableKey,
+                body: { url: sourceUrl },
+                headers: { origin: allowedOrigin },
+            });
+        }
+        row('publishable key verifies allowed URL and reflects ACAO',
+            !!embedResult && embedResult.status === 200 && embedResult.json
+            && embedResult.json.status === 'valid_untrusted'
+            && embedResult.headers.get('access-control-allow-origin') === allowedOrigin,
+            `status=${embedResult && embedResult.status} verdict=${embedResult && embedResult.json && embedResult.json.status}`);
+
+        const siteMetadata = await req('GET', `${BASE_API}/v1/site-keys`, { key: funded.plaintext });
+        const siteRow = siteMetadata.json && siteMetadata.json.site_key;
+        row('site-key metadata reports one consumed embed verification without plaintext',
+            siteMetadata.status === 200 && siteRow && siteRow.usage
+            && siteRow.usage.verify_count === 1 && !Object.hasOwn(siteMetadata.json, 'key'),
+            `status=${siteMetadata.status} usage=${siteRow && siteRow.usage && siteRow.usage.verify_count}`);
+
+        const embedUsage = await req('GET', `${BASE_BILLING}/v1/usage`, { key: funded.plaintext });
+        const embedSpends = ((embedUsage.json && embedUsage.json.spends) || [])
+            .filter((s) => s.service === 'c2pa' && s.op === 'verify_embed');
+        row('wallet receipt records exactly one 400-micro verify_embed spend',
+            embedUsage.status === 200 && embedSpends.length === 1 && embedSpends[0].amountMicros === 400,
+            JSON.stringify(embedSpends).slice(0, 250));
+
+        if (publishableKey) {
+            const badOrigin = await req('POST', `${BASE_API}/v1/verify`, {
+                key: publishableKey,
+                body: { url: sourceUrl },
+                headers: { origin: 'https://not-allowed.integration.example' },
+            });
+            row('disallowed publishable origin is rejected before verification',
+                badOrigin.status === 403 && badOrigin.json && badOrigin.json.code === 'forbidden',
+                `status=${badOrigin.status} code=${badOrigin.json && badOrigin.json.code}`);
+
+            const dataUpload = await req('POST', `${BASE_API}/v1/verify`, {
+                key: publishableKey,
+                body: verifyBody,
+                headers: { origin: allowedOrigin },
+            });
+            row('publishable key rejects JSON byte upload',
+                dataUpload.status === 403 && dataUpload.json && dataUpload.json.code === 'forbidden',
+                `status=${dataUpload.status} code=${dataUpload.json && dataUpload.json.code}`);
+
+            const form = new FormData();
+            form.append('file', new Blob([image], { type: 'image/jpeg' }), 'C.jpg');
+            const multipartUpload = await req('POST', `${BASE_API}/v1/verify`, {
+                key: publishableKey,
+                form,
+                headers: { origin: allowedOrigin },
+            });
+            row('publishable key rejects multipart byte upload',
+                multipartUpload.status === 403 && multipartUpload.json && multipartUpload.json.code === 'forbidden',
+                `status=${multipartUpload.status} code=${multipartUpload.json && multipartUpload.json.code}`);
+
+            const afterRejectedInputs = await req('GET', `${BASE_API}/v1/site-keys`, { key: funded.plaintext });
+            const afterRejectedRow = afterRejectedInputs.json && afterRejectedInputs.json.site_key;
+            const afterRejectedUsage = await req('GET', `${BASE_BILLING}/v1/usage`, { key: funded.plaintext });
+            const afterRejectedEmbedSpends = ((afterRejectedUsage.json && afterRejectedUsage.json.spends) || [])
+                .filter((s) => s.service === 'c2pa' && s.op === 'verify_embed');
+            row('rejected origin and uploads consume no quota or wallet spend',
+                afterRejectedRow && afterRejectedRow.usage && afterRejectedRow.usage.verify_count === 1
+                && afterRejectedEmbedSpends.length === 1,
+                `quota=${afterRejectedRow && afterRejectedRow.usage && afterRejectedRow.usage.verify_count} embed_spends=${afterRejectedEmbedSpends.length}`);
+        }
 
         info('== 2. unfunded creds key: POST /v1/verify → 402 ==');
         const brokeVerify = await req('POST', `${BASE_API}/v1/verify`, { key: broke.plaintext, body: verifyBody });
@@ -290,6 +402,7 @@ async function main() {
             `status=${bogusVerify.status} body=${JSON.stringify(bogusVerify.json).slice(0, 250)}`);
     } finally {
         info('== teardown ==');
+        if (fixtureServer) fixtureServer.stop(true);
         await stopChild(childApi);
         await stopChild(childBilling);
         if (childApi && childApi.log) {

@@ -421,13 +421,28 @@ async function main() {
                 && r3.headers.get('vary') === 'Origin',
                 `acao=${r3.headers.get('access-control-allow-origin')}`);
 
+            const readBrowserUsage = () => {
+                const out = JSON.parse(d1(['--command', `SELECT verify_count FROM usage WHERE key_id = '${browser.id}' AND month = '${month}'`, '--json']));
+                return Number((out[0]?.results || [])[0]?.verify_count || 0);
+            };
+            let usageBefore = 0;
+            const usageDeadline = Date.now() + 5000;
+            while (Date.now() < usageDeadline) {
+                usageBefore = readBrowserUsage();
+                if (usageBefore >= 2) break;
+                await sleep(150);
+            }
             const r4 = await req('GET', `${BASE_A}/v1/verify/mini?url=${encodeURIComponent(upstreamC)}`, {
                 key: browser.key,
                 headers: { origin: 'https://evil.example.com' },
             });
-            row('browser key + unlisted Origin → no ACAO',
-                r4.status === 200 && !r4.headers.get('access-control-allow-origin'),
-                `acao=${r4.headers.get('access-control-allow-origin')}`);
+            await sleep(500);
+            const usageAfter = readBrowserUsage();
+            row('browser key + unlisted Origin → 403 before verification/quota',
+                r4.status === 403 && problemShape(r4.json, 'forbidden')
+                && !r4.headers.get('access-control-allow-origin')
+                && usageBefore >= 2 && usageAfter === usageBefore,
+                `status=${r4.status} acao=${r4.headers.get('access-control-allow-origin')} usage=${usageBefore}->${usageAfter}`);
 
             const r5 = await fetch(`${BASE_A}/v1/verify/mini`, {
                 method: 'OPTIONS',
@@ -532,7 +547,7 @@ async function main() {
             const golden = JSON.parse(readFileSync(join(GOLDEN, 'C.jpg.c2paMini.json'), 'utf8'));
             const r = await req('GET', `${BASE_A}/v1/verify/mini?url=${encodeURIComponent(upstreamC)}`, { key: server.key });
             const j = r.json || {};
-            const expectMore = `https://c2pa.creds.im/?uri=${encodeURIComponent(upstreamC)}`;
+            const expectMore = `https://c2pa.creds.im/app/?uri=${encodeURIComponent(upstreamC)}`;
             row('mini golden-shape: creator/issued_by/dst/status match golden',
                 r.status === 200
                 && j.creator === golden.creator

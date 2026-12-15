@@ -54,4 +54,16 @@ export function applyLocalMigrations(apiDir) {
     if (!jobsCols.includes('cap_bytes')) {
         run(['--file', 'migrations/0007_job_caps.sql']);
     }
+
+    // 0008 adds the account link for publishable site keys. Add the column
+    // once, and always ensure the partial uniqueness constraint exists.
+    const out8 = run(['--command', 'PRAGMA table_info(keys);', '--json']);
+    const keyCols8 = ((JSON.parse(out8)[0] && JSON.parse(out8)[0].results) || []).map((r) => r.name);
+    if (!keyCols8.includes('creds_account_id')) {
+        run(['--file', 'migrations/0008_site_keys.sql']);
+    } else {
+        run(['--command', `CREATE UNIQUE INDEX IF NOT EXISTS keys_one_active_site_key_per_account
+            ON keys(creds_account_id)
+            WHERE creds_account_id IS NOT NULL AND revoked_at IS NULL;`]);
+    }
 }
