@@ -11,14 +11,19 @@ cd "$(dirname "$0")/.."
 
 rm -rf .deploy-stage
 mkdir -p .deploy-stage/functions/api .deploy-stage/app/vendor/trust \
-   .deploy-stage/dashboard .deploy-stage/docs .deploy-stage/packages/core/src
+   .deploy-stage/dashboard .deploy-stage/docs .deploy-stage/integrate \
+   .deploy-stage/embed .deploy-stage/packages/core/src
 
 cp dashboard/index.html dashboard/dashboard.js dashboard/dashboard.css .deploy-stage/dashboard/
-cp docs-site/index.html docs-site/terms.html docs-site/dpa.html docs-site/retention.html .deploy-stage/docs/
+cp docs-site/index.html docs-site/embed.html docs-site/terms.html docs-site/dpa.html docs-site/retention.html .deploy-stage/docs/
+cp integrate/index.html integrate/integrate.js integrate/integrate.css .deploy-stage/integrate/
 cp landing/index.html .deploy-stage/index.html
+cp -R samples .deploy-stage/samples
 cp theme.js landing/landing.js .deploy-stage/
 cp site.css favicon.svg .deploy-stage/
 cp _headers .deploy-stage/
+cp llms.txt .deploy-stage/
+cp embed/v1.js .deploy-stage/embed/v1.js
 # styles.css is shared: the app loads it relatively at /app/styles.css,
 # while the dashboard links it absolutely at /styles.css.
 cp styles.css .deploy-stage/styles.css
