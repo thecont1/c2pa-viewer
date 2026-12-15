@@ -26,8 +26,7 @@ export default {
     }
 
     // Legacy parity route: same JSON shape as the browser viewer's c2paMetadata,
-    // plus its EXIF entry. Keep the older claim/first-ingredient preview fields;
-    // the newer ingredient_thumbnails array is covered by /v1-verify tests.
+    // plus its EXIF entry, including the complete ingredient thumbnail set.
     if (url.pathname === '/verify' && request.method === 'POST') {
       const mime = request.headers.get('x-mime') || 'image/jpeg';
       const filename = request.headers.get('x-filename') || 'image';
@@ -42,8 +41,7 @@ export default {
           trust: { anchors: TRUST_ANCHORS },
           include: { exif: true, c2pa: true },
         });
-        const { ingredient_thumbnails: _apiOnlyIngredientThumbnails, ...legacyThumbnails } = c2pa.thumbnails || {};
-        return Response.json({ ...c2pa, thumbnails: legacyThumbnails, exif });
+        return Response.json({ ...c2pa, exif });
       } catch (e) {
         return Response.json({ ok: false, error: errMessage(e) }, { status: 500 });
       }
