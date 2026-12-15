@@ -28,6 +28,9 @@ error.log
 thumbnail_*.jpg
 c2pa_*_thumbnail.jpg
 
+# Public sample thumbnails used by the marketing homepage
+!samples/*.jpg
+
 # Configuration files
 .env
 config.json

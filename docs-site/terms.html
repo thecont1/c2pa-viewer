@@ -19,8 +19,18 @@
 <body>
 
 <header class="wordmark">
-  <a class="host" href="/"><b>c2pa</b>.creds.im</a>
-  <a class="up" href="https://creds.im/">creds.im</a>
+  <div class="service-switcher host" data-service-switcher>
+    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+      <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+    <ul class="service-menu" id="service-menu" hidden>
+      <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+      <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+      <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+      <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+    </ul>
+  </div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">dark</button>
 </header>
 
 <main>
@@ -31,14 +41,10 @@
 
   <section class="section" aria-label="Terms of Service">
     <div class="section-inner">
-      <div class="instrument-head">
-        <svg class="inst-num" viewBox="0 0 32 32" aria-hidden="true">
-          <circle cx="16" cy="16" r="14.75"/>
-          <text x="16" y="16.5" text-anchor="middle" dominant-baseline="central">1</text>
-        </svg>
+      <div class="instrument-head instrument-head-no-num">
         <h2>Legal</h2>
       </div>
-      <div class="doc-copy">
+      <div class="doc-copy legal-doc">
 
 <p>These terms govern use of the C2PA Verify API (the "Service") operated at c2pa.creds.im. By creating an API key or using the Service you agree to them.</p>
 
@@ -81,12 +87,6 @@
 <footer>
   <div class="foot-inner">
     <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
-    <nav aria-label="Footer">
-      <a href="/docs/">docs</a>
-      <a href="/dashboard/">dashboard</a>
-      <a href="/app/">app</a>
-      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
-    </nav>
   </div>
 </footer>
 </body>

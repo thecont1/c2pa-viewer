@@ -16,11 +16,50 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,700;0,850;1,500&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../site.css">
 <style>
-  .verdicts {
-    margin-top: clamp(1.4rem, 3vw, 2rem);
+  .verdict-list {
+    list-style: none;
+    margin-top: clamp(1.25rem, 2.6vw, 1.8rem);
+  }
+  .verdict-list li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.85rem;
+    padding: 0.42rem 0;
+    font-size: 0.92rem;
+  }
+  .verdict-list .verdict-chip {
+    flex-shrink: 0;
+    min-width: 8.2rem;
+    text-align: center;
+  }
+  .verdict-list span:last-child { color: var(--ink-soft); min-width: 0; }
+
+  .samples { margin-top: 1.15rem; }
+  .thumb-list {
+    list-style: none;
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
+    gap: 0.65rem;
+    margin-top: 0.6rem;
+  }
+  .thumb-list a {
+    display: block;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    overflow: hidden;
+    line-height: 0;
+    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .thumb-list img {
+    display: block;
+    width: 6rem;
+    height: 4.5rem;
+    object-fit: cover;
+  }
+  .thumb-list a:hover {
+    transform: translateY(-2px);
+    border-color: var(--rule-strong);
+    box-shadow: 0 4px 12px oklch(0 0 0 / 0.16);
   }
   .tryit {
     margin-top: clamp(1.5rem, 3vw, 2.2rem);
@@ -82,52 +121,109 @@
 <body>
 
 <header class="wordmark">
-  <a class="host" href="/"><b>c2pa</b>.creds.im</a>
-  <a class="up" href="https://creds.im/">creds.im</a>
+  <div class="service-switcher host" data-service-switcher>
+    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+      <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+    <ul class="service-menu" id="service-menu" hidden>
+      <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+      <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+      <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+      <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+    </ul>
+  </div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">dark</button>
 </header>
 
 <main>
   <section class="hero">
-    <h1 class="rise rise-1">Content Credentials Verifier</h1>
+    <h1 class="rise rise-1">C2PA Verify</h1>
     <p class="hero-sub rise rise-2">
-      Check whether a photograph carries valid C2PA Content Credentials —
-      camera-signed, AI-generated, edited, or unsigned. Verification runs
-      <strong>entirely in your browser</strong>; nothing is uploaded.
-      New to C2PA? <a href="https://c2pa.org/faqs/" target="_blank" rel="noopener">Read the FAQs</a>.
+      Content Credentials verification for <strong>humans and machines</strong>.
+      Check images free in the browser, embed the verdict on your site, or verify
+      programmatically through the shared creds.im wallet.
     </p>
-    <div class="verdicts rise rise-3" aria-hidden="true">
-      <span class="verdict-chip chip-signed">camera-signed</span>
-      <span class="verdict-chip chip-ai">ai-generated</span>
-      <span class="verdict-chip chip-invalid">invalid signature</span>
-      <span class="verdict-chip chip-none">no credentials</span>
-    </div>
-
-    <form class="tryit rise rise-3" id="check-form" action="/app/" method="get">
-      <label class="tryit-label" for="uri">Image URL</label>
-      <div class="tryit-row">
-        <input type="text" id="uri" name="uri" inputmode="url" placeholder="https://example.com/photo.jpg" autocomplete="off" spellcheck="false" aria-describedby="uri-help">
-        <button type="submit">Verify</button>
-      </div>
-      <p class="tryit-help" id="uri-help" aria-live="polite">Paste a link to any image on the web</p>
-    </form>
+    <nav class="instrument-links rise rise-3" aria-label="C2PA Verify links">
+      <p class="menu-label">Things you can do</p>
+      <ul class="link-list">
+        <li><a href="/" data-app-url="/app/" aria-label="Open the verifier in a new window and go to the C2PA Verify homepage" aria-current="page">
+          <span class="link-title">Open the verifier</span>
+          <span class="link-desc">browser-based — free</span>
+        </a></li>
+        <li><a href="/docs/">
+          <span class="link-title">Read the docs</span>
+          <span class="link-desc">REST · MCP · embed</span>
+        </a></li>
+        <li><a href="https://billing.creds.im" target="_blank" rel="noopener" aria-label="Get a creds.im API key at billing.creds.im">
+          <span class="link-title">Get API key</span>
+          <span class="link-desc">$1 free credit monthly</span>
+        </a></li>
+        <li><a href="/integrate/">
+          <span class="link-title">Add to site</span>
+          <span class="link-desc">badge &amp; overlay</span>
+        </a></li>
+      </ul>
+    </nav>
   </section>
 
-  <section class="section" aria-labelledby="doors">
+  <section class="section section-overview" aria-labelledby="verify-statement">
+    <div class="section-inner">
+      <h2 id="verify-statement" class="section-statement">Check the creds before you trust the image.</h2>
+      <div class="section-copy page-intro">
+        <p>
+          C2PA — the Coalition for Content Provenance and Authenticity — lets
+          cameras and editing tools <strong>cryptographically sign the files they produce</strong>.
+          Those Content Credentials travel with the image and record where it
+          came from and what was done to it. This instrument reads them and
+          returns a plain verdict: camera-signed, AI-generated, invalid, or no
+          credentials at all.
+          <a href="https://c2pa.org/faqs/" target="_blank" rel="noopener">New to C2PA? Read the FAQs</a>.
+        </p>
+        <ul class="verdict-list">
+          <li><span class="verdict-chip chip-signed">camera-signed</span><span>a real capture device vouches for it</span></li>
+          <li><span class="verdict-chip chip-ai">ai-generated</span><span>the credentials themselves say so</span></li>
+          <li><span class="verdict-chip chip-invalid">invalid</span><span>credentials present, but tampered with</span></li>
+          <li><span class="verdict-chip chip-none">no credentials</span><span>silence — which is information too</span></li>
+        </ul>
+        <form class="tryit" id="check-form" action="/app/" method="get" target="_blank" rel="noopener">
+          <label class="tryit-label" for="uri">Image URL</label>
+          <div class="tryit-row">
+            <input type="text" id="uri" name="uri" inputmode="url" placeholder="https://example.com/photo.jpg" autocomplete="off" spellcheck="false" aria-describedby="uri-help">
+            <button type="submit">Check it</button>
+          </div>
+          <p class="tryit-help" id="uri-help" aria-live="polite">Try it — paste a link to any image on the web</p>
+        </form>
+        <div class="samples">
+          <span class="tryit-label">Or try a real photograph — view their embedded content credentials</span>
+          <ul class="thumb-list">
+            <li><a href="/app/?uri=https%3A%2F%2Flibrary.thecontrarian.in%2Foriginals%2FAyodhya-TIME%2FMS202401-Ayodhya0878.jpg%3Fraw%3D1" target="_blank" rel="noopener" title="Ayodhya riverbank photograph — open in the verifier"><img src="../samples/sample-ayodhya.jpg" alt="Open the Ayodhya riverbank photograph in the verifier" width="96" height="72"></a></li>
+            <li><a href="/app/?uri=https%3A%2F%2Flibrary.thecontrarian.in%2Foriginals%2FCHILE%2FDSCF1610.jpg%3Fraw%3D1" target="_blank" rel="noopener" title="Chilean desert landscape photograph — open in the verifier"><img src="../samples/sample-chile.jpg" alt="Open the Chilean desert landscape photograph in the verifier" width="96" height="72"></a></li>
+            <li><a href="/app/?uri=https%3A%2F%2Flibrary.thecontrarian.in%2Foriginals%2FNAGALAND%2FMS201912-Nagaland0340.jpg%3Fraw%3D1" target="_blank" rel="noopener" title="Nagaland portrait among red foliage — open in the verifier"><img src="../samples/sample-nagaland.jpg" alt="Open the Nagaland portrait among red foliage in the verifier" width="96" height="72"></a></li>
+            <li><a href="/app/?uri=https%3A%2F%2Flibrary.thecontrarian.in%2Foriginals%2FHONGKONG%2FMS202309-HongKong0469-Enhanced-NR.jpg%3Fraw%3D1" target="_blank" rel="noopener" title="Rainy Hong Kong street photograph — open in the verifier"><img src="../samples/sample-hongkong.jpg" alt="Open the rainy Hong Kong street photograph in the verifier" width="96" height="72"></a></li>
+            <li><a href="/app/?uri=https%3A%2F%2Flibrary.thecontrarian.in%2Foriginals%2FGHANA%2FDSCF9243.jpg%3Fraw%3D1" target="_blank" rel="noopener" title="City moonrise photograph — open in the verifier"><img src="../samples/sample-ghana.jpg" alt="Open the city moonrise photograph in the verifier" width="96" height="72"></a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="lanes">
     <div class="section-inner">
       <div class="instrument-head">
         <svg class="inst-num" viewBox="0 0 32 32" aria-hidden="true">
           <circle cx="16" cy="16" r="14.75"/>
           <text x="16" y="16.5" text-anchor="middle" dominant-baseline="central">1</text>
         </svg>
-        <h2 id="doors">Things you can do</h2>
+        <h2 id="lanes">One instrument, three ways in</h2>
       </div>
 
       <div class="instrument-body">
         <div class="section-copy">
           <p>
-            The verifier is the human-facing instrument. Drop in an image or paste
-            a link and inspect the credential chain, provenance history, signature
-            status, and camera metadata before you trust, share, or publish it.
+            Three ways in: use the <strong>free browser verifier</strong> to check an image by hand;
+            use the metered REST or MCP API from a server with a secret <code>creds_live_…</code> key;
+            or add the browser badge and overlay to your site with a publishable <code>c2pa_pub_…</code> key.
+            Server keys must never be shipped to a browser. Both API lanes draw from your shared creds.im wallet.
           </p>
           <p>
             The same verifier is also available to software. <strong>The API lives at
@@ -135,32 +231,17 @@
             API access uses your shared creds.im wallet — $1 free credit every month,
             then $0.0004 per verification.
           </p>
+          <p>
+            For a site badge and in-page details panel, use the browser embed with a restricted
+            <code>c2pa_pub_…</code> key. For server, build, or MCP calls, keep the secret
+            <code>creds_live_…</code> key on the server; never ship it to a browser.
+          </p>
           <p class="api-note">
             Get a key at <a href="https://billing.creds.im" target="_blank" rel="noopener">billing.creds.im</a>;
-            see <a href="/docs/">the docs</a> for endpoints, authentication, and agent use.
+            use the <a href="/integrate/">Add to your site wizard</a> for the browser embed,
+            and see <a href="/docs/">the API docs</a> for endpoints, authentication, and agent use.
           </p>
         </div>
-        <nav class="instrument-links" aria-label="C2PA verifier links">
-          <h3>C2PA verifier</h3>
-          <ul class="link-list">
-            <li><a href="/app/">
-              <span class="link-title">Open the verifier</span>
-              <span class="link-desc">browser-based, free</span>
-            </a></li>
-            <li><a href="/docs/">
-              <span class="link-title">API docs</span>
-              <span class="link-desc">REST &amp; MCP</span>
-            </a></li>
-            <li><a href="/dashboard/">
-              <span class="link-title">API dashboard</span>
-              <span class="link-desc">keys &amp; usage</span>
-            </a></li>
-            <li><a href="https://billing.creds.im" target="_blank" rel="noopener">
-              <span class="link-title">Account &amp; credits</span>
-              <span class="link-desc">shared wallet</span>
-            </a></li>
-          </ul>
-        </nav>
       </div>
     </div>
   </section>
@@ -169,12 +250,6 @@
 <footer>
   <div class="foot-inner">
     <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
-    <nav aria-label="Footer">
-      <a href="/docs/">docs</a>
-      <a href="/dashboard/">dashboard</a>
-      <a href="/app/">app</a>
-      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
-    </nav>
   </div>
 </footer>
 <script src="landing.js"></script>

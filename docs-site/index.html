@@ -19,18 +19,62 @@
 <body>
 
 <header class="wordmark">
-  <a class="host" href="/"><b>c2pa</b>.creds.im</a>
-  <a class="up" href="https://creds.im/">creds.im</a>
+  <div class="service-switcher host" data-service-switcher>
+    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
+      <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
+    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
+    <ul class="service-menu" id="service-menu" hidden>
+      <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
+      <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+      <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
+      <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
+    </ul>
+  </div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">dark</button>
 </header>
 
 <main>
   <section class="hero">
-    <h1 class="rise rise-1">API docs</h1>
+    <h1 class="rise rise-1">C2PA Verify</h1>
     <p class="hero-sub rise rise-2">
-      The C2PA Verify HTTP surface, written for builders and agents. One host —
-      <span class="mono">c2pa.creds.im</span> — one shared creds.im wallet.
-      OpenAPI at <a href="https://c2pa.creds.im/v1/openapi.json" target="_blank" rel="noopener">/v1/openapi.json</a>.
+      Content Credentials verification for <strong>humans and machines</strong>.
+      Check images free in the browser, embed the verdict on your site, or verify
+      programmatically through the shared creds.im wallet.
     </p>
+    <nav class="instrument-links rise rise-3" aria-label="C2PA Verify links">
+      <p class="menu-label">Things you can do</p>
+      <ul class="link-list">
+        <li><a href="/" data-app-url="/app/" aria-label="Open the verifier in a new window and go to the C2PA Verify homepage">
+          <span class="link-title">Open the verifier</span>
+          <span class="link-desc">browser-based — free</span>
+        </a></li>
+        <li><a href="/docs/" aria-current="page">
+          <span class="link-title">Read the docs</span>
+          <span class="link-desc">REST · MCP · embed</span>
+        </a></li>
+        <li><a href="https://billing.creds.im" target="_blank" rel="noopener" aria-label="Get a creds.im API key at billing.creds.im">
+          <span class="link-title">Get API key</span>
+          <span class="link-desc">$1 free credit monthly</span>
+        </a></li>
+        <li><a href="/integrate/">
+          <span class="link-title">Add to site</span>
+          <span class="link-desc">badge &amp; overlay</span>
+        </a></li>
+      </ul>
+    </nav>
+  </section>
+
+  <section class="section section-overview" aria-labelledby="docs-statement">
+    <div class="section-inner">
+      <h2 id="docs-statement" class="section-statement">A small HTTP surface for provenance work</h2>
+      <div class="section-copy page-intro">
+        <p>
+          The C2PA Verify HTTP surface, written for builders and agents. One host —
+          <span class="mono">c2pa.creds.im</span> — one shared creds.im wallet.
+          OpenAPI at <a href="https://c2pa.creds.im/v1/openapi.json" target="_blank" rel="noopener">/v1/openapi.json</a>.
+        </p>
+      </div>
+    </div>
   </section>
 
   <section class="section" aria-label="C2PA Verify API reference">
@@ -44,6 +88,8 @@
       </div>
       <div class="doc-layout">
       <nav class="doc-toc" aria-label="Documentation sections">
+        <a href="/integrate/">Add to your site</a>
+        <a href="/docs/embed.html">Browser embed guide</a>
         <a href="#quickstart">Quickstart</a>
         <a href="#authentication">Authentication</a>
         <a href="#pricing">Pricing &amp; credits</a>
@@ -70,7 +116,7 @@
   -H "authorization: Bearer creds_live_…" \
   -H 'content-type: application/json' \
   -d '{"url": "https://example.com/photo.jpg"}'</code></pre>
-<p>3. Read the verdict: <code>status</code> is one of <code>trusted</code>, <code>valid_untrusted</code>, <code>invalid</code>, <code>unverified</code>.</p>
+<p>3. Read the verdict: <code>status</code> is one of <code>trusted</code>, <code>valid_untrusted</code>, <code>invalid</code>, or <code>no_manifest</code>.</p>
 
 <h2 id="authentication">Authentication</h2>
 <p>Every endpoint except the public ones uses a bearer key: <code>Authorization: Bearer creds_live_…</code></p>
@@ -197,11 +243,11 @@
 <li><strong>Python</strong>: <a href="https://github.com/thecont1/c2pa-viewer/tree/main/sdk/python">sdk/python</a> — 3.9+, stdlib only</li>
 </ul>
 <pre class="code"><code>import { C2paClient } from 'c2pa-verify';
-const api = new C2paClient('c2pa_live_…');
+const api = new C2paClient('creds_live_…');
 const result = await api.verify({ url: 'https://example.com/photo.jpg' });
 console.log(result.status);</code></pre>
 <pre class="code"><code>from c2pa_verify import C2paClient
-api = C2paClient('c2pa_live_…')
+api = C2paClient('creds_live_…')
 result = api.verify(url='https://example.com/photo.jpg')
 print(result['status'])</code></pre>
 
@@ -220,12 +266,6 @@ print(result['status'])</code></pre>
 <footer>
   <div class="foot-inner">
     <span class="foot-copy">© 2026 Mahesh Shantaram / <a href="https://thecontrarian.in/" target="_blank" rel="noopener">thecontrarian.in</a></span>
-    <nav aria-label="Footer">
-      <a href="/">home</a>
-      <a href="/dashboard/">dashboard</a>
-      <a href="/app/">app</a>
-      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">dark</button>
-    </nav>
   </div>
 </footer>
 </body>
