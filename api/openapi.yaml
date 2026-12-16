@@ -866,6 +866,107 @@ paths:
           content:
             application/json:
               schema: { type: object }
+  /matches/byBinding:
+    get:
+      tags: [resolution]
+      summary: Resolve a soft binding to matching manifests
+      description: >-
+        Soft Binding Resolution API (C2PA 2.5, Decoupled.html), implemented by
+        this deployment's manifest repository. Given a base64-encoded soft
+        binding value and its algorithm identifier, returns zero or more
+        matching active manifest identifiers. Query is public by design:
+        resolution is the ecosystem's manifest-recovery mechanism, and every
+        candidate is cryptographically validated by the consumer regardless.
+      operationId: queryByBinding
+      security: []
+      parameters:
+        - name: alg
+          in: query
+          required: true
+          description: Soft binding algorithm identifier from the C2PA soft binding algorithm list.
+          schema: { type: string }
+        - name: value
+          in: query
+          required: true
+          description: Base64-encoded soft binding value, in the algorithm-specific format.
+          schema: { type: string }
+        - name: maxResults
+          in: query
+          required: false
+          description: Maximum number of manifest identifiers to return.
+          schema: { type: integer, minimum: 1, default: 10 }
+      responses:
+        '200':
+          description: Successful operation — zero or more matches.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoftBindingQueryResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /manifests/{manifestId}:
+    get:
+      tags: [resolution]
+      summary: Fetch a stored manifest store
+      description: >-
+        Retrieves a manifest store held by this repository — the mandatory
+        fetch route of the Soft Binding Resolution API. Bytes are the JUMBF
+        manifest store exactly as embedded when indexed.
+      operationId: fetchManifest
+      security: []
+      parameters:
+        - name: manifestId
+          in: path
+          required: true
+          description: Content-addressed identifier (sha256 of the manifest store bytes).
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200':
+          description: The manifest store bytes.
+          content:
+            application/c2pa: {}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /services/supportedAlgorithms:
+    get:
+      tags: [resolution]
+      summary: Algorithms this repository can resolve
+      description: Distinct soft binding algorithm identifiers currently indexed — support is data-driven.
+      operationId: resolutionSupportedAlgorithms
+      security: []
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoftBindingAlgList'
+  /services/status:
+    get:
+      tags: [resolution]
+      summary: Resolution service operational status
+      operationId: resolutionStatus
+      security: []
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolutionServiceStatus'
+  /services/capabilities:
+    get:
+      tags: [resolution]
+      summary: Resolution service capabilities
+      operationId: resolutionCapabilities
+      security: []
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolutionCapabilities'
   /signup/free:
     post:
       tags: [keys]
@@ -1354,6 +1455,73 @@ components:
             detail: 'Not enough creds.im credit — top up at https://billing.creds.im'
             available_micros: 0
   schemas:
+    SoftBindingQueryResult:
+      type: object
+      required: [matches]
+      additionalProperties: false
+      description: Soft Binding Resolution API query result (C2PA 2.5, Decoupled.html).
+      properties:
+        matches:
+          type: array
+          items:
+            type: object
+            required: [manifestId]
+            additionalProperties: false
+            properties:
+              manifestId:
+                type: string
+                description: Unique identifier of a matched C2PA Manifest.
+              endpoint:
+                type: string
+                description: Resolution API endpoint the manifest may be obtained from; absent means this same service.
+              similarityScore:
+                type: integer
+                minimum: 0
+                maximum: 100
+    SoftBindingAlgList:
+      type: object
+      additionalProperties: false
+      description: Soft binding algorithms this repository currently resolves.
+      properties:
+        watermarks:
+          type: array
+          items:
+            type: object
+            required: [alg]
+            additionalProperties: false
+            properties:
+              alg: { type: string }
+        fingerprints:
+          type: array
+          items:
+            type: object
+            required: [alg]
+            additionalProperties: false
+            properties:
+              alg: { type: string }
+    ResolutionServiceStatus:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, down]
+        timestamp:
+          type: string
+          format: date-time
+    ResolutionCapabilities:
+      type: object
+      required: [c2paSpecificationVersion]
+      additionalProperties: false
+      properties:
+        c2paSpecificationVersion:
+          type: string
+          description: C2PA specification version whose resolution semantics are implemented.
+        supportedOperations:
+          type: array
+          items: { type: string }
+          description: Read-only repository — ingestion is verification-driven, not an API.
     Code:
       type: object
       required: [code, explanation]

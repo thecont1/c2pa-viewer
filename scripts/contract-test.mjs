@@ -52,7 +52,13 @@ const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 // These operationIds define the implemented HTTP surface. Job execution is
 // asynchronous and container-backed, but creation/polling are normal Worker
 // routes and are schema-checked here using the local control plane.
-const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks'];
+// Resolution query/service endpoints are walkable without any indexed
+// content: empty matches and an empty algorithm list are schema-valid.
+// fetchManifest's 200 needs indexed bytes — it joins the walk in the
+// indexing milestone, where verifying a watermarked fixture seeds the
+// registry through the real ingestion path.
+const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks',
+    'queryByBinding', 'resolutionSupportedAlgorithms', 'resolutionStatus', 'resolutionCapabilities'];
 
 // Task scope explicitly covers these documented error statuses. 400/500 are
 // documented generically on /verify but are outside the requested matrix.
@@ -391,6 +397,10 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         },
         getJob: () => req('GET', `${base}/v1/jobs/${contractJobId || 'job_missing'}`, { key: keys.server.key }),
         getTrustLists: () => req('GET', `${base}/v1/trust-lists`),
+        queryByBinding: () => req('GET', `${base}/v1/matches/byBinding?alg=com.adobe.trustmark.Q&value=${encodeURIComponent('AAAA')}`),
+        resolutionSupportedAlgorithms: () => req('GET', `${base}/v1/services/supportedAlgorithms`),
+        resolutionStatus: () => req('GET', `${base}/v1/services/status`),
+        resolutionCapabilities: () => req('GET', `${base}/v1/services/capabilities`),
         getOpenApi: () => req('GET', `${base}/v1/openapi.json`),
         getJwks: () => req('GET', `${base}/v1/jwks.json`),
     };

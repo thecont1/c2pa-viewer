@@ -14,6 +14,12 @@
     {
       "pattern": "c2pa.creds.im/mcp*",
       "zone_name": "creds.im"
+    },
+    {
+      // Soft Binding Resolution discovery (RFC 8615) — outside /v1, so it
+      // needs its own path-scoped route or Pages would swallow it.
+      "pattern": "c2pa.creds.im/.well-known/c2pa-soft-binding-resolution",
+      "zone_name": "creds.im"
     }
   ],
   // Keep the workers.dev route alive during the hostname transition — existing
@@ -52,6 +58,13 @@
     {
       "binding": "JOBS_BUCKET",
       "bucket_name": "c2pa-verify-jobs"
+    },
+    {
+      // Recovered-manifest registry (Phase 6) — separate bucket because the
+      // jobs bucket lifecycle is job-scoped while manifest stores are kept
+      // indefinitely: they are the recovery target.
+      "binding": "MANIFESTS_BUCKET",
+      "bucket_name": "c2pa-verify-manifests"
     }
   ],
   "queues": {

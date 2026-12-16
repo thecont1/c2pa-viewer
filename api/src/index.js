@@ -22,6 +22,14 @@ import { JobRunner } from './job-runner.js';
 import { QuotaCounter } from './quota-do.js';
 import { mcpAuthMw, mcpHandler, mcpOptionsHandler } from './mcp.js';
 import { problem } from './errors.js';
+import {
+    byBindingHandler,
+    fetchManifestHandler,
+    supportedAlgorithmsHandler,
+    serviceStatusHandler,
+    capabilitiesHandler,
+    wellKnownHandler,
+} from './resolution.js';
 import { TRUST_ANCHORS, trustListsPayload } from './trust-info.js';
 import { jwksDocument } from './receipts.js';
 import openapiYaml from '../openapi.yaml';
@@ -89,6 +97,17 @@ app.post('/v1/site-keys', authMw, rateLimitMw, siteKeysPostHandler);
 app.post('/v1/site-keys/update', authMw, rateLimitMw, siteKeysUpdateHandler);
 app.post('/v1/site-keys/rotate', authMw, rateLimitMw, siteKeysRotateHandler);
 app.post('/v1/site-keys/revoke', authMw, rateLimitMw, siteKeysRevokeHandler);
+
+// Soft Binding Resolution API (Phase 6) — the spec-conformant manifest
+// repository surface. Query and fetch are public by design: resolution is
+// the ecosystem's recovery mechanism, and every returned candidate is
+// cryptographically validated by the consumer regardless of source.
+app.get('/v1/matches/byBinding', byBindingHandler);
+app.get('/v1/manifests/:manifestId', fetchManifestHandler);
+app.get('/v1/services/supportedAlgorithms', supportedAlgorithmsHandler);
+app.get('/v1/services/status', serviceStatusHandler);
+app.get('/v1/services/capabilities', capabilitiesHandler);
+app.get('/.well-known/c2pa-soft-binding-resolution', wellKnownHandler);
 
 // Public endpoints.
 app.get('/v1/trust-lists', async (c) => c.json(await trustListsPayload()));

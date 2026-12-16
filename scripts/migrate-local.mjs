@@ -82,4 +82,7 @@ export function applyLocalMigrations(apiDir) {
     if (!jobsCols10.includes('receipt')) {
         run(['--file', 'migrations/0010_job_receipt.sql']);
     }
+
+    // 0011 is IF NOT EXISTS throughout — unconditionally safe.
+    run(['--file', 'migrations/0011_softbinding_registry.sql']);
 }
