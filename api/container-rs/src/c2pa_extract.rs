@@ -653,6 +653,175 @@ fn extract_linked_resources(store: &Value) -> Value {
     })
 }
 
+
+// --------------------------------------------------------- CAWG identity ---
+
+fn identity_kind(sig_type: Option<&str>) -> &'static str {
+    match sig_type {
+        Some("cawg.x509.cose") => "x509",
+        Some("cawg.identity_claims_aggregation") => "identity_claims_aggregation",
+        _ => "unknown",
+    }
+}
+
+fn verified_identity_row(identity: &Value) -> Value {
+    json!({
+        "type": identity.get("type").cloned().unwrap_or(Value::Null),
+        "name": identity.get("name").cloned().unwrap_or(Value::Null),
+        "username": identity.get("username").cloned().unwrap_or(Value::Null),
+        "uri": identity.get("uri").cloned().unwrap_or(Value::Null),
+        "provider": identity.get("provider").cloned().unwrap_or(Value::Null),
+    })
+}
+
+fn extract_named_actor(data: &Value, kind: &str) -> Value {
+    if kind != "identity_claims_aggregation" {
+        return Value::Null;
+    }
+    let credential = data
+        .get("named_actor")
+        .filter(|v| v.is_object())
+        .unwrap_or(data);
+    let Some(raw_identities) = credential.get("verifiedIdentities").and_then(|v| v.as_array()) else {
+        return Value::Null;
+    };
+    let verified_identities: Vec<Value> = raw_identities.iter().map(verified_identity_row).collect();
+    let name = verified_identities
+        .iter()
+        .filter_map(|identity| identity.get("name").and_then(|v| v.as_str()))
+        .find(|name| !name.is_empty())
+        .map(|name| json!(name))
+        .unwrap_or(Value::Null);
+    json!({
+        "name": name,
+        "issuer": credential.get("issuer").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+        "verified_identities": verified_identities,
+    })
+}
+
+fn canonical_identity_validation_code(entry: &Value) -> Option<String> {
+    let mut code = validation_code(entry)?;
+    if code == "signingCredential.untrusted" {
+        let label = entry
+            .get("url")
+            .and_then(|v| v.as_str())
+            .and_then(|url| assertion_label_from_url(Some(url)));
+        if label.as_deref().map(base_assertion_label).as_deref() == Some("cawg.identity") {
+            code = "cawg.x509.credential.untrusted".to_string();
+        }
+    }
+    if !code.starts_with("cawg.") {
+        return None;
+    }
+    // c2pa-rs emits this redundant success for X.509 identities; c2pa-wasm
+    // validates the same signature but does not surface the code. Keeping it
+    // would make otherwise identical engine outputs differ, so the portable
+    // public identity code set omits it.
+    if code == "cawg.x509.signature.validated" {
+        return None;
+    }
+    Some(code)
+}
+
+fn identity_validation_rows(store: &Value, label: &str) -> Vec<(&'static str, String)> {
+    let mut rows = Vec::new();
+    let Some(active) = store.get("validation_results").and_then(|v| v.get("activeManifest")).filter(|v| v.is_object()) else {
+        return rows;
+    };
+    for bucket in ["success", "informational", "failure"] {
+        let Some(Value::Array(entries)) = active.get(bucket) else {
+            continue;
+        };
+        for entry in entries {
+            let entry_label = entry
+                .get("url")
+                .and_then(|v| v.as_str())
+                .and_then(|url| assertion_label_from_url(Some(url)));
+            if entry_label.as_deref() != Some(label) {
+                continue;
+            }
+            if let Some(code) = canonical_identity_validation_code(entry) {
+                rows.push((bucket, code));
+            }
+        }
+    }
+    rows
+}
+
+fn identity_outcome(rows: &[(&str, String)]) -> &'static str {
+    let trust_failure = |code: &str| code.ends_with(".untrusted") || code == "cawg.ica.untrusted_issuer";
+    let failure: Vec<&str> = rows.iter().filter(|(bucket, _)| *bucket == "failure").map(|(_, code)| code.as_str()).collect();
+    if failure.iter().any(|code| !trust_failure(code)) {
+        return "invalid";
+    }
+    let success: Vec<&str> = rows.iter().filter(|(bucket, _)| *bucket == "success").map(|(_, code)| code.as_str()).collect();
+    if success.iter().any(|code| {
+        *code == "cawg.identity.trusted" || *code == "cawg.x509.credential.trusted" || *code == "cawg.ica.credential_valid"
+    }) {
+        return "trusted";
+    }
+    let informational: Vec<&str> = rows.iter().filter(|(bucket, _)| *bucket == "informational").map(|(_, code)| code.as_str()).collect();
+    if failure.iter().any(|code| trust_failure(code)) || informational.iter().any(|code| *code == "cawg.ica.untrusted_issuer") {
+        return "untrusted";
+    }
+    if success.iter().any(|code| *code == "cawg.identity.well-formed") {
+        return "well_formed";
+    }
+    "unknown"
+}
+
+fn extract_identity(store: &Value) -> Value {
+    let Some(manifest) = active_manifest(store) else {
+        return Value::Null;
+    };
+    let mut rows = Vec::new();
+    if let Some(Value::Array(assertions)) = manifest.get("assertions") {
+        for assertion in assertions {
+            let raw_label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
+            if base_assertion_label(raw_label) != "cawg.identity" {
+                continue;
+            }
+            let empty = json!({});
+            let data = assertion.get("data").unwrap_or(&empty);
+            let label = display_assertion_label(assertion);
+            let signer_payload = data
+                .get("signer_payload")
+                .filter(|v| v.is_object())
+                .or_else(|| data.get("c2paAsset").filter(|v| v.is_object()))
+                .unwrap_or(&empty);
+            let sig_type = signer_payload.get("sig_type").cloned().unwrap_or(Value::Null);
+            let kind = identity_kind(sig_type.as_str());
+            let validation_rows = identity_validation_rows(store, &label);
+            let mut codes: Vec<String> = Vec::new();
+            for (_, code) in &validation_rows {
+                if !codes.contains(code) {
+                    codes.push(code.clone());
+                }
+            }
+            let referenced_assertions: Vec<Value> = signer_payload
+                .get("referenced_assertions")
+                .and_then(|v| v.as_array())
+                .map(|refs| {
+                    refs.iter()
+                        .filter_map(|r| assertion_label_from_url(r.get("url").and_then(|v| v.as_str())))
+                        .map(|label| json!(label))
+                        .collect()
+                })
+                .unwrap_or_default();
+            rows.push(json!({
+                "label": label,
+                "sig_type": sig_type,
+                "kind": kind,
+                "referenced_assertions": referenced_assertions,
+                "named_actor": extract_named_actor(data, kind),
+                "outcome": identity_outcome(&validation_rows),
+                "codes": codes,
+            }));
+        }
+    }
+    Value::Array(rows)
+}
+
 fn ingredient_deltas(store: &Value) -> Value {
     let Some(Value::Array(raw)) = store
         .get("validation_results")
@@ -820,6 +989,7 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     );
     result.insert("ai_disclosure".into(), Value::Null);
     result.insert("linked_resources".into(), Value::Null);
+    result.insert("identity".into(), Value::Null);
     result.insert("digital_source_type".into(), Value::Null);
 
     let result_value = Value::Object(result);
@@ -830,9 +1000,11 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         let partial = Value::Object(obj);
         let ai_disclosure = extract_ai_disclosure(store, &partial);
         let linked_resources = extract_linked_resources(store);
+        let identity = extract_identity(store);
         if let Value::Object(mut final_obj) = partial {
             final_obj.insert("ai_disclosure".into(), ai_disclosure);
             final_obj.insert("linked_resources".into(), linked_resources);
+            final_obj.insert("identity".into(), identity);
             return Some(Value::Object(final_obj));
         }
         return None;
@@ -1053,6 +1225,7 @@ pub fn empty_c2pa_result() -> Value {
         "digital_source_type": null,
         "ai_disclosure": null,
         "linked_resources": null,
+        "identity": null,
     })
 }
 
@@ -1117,6 +1290,7 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     let completeness = c2pa_data.get("actions_completeness").cloned().unwrap_or(Value::Null);
     let ai_disclosure = c2pa_data.get("ai_disclosure").cloned().unwrap_or(Value::Null);
     let linked_resources = c2pa_data.get("linked_resources").cloned().unwrap_or(Value::Null);
+    let identity = c2pa_data.get("identity").cloned().unwrap_or(json!([]));
 
     let result = json!({
         "provenance": provenance,
@@ -1128,6 +1302,7 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         "actions_completeness": completeness,
         "ai_disclosure": ai_disclosure,
         "linked_resources": linked_resources,
+        "identity": identity,
         "chain": manifest_chain(&store),
         "trust": trust_info,
     });
@@ -1412,5 +1587,168 @@ mod tests {
         let keys: Vec<&str> = out.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         assert_eq!(keys, vec!["all_uris_included", "check", "resources"]);
         assert!(extract_linked_resources(&ai_test_store(json!({"assertions": [], "ingredients": []}))).is_null());
+    }
+
+    fn identity_store(assertions: Value, success: Value, informational: Value, failure: Value) -> Value {
+        json!({
+            "active_manifest": "m",
+            "validation_results": {
+                "activeManifest": {
+                    "success": success,
+                    "informational": informational,
+                    "failure": failure
+                }
+            },
+            "manifests": {
+                "m": {
+                    "title": "m.jpg",
+                    "ingredients": [],
+                    "assertions": assertions
+                }
+            }
+        })
+    }
+
+    fn x509_identity_assertion() -> Value {
+        json!({
+            "label": "cawg.identity",
+            "data": {
+                "signer_payload": {
+                    "sig_type": "cawg.x509.cose",
+                    "referenced_assertions": [
+                        {"url": "self#jumbf=c2pa.assertions/c2pa.actions.v2", "hash": [1], "alg": "sha256"},
+                        {"url": "self#jumbf=c2pa.assertions/c2pa.hash.data", "hash": [2], "alg": "sha256"}
+                    ]
+                },
+                "signature": [1, 2, 3]
+            }
+        })
+    }
+
+    #[test]
+    fn identity_x509_fields_outcome_codes_and_key_order() {
+        let url = "self#jumbf=/c2pa/urn:uuid:test/c2pa.assertions/cawg.identity";
+        let store = identity_store(
+            json!([x509_identity_assertion()]),
+            json!([
+                {"code": "cawg.x509.signature.validated", "url": url},
+                {"code": "cawg.identity.well-formed", "url": url}
+            ]),
+            json!([]),
+            json!([{"code": "cawg.x509.credential.untrusted", "url": url}]),
+        );
+        let out = extract_identity(&store);
+        assert_eq!(out[0]["sig_type"], "cawg.x509.cose");
+        assert_eq!(out[0]["kind"], "x509");
+        assert_eq!(out[0]["outcome"], "untrusted");
+        assert_eq!(out[0]["named_actor"], Value::Null);
+        assert_eq!(out[0]["referenced_assertions"], json!(["c2pa.actions.v2", "c2pa.hash.data"]));
+        assert_eq!(out[0]["codes"], json!(["cawg.identity.well-formed", "cawg.x509.credential.untrusted"]));
+        let keys: Vec<&str> = out[0].as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(keys, vec!["label", "sig_type", "kind", "referenced_assertions", "named_actor", "outcome", "codes"]);
+    }
+
+    #[test]
+    fn identity_outcome_branches_and_generic_normalization() {
+        let url = "self#jumbf=/c2pa/urn:uuid:test/c2pa.assertions/cawg.identity";
+        let legacy = extract_identity(&identity_store(
+            json!([x509_identity_assertion()]),
+            json!([{"code": "cawg.identity.well-formed", "url": url}]),
+            json!([]),
+            json!([{"code": "signingCredential.untrusted", "url": url}]),
+        ));
+        assert_eq!(legacy[0]["outcome"], "untrusted");
+        assert_eq!(legacy[0]["codes"], json!(["cawg.identity.well-formed", "cawg.x509.credential.untrusted"]));
+
+        let trusted = extract_identity(&identity_store(
+            json!([x509_identity_assertion()]),
+            json!([{"code": "cawg.x509.credential.trusted", "url": url}, {"code": "cawg.identity.well-formed", "url": url}]),
+            json!([]),
+            json!([]),
+        ));
+        assert_eq!(trusted[0]["outcome"], "trusted");
+
+        let invalid = extract_identity(&identity_store(
+            json!([x509_identity_assertion()]),
+            json!([]),
+            json!([]),
+            json!([{"code": "cawg.x509.signature.mismatch", "url": url}, {"code": "cawg.x509.credential.untrusted", "url": url}]),
+        ));
+        assert_eq!(invalid[0]["outcome"], "invalid");
+
+        let well_formed = extract_identity(&identity_store(
+            json!([x509_identity_assertion()]),
+            json!([{"code": "cawg.identity.well-formed", "url": url}]),
+            json!([]),
+            json!([]),
+        ));
+        assert_eq!(well_formed[0]["outcome"], "well_formed");
+
+        let unknown = extract_identity(&identity_store(json!([x509_identity_assertion()]), json!([]), json!([]), json!([])));
+        assert_eq!(unknown[0]["outcome"], "unknown");
+        assert_eq!(unknown[0]["codes"], json!([]));
+    }
+
+    #[test]
+    fn identity_instances_scope_codes_and_do_not_leak() {
+        let url = "self#jumbf=/c2pa/urn:uuid:test/c2pa.assertions/cawg.identity__1";
+        let mut assertion = x509_identity_assertion();
+        assertion["instance"] = json!(1);
+        let store = identity_store(
+            json!([assertion]),
+            json!([{"code": "cawg.identity.well-formed", "url": url}]),
+            json!([]),
+            json!([{"code": "cawg.x509.signature.mismatch", "url": "self#jumbf=/c2pa/urn:uuid:test/c2pa.assertions/cawg.identity"}]),
+        );
+        let out = extract_identity(&store);
+        assert_eq!(out[0]["label"], "cawg.identity__1");
+        assert_eq!(out[0]["outcome"], "well_formed");
+        assert_eq!(out[0]["codes"], json!(["cawg.identity.well-formed"]));
+
+        let other = extract_identity(&identity_store(
+            json!([x509_identity_assertion()]),
+            json!([]),
+            json!([]),
+            json!([{"code": "cawg.x509.signature.mismatch", "url": url}]),
+        ));
+        assert_eq!(other[0]["outcome"], "unknown");
+        assert_eq!(other[0]["codes"], json!([]));
+    }
+
+    #[test]
+    fn identity_ica_named_actor_and_kind() {
+        let url = "self#jumbf=/c2pa/urn:uuid:test/c2pa.assertions/cawg.identity";
+        let ica = json!({
+            "label": "cawg.identity",
+            "data": {
+                "issuer": "did:web:identity.example",
+                "verifiedIdentities": [{
+                    "type": "cawg.social_media",
+                    "name": "Example Person",
+                    "username": "example",
+                    "uri": "https://social.example/example",
+                    "provider": {"id": "https://social.example", "name": "Social Example"}
+                }],
+                "c2paAsset": {
+                    "sig_type": "cawg.identity_claims_aggregation",
+                    "referenced_assertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.hash.data"}]
+                }
+            }
+        });
+        let out = extract_identity(&identity_store(
+            json!([ica]),
+            json!([{"code": "cawg.ica.credential_valid", "url": url}]),
+            json!([]),
+            json!([]),
+        ));
+        assert_eq!(out[0]["kind"], "identity_claims_aggregation");
+        assert_eq!(out[0]["outcome"], "trusted");
+        assert_eq!(out[0]["named_actor"]["name"], "Example Person");
+        assert_eq!(out[0]["named_actor"]["issuer"], "did:web:identity.example");
+        assert_eq!(out[0]["named_actor"]["verified_identities"][0]["username"], "example");
+        assert_eq!(out[0]["named_actor"]["verified_identities"][0]["provider"]["name"], "Social Example");
+
+        let no_identity = extract_identity(&identity_store(json!([]), json!([]), json!([]), json!([])));
+        assert_eq!(no_identity, json!([]));
     }
 }

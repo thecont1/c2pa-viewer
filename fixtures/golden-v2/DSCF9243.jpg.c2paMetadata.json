@@ -575,6 +575,7 @@
       "code": null,
       "label": "Not declared"
     },
+    "identity": [],
     "inferred_hints": [],
     "ingredients": [
       {
@@ -625,6 +626,7 @@
     "code": null,
     "label": "Not declared"
   },
+  "identity": [],
   "inferred_hints": [],
   "linked_resources": null,
   "provenance": [

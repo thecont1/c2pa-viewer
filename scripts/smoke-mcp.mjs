@@ -380,6 +380,13 @@ async function main() {
                 && Array.isArray(known.structuredContent.common_causes),
                 `severity=${known.structuredContent && known.structuredContent.severity}`);
 
+            const cawg = await client.callTool({ name: 'explain_validation_code', arguments: { code: 'cawg.x509.credential.untrusted' } });
+            row('explain_validation_code cawg.x509.credential.untrusted → curated warning',
+                cawg.isError !== true && cawg.structuredContent
+                && cawg.structuredContent.severity === 'warning'
+                && cawg.structuredContent.title === 'CAWG X.509 credential not trusted',
+                `title=${cawg.structuredContent && cawg.structuredContent.title}`);
+
             const unknown = await client.callTool({ name: 'explain_validation_code', arguments: { code: 'future.unknownCode' } });
             row('explain_validation_code unknown code → generic info entry',
                 unknown.isError !== true && unknown.structuredContent

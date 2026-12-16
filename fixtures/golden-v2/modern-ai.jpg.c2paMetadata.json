@@ -293,6 +293,7 @@
       "code": "trainedAlgorithmicMedia",
       "label": "Generative AI"
     },
+    "identity": [],
     "inferred_hints": [],
     "ingredients": [],
     "linked_resources": {
@@ -341,6 +342,7 @@
     "code": "trainedAlgorithmicMedia",
     "label": "Generative AI"
   },
+  "identity": [],
   "inferred_hints": [],
   "linked_resources": {
     "all_uris_included": true,

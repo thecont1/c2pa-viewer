@@ -71,6 +71,7 @@ const chainAnalysis = {
       basic_info: {}, signature_info: {}, author_info: {}, actions: [], ingredients: [],
       ai_disclosure: { disclosures: [], questions: { publisher_disclosure: { answer: 'not_declared', count: 0 } } },
       linked_resources: { all_uris_included: true, check: 'not_performed', resources: [] },
+      identity: [{ label: 'cawg.identity', sig_type: 'cawg.x509.cose', kind: 'x509', referenced_assertions: [], named_actor: null, outcome: 'untrusted', codes: ['cawg.x509.credential.untrusted'] }],
     },
     chain: chainNodes,
   },
@@ -88,8 +89,9 @@ assert.equal('chain' in chainResult.active_manifest, false);
 assert.equal('ingredient_deltas' in chainResult.validation, false);
 assert.equal(chainResult.active_manifest.ai_disclosure.questions.publisher_disclosure.answer, 'not_declared');
 assert.equal(chainResult.active_manifest.linked_resources.check, 'not_performed');
+assert.equal(chainResult.active_manifest.identity[0].outcome, 'untrusted');
 const chainlessResult = toApiResult(chainAnalysis, { include: ['exif'] });
 assert.equal('manifests' in chainlessResult, false);
 assert.equal('ingredient_validation' in chainlessResult, false);
 
-console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource exposure, MIME safety, and status mapping pass');
+console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, MIME safety, and status mapping pass');

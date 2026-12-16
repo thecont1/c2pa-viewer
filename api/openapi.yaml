@@ -219,6 +219,7 @@ paths:
                             actions: []
                             answer: not_declared
                       linked_resources: null
+                      identity: []
                       author:
                         "@context": http://schema.org/
                         "@type": CreativeWork
@@ -345,6 +346,7 @@ paths:
                             actions: []
                             answer: not_declared
                       linked_resources: null
+                      identity: []
                       author:
                         "@context": https://schema.org
                         "@type": CreativeWork
@@ -1321,7 +1323,7 @@ components:
                 means the algorithm was not checked, not that the bytes were shown to be altered.
         active_manifest:
           type: [object, 'null']
-          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, author, actions, ingredients]
+          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, identity, author, actions, ingredients]
           additionalProperties: false
           properties:
             label:
@@ -1497,6 +1499,58 @@ components:
                       url: { type: [string, 'null'] }
                       alg: { type: [string, 'null'] }
                       format: { type: [string, 'null'] }
+            identity:
+              type: array
+              description: |
+                CAWG identity assertions in the active manifest. Empty when none
+                exist. Validation codes are scoped to each assertion instance.
+              items:
+                type: object
+                required: [label, sig_type, kind, referenced_assertions, named_actor, outcome, codes]
+                additionalProperties: false
+                properties:
+                  label: { type: string, description: Assertion label including any instance suffix. }
+                  sig_type: { type: [string, 'null'], description: 'CAWG signature type, for example cawg.x509.cose.' }
+                  kind:
+                    type: string
+                    enum: [x509, identity_claims_aggregation, unknown]
+                  referenced_assertions:
+                    type: array
+                    description: Assertion labels referenced by signer_payload.referenced_assertions.
+                    items: { type: string }
+                  named_actor:
+                    type: [object, 'null']
+                    description: |
+                      Decoded identity-claims-aggregation actor data when both engines expose it.
+                      Null for X.509 credentials in this implementation because browser and native
+                      certificate decoding do not expose the same actor fields.
+                    required: [name, issuer, verified_identities]
+                    additionalProperties: false
+                    properties:
+                      name: { type: [string, 'null'] }
+                      issuer: { type: [string, 'null'] }
+                      verified_identities:
+                        type: array
+                        items:
+                          type: object
+                          required: [type, name, username, uri, provider]
+                          additionalProperties: false
+                          properties:
+                            type: { type: [string, 'null'] }
+                            name: { type: [string, 'null'] }
+                            username: { type: [string, 'null'] }
+                            uri: { type: [string, 'null'] }
+                            provider: { type: [object, 'null'] }
+                  outcome:
+                    type: string
+                    enum: [trusted, untrusted, well_formed, invalid, unknown]
+                    description: |
+                      CAWG identity outcome. Trust failures do not invalidate the enclosing
+                      C2PA claim signature; they are reported here.
+                  codes:
+                    type: array
+                    description: CAWG validation codes scoped to this assertion instance.
+                    items: { type: string }
             author:
               type: [object, 'null']
               description: CreativeWork assertion data (schema.org), null when absent.

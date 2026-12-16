@@ -274,6 +274,7 @@ export async function uploadMetadata(file) {
         inferred_hints: c2pa.inferred_hints || [],
         ai_disclosure: c2pa.ai_disclosure ?? null,
         linked_resources: c2pa.linked_resources ?? null,
+        identity: c2pa.identity ?? null,
         chain: c2pa.chain || [],
         author_info: c2pa.c2pa_data ? c2pa.author_info : {},
         image_data: `data:${imageMime(format)};base64,${bytesToBase64(bytes)}`,

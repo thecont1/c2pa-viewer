@@ -199,6 +199,7 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
             actions_completeness: data.actions_completeness ?? null,
             ai_disclosure: data.ai_disclosure ?? null,
             linked_resources: data.linked_resources ?? null,
+            identity: data.identity ?? [],
             author,
             actions: data.actions || [],
             ingredients: data.ingredients || [],

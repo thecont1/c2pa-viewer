@@ -8,6 +8,7 @@
 // informational time-stamp findings.
 
 const SPEC_VALIDATION = 'C2PA Technical Specification — Validation, existing-manifest status codes';
+const CAWG_IDENTITY_SPEC = 'CAWG Identity Assertion specification — validation status codes';
 
 function entry(title, severity, explanation, whatItMeans, commonCauses, specReference = SPEC_VALIDATION) {
     return { title, severity, explanation, what_it_means: whatItMeans, common_causes: commonCauses, spec_reference: specReference };
@@ -229,6 +230,290 @@ export const VALIDATION_CODES = {
             'The manifest is signed with ML-DSA or another algorithm c2pa-rs does not implement yet.',
             'The COSE algorithm header is missing or not one of the algorithms this build accepts.',
         ]
+    ),
+
+    // CAWG identity assertion statuses emitted by c2pa-rs 0.92.2.
+    'cawg.identity.cbor.invalid': entry(
+        'CAWG identity CBOR invalid',
+        'error',
+        'The identity assertion CBOR could not be decoded as a valid CAWG identity structure.',
+        'The identity assertion is malformed and cannot be used to establish a named actor.',
+        ['The assertion bytes are corrupt.', 'A signing tool wrote an invalid identity assertion.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.identity.sig_type.unknown': entry(
+        'Unknown CAWG identity credential type',
+        'error',
+        'The identity assertion uses a sig_type this verifier does not recognize.',
+        'The credential type cannot be evaluated as either an X.509 credential or an identity claims aggregation credential.',
+        ['The assertion uses a newer or vendor-specific CAWG credential type.', 'The sig_type string was written incorrectly.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.identity.pad.invalid': entry(
+        'Invalid CAWG identity padding',
+        'error',
+        'The identity assertion padding does not meet the CAWG serialization requirements.',
+        'The assertion is not well-formed even if its credential bytes can otherwise be read.',
+        ['The assertion was serialized by a nonconforming or experimental signing implementation.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.identity.well-formed': entry(
+        'CAWG identity well-formed',
+        'info',
+        'The identity assertion satisfies the structural requirements for its credential type.',
+        'The identity data can be interpreted, but this result alone does not establish trust in the credential.',
+        ['Normal result for a structurally valid CAWG identity assertion.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.identity.assertion.mismatch': entry(
+        'CAWG identity assertion mismatch',
+        'error',
+        'The identity assertion does not correctly reference the expected C2PA assertion data.',
+        'The binding between the identity assertion and the signed manifest assertions is broken.',
+        ['The referenced assertion changed after the identity credential was created.', 'The identity assertion was copied from another manifest.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.identity.hard_binding_missing': entry(
+        'CAWG identity hard binding missing',
+        'error',
+        'No valid hard-binding assertion is available for the identity assertion.',
+        'The identity cannot be bound securely to the asset because the required asset hash reference is absent.',
+        ['The manifest lacks the required hard-binding assertion.', 'The identity assertion references a hard binding that was removed.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.identity.assertion.duplicate': entry(
+        'Duplicate CAWG identity assertions',
+        'error',
+        'Multiple identity assertions conflict in a way the CAWG rules do not permit.',
+        'The verifier cannot determine a single unambiguous identity assertion binding.',
+        ['A signing workflow wrote duplicate identity assertions.', 'Identity assertions were merged incorrectly.'],
+        CAWG_IDENTITY_SPEC
+    ),
+
+    'cawg.ica.credential_valid': entry(
+        'ICA credential valid',
+        'info',
+        'The identity claims aggregation credential signature, issuer trust, time evidence, validity window, and signer payload checks succeeded.',
+        'The aggregated identity claims can be relied on according to the validator’s configured ICA trust policy.',
+        ['Normal result for a valid identity claims aggregation credential.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.invalid_cose_sign1': entry(
+        'Invalid ICA COSE signature structure',
+        'error',
+        'The identity claims aggregation signature is not a valid COSE_Sign1 structure.',
+        'The credential cannot be decoded well enough to validate its signature.',
+        ['The COSE bytes are corrupt.', 'A nonconforming issuer wrote the credential envelope incorrectly.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.invalid_alg': entry(
+        'Invalid ICA signing algorithm',
+        'error',
+        'The ICA credential uses a missing, unknown, or unacceptable COSE signing algorithm.',
+        'The verifier cannot validate the credential signature with the declared algorithm.',
+        ['The issuer used an unsupported algorithm.', 'The COSE algorithm header is absent or malformed.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.invalid_content_type': entry(
+        'Invalid ICA content type',
+        'error',
+        'The ICA COSE payload does not use the required verifiable-credential content type.',
+        'The payload cannot be accepted as the expected identity claims aggregation credential.',
+        ['The credential content type is missing or incorrect.', 'The wrong payload type was embedded.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.invalid_verifiable_credential': entry(
+        'Invalid ICA verifiable credential',
+        'error',
+        'The ICA payload is not a valid W3C verifiable credential of the required identity claims aggregation type.',
+        'The decoded payload cannot be interpreted as valid identity claims.',
+        ['Required credential fields or types are missing.', 'The credential schema or context is wrong.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.invalid_issuer': entry(
+        'Invalid ICA issuer',
+        'error',
+        'The ICA issuer identifier is malformed or cannot be used for verification.',
+        'The verifier cannot resolve the issuer needed to validate the credential signature.',
+        ['The issuer DID or URI is malformed.', 'The credential issuer was written incorrectly.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.did_unavailable': entry(
+        'ICA issuer DID unavailable',
+        'warning',
+        'The issuer DID document could not be retrieved or resolved.',
+        'The credential may be genuine, but verification could not complete because issuer key material was unavailable.',
+        ['The DID resolver or network is unavailable.', 'The issuer DID no longer resolves.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.invalid_did_document': entry(
+        'Invalid ICA issuer DID document',
+        'error',
+        'The resolved issuer DID document does not contain acceptable verification material.',
+        'The issuer’s public key cannot be established from the DID document.',
+        ['The DID document lacks a usable assertion method.', 'The DID document is malformed or uses unsupported key material.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.signature_mismatch': entry(
+        'ICA signature mismatch',
+        'error',
+        'The ICA credential signature does not verify against the issuer key and payload.',
+        'The credential or signature changed after issuance, or it was never correctly signed.',
+        ['The verifiable credential payload was modified.', 'The wrong issuer key signed the credential.', 'The signature bytes are corrupt.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.time_stamp.validated': entry(
+        'ICA time-stamp validated',
+        'info',
+        'The time-stamp on the identity claims aggregation credential is cryptographically consistent with the credential.',
+        'The ICA credential has valid signed time evidence.',
+        ['Normal result for a correctly time-stamped ICA credential.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.time_stamp.invalid': entry(
+        'ICA time-stamp invalid',
+        'warning',
+        'The time-stamp on the identity claims aggregation credential is malformed or inconsistent.',
+        'The credential cannot rely on that time-stamp as evidence of when it was signed.',
+        ['The time-stamp token is malformed.', 'The token was copied from another credential.', 'The credential changed after time-stamping.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.valid_from.missing': entry(
+        'ICA validFrom missing',
+        'error',
+        'The identity claims aggregation credential does not contain the required validFrom time.',
+        'The verifier cannot determine when the credential became valid.',
+        ['The issuer omitted the required validFrom field.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.valid_from.invalid': entry(
+        'ICA validFrom invalid',
+        'error',
+        'The identity claims aggregation credential validFrom time is malformed or inconsistent with the signing time evidence.',
+        'The credential cannot be accepted as valid for the claimed signing time.',
+        ['validFrom is malformed.', 'The credential was used before its validFrom time.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.valid_until.invalid': entry(
+        'ICA validUntil invalid',
+        'error',
+        'The identity claims aggregation credential validUntil time is malformed or inconsistent with the signing time evidence.',
+        'The credential cannot be accepted as valid for the claimed signing time.',
+        ['validUntil is malformed.', 'The credential was expired at the signing time.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.signer_payload.mismatch': entry(
+        'ICA signer payload mismatch',
+        'error',
+        'The signer payload embedded in the ICA credential does not match the identity assertion being validated.',
+        'The credential is bound to different assertion data and cannot establish identity for this manifest.',
+        ['The credential was copied from another assertion.', 'Referenced assertions changed after the credential was issued.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.ica.untrusted_issuer': entry(
+        'ICA issuer not trusted',
+        'warning',
+        'The ICA credential signature is valid, but the issuer is not recognized as trusted by the validator.',
+        'The identity claims cannot be accepted as a trusted identity under the current trust configuration.',
+        ['The issuer is not on the configured ICA trust list.', 'The validator has no trust configuration for this issuer.'],
+        CAWG_IDENTITY_SPEC
+    ),
+
+    'cawg.x509.credential.trusted': entry(
+        'CAWG X.509 credential trusted',
+        'info',
+        'The X.509 identity credential chains to or is explicitly present in the configured trust anchors.',
+        'The identity credential issuer is trusted under the validator’s CAWG trust configuration.',
+        ['Normal result for an identity credential issued by a trusted CAWG certificate chain.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.credential.untrusted': entry(
+        'CAWG X.509 credential not trusted',
+        'warning',
+        'The X.509 identity credential is not listed in or chained to the configured trust anchors.',
+        'The identity signature can still be valid, but the credential is not accepted as trusted identity evidence.',
+        ['The credential is self-signed or uses a test certificate.', 'The issuing CA is absent from the CAWG trust configuration.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.credential.invalid': entry(
+        'CAWG X.509 credential invalid',
+        'error',
+        'The X.509 identity credential cannot be parsed or fails certificate-chain validation.',
+        'The identity credential cannot be used to validate the identity assertion.',
+        ['The certificate chain is malformed or incomplete.', 'The certificate or chain is outside its validity period.', 'The chain fails certificate validation.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.signature.validated': entry(
+        'CAWG X.509 identity signature validated',
+        'info',
+        'The X.509 identity signature verifies over the signer payload.',
+        'The identity assertion is intact. This is distinct from whether the signing certificate is trusted.',
+        ['Normal result for an intact X.509 identity assertion.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.signature.mismatch': entry(
+        'CAWG X.509 identity signature mismatch',
+        'error',
+        'The X.509 identity signature does not verify over the signer payload.',
+        'The identity assertion or signature changed after signing, or the signature was never correct.',
+        ['The signer payload changed after the identity credential was created.', 'The identity assertion was copied or corrupted.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.signature.outside_validity': entry(
+        'CAWG X.509 signature outside certificate validity',
+        'error',
+        'The identity signature time evidence falls outside the X.509 certificate validity window.',
+        'The signature cannot be accepted as having been made while the credential was valid.',
+        ['The certificate expired or was not yet valid at signing time.', 'The signing time or time-stamp is incorrect.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.time_stamp.malformed': entry(
+        'CAWG X.509 time-stamp malformed',
+        'warning',
+        'The time-stamp token attached to the X.509 identity signature is malformed.',
+        'The token cannot be used as reliable signing-time evidence.',
+        ['The time-stamp bytes are corrupt or not a valid RFC 3161 token.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.time_stamp.mismatch': entry(
+        'CAWG X.509 time-stamp mismatch',
+        'warning',
+        'The time-stamp token does not correspond to the identity signature payload.',
+        'The token does not prove the signing time for this identity assertion.',
+        ['The token was copied from another signature.', 'The identity payload changed after time-stamping.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.time_stamp.untrusted': entry(
+        'CAWG X.509 time-stamp not trusted',
+        'warning',
+        'The time-stamp authority for the X.509 identity signature is not trusted by the validator.',
+        'The time evidence may be cryptographically valid but is not trusted under the current configuration.',
+        ['The time-stamp authority is absent from the configured trust list.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.time_stamp.validated': entry(
+        'CAWG X.509 time-stamp validated',
+        'info',
+        'The time-stamp token attached to the X.509 identity signature is cryptographically valid.',
+        'The token is internally consistent evidence about the identity signing time.',
+        ['Normal result for a valid identity time-stamp.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.time_stamp.trusted': entry(
+        'CAWG X.509 time-stamp trusted',
+        'info',
+        'The time-stamp authority for the X.509 identity signature is trusted by the validator.',
+        'The identity signing-time evidence can be relied on according to the configured trust policy.',
+        ['The signer used a trusted time-stamp authority.'],
+        CAWG_IDENTITY_SPEC
+    ),
+    'cawg.x509.time_stamp.outside_validity': entry(
+        'CAWG X.509 time-stamp outside validity',
+        'warning',
+        'The time-stamp token or signing time falls outside the applicable certificate validity window.',
+        'The time evidence cannot establish signing during the credential’s valid lifetime.',
+        ['The certificate expired before or became valid after the indicated signing time.', 'The time-stamp or certificate dates are inconsistent.'],
+        CAWG_IDENTITY_SPEC
     ),
     'cawg.x509.algorithm.unsupported': entry(
         'Unsupported CAWG identity algorithm',

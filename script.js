@@ -802,6 +802,67 @@ function renderAiInvolvement(aiDisclosure, digitalSourceType) {
     section.hidden = false;
 }
 
+function identityOutcomeText(outcome) {
+    if (outcome === 'trusted') return 'Identity verified by a trusted credential.';
+    if (outcome === 'well_formed') return 'Identity is well-formed; trust was not established.';
+    if (outcome === 'untrusted') return 'Identity signature is valid, but the credential is not trusted.';
+    if (outcome === 'invalid') return 'Identity assertion failed validation.';
+    return 'Identity status unknown.';
+}
+
+function identityCredentialType(kind) {
+    if (kind === 'x509') return 'X.509 certificate';
+    if (kind === 'identity_claims_aggregation') return 'Identity claims aggregation';
+    return 'Unknown';
+}
+
+function verifiedIdentityText(identity) {
+    const parts = [];
+    if (identity.name) parts.push(identity.name);
+    if (identity.username) parts.push(`@${identity.username}`);
+    if (identity.type) parts.push(identity.type);
+    const providerName = identity.provider && typeof identity.provider === 'object' ? identity.provider.name : null;
+    if (providerName) parts.push(`via ${providerName}`);
+    if (identity.uri) parts.push(identity.uri);
+    return parts.length ? parts.join(' · ') : 'Verified identity';
+}
+
+function renderNamedActor(identity) {
+    const section = document.getElementById('identitySection');
+    const list = document.getElementById('identityList');
+    if (!section || !list) return;
+    if (!Array.isArray(identity) || identity.length === 0) {
+        list.innerHTML = '';
+        section.hidden = true;
+        return;
+    }
+
+    let html = '';
+    for (const item of identity) {
+        const actor = item.named_actor || null;
+        const heading = actor && actor.name ? actor.name : 'Identity assertion';
+        const referenced = Array.isArray(item.referenced_assertions) && item.referenced_assertions.length
+            ? item.referenced_assertions.join(', ')
+            : 'No referenced assertions.';
+        html += `<section class="identity-actor">
+            <h3 class="identity-actor-title">${escHtml(heading)}</h3>
+            <dl class="identity-rows">
+                <div class="identity-row"><dt>Credential type</dt><dd>${escHtml(identityCredentialType(item.kind))}</dd></div>
+                <div class="identity-row"><dt>Outcome</dt><dd>${escHtml(identityOutcomeText(item.outcome))}</dd></div>
+                <div class="identity-row"><dt>Signs for</dt><dd>${escHtml(referenced)}</dd></div>`;
+        if (actor && Array.isArray(actor.verified_identities) && actor.verified_identities.length) {
+            html += '<div class="identity-row"><dt>Verified identities</dt><dd>';
+            for (const verified of actor.verified_identities) {
+                html += `<span class="identity-verified-line">${escHtml(verifiedIdentityText(verified))}</span>`;
+            }
+            html += '</dd></div>';
+        }
+        html += '</dl></section>';
+    }
+    list.innerHTML = html;
+    section.hidden = false;
+}
+
 function renderProvenanceChain(chain) {
     const section = document.getElementById('chainSection');
     const list = document.getElementById('chainList');
@@ -1142,6 +1203,7 @@ function clearAllMetadata() {
     }
     renderProvenanceChain(null);
     renderAiInvolvement(null, null);
+    renderNamedActor(null);
     
     // Clear Description
     const imageDescription = document.getElementById('imageDescription');
@@ -1197,6 +1259,7 @@ async function uploadImageFile(file) {
         }
         renderProvenanceChain(metadata.chain);
         renderAiInvolvement(metadata.ai_disclosure, metadata.digital_source_type);
+        renderNamedActor(metadata.identity);
         
         // Render author info from C2PA data if available
         if (metadata.author_info) {
@@ -1351,6 +1414,7 @@ async function init() {
             }
             renderProvenanceChain(c2paData && c2paData.chain);
             renderAiInvolvement(c2paData && c2paData.ai_disclosure, c2paData && c2paData.digital_source_type);
+            renderNamedActor(c2paData && c2paData.identity);
             
             // Render author info from C2PA data if available
             if (c2paData && c2paData.author_info) {

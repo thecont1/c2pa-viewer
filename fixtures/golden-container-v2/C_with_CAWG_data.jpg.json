@@ -243,6 +243,23 @@
           }
         },
         "linked_resources": null,
+        "identity": [
+          {
+            "label": "cawg.identity",
+            "sig_type": "cawg.x509.cose",
+            "kind": "x509",
+            "referenced_assertions": [
+              "cawg.training-mining",
+              "c2pa.hash.data"
+            ],
+            "named_actor": null,
+            "outcome": "untrusted",
+            "codes": [
+              "cawg.identity.well-formed",
+              "cawg.x509.credential.untrusted"
+            ]
+          }
+        ],
         "digital_source_type": {
           "code": "digitalCapture",
           "label": "Digital Camera",
@@ -290,6 +307,23 @@
         }
       },
       "linked_resources": null,
+      "identity": [
+        {
+          "label": "cawg.identity",
+          "sig_type": "cawg.x509.cose",
+          "kind": "x509",
+          "referenced_assertions": [
+            "cawg.training-mining",
+            "c2pa.hash.data"
+          ],
+          "named_actor": null,
+          "outcome": "untrusted",
+          "codes": [
+            "cawg.identity.well-formed",
+            "cawg.x509.credential.untrusted"
+          ]
+        }
+      ],
       "chain": [
         {
           "label": "urn:c2pa:822f2ec0-ef27-4d95-88b4-74586c12873d",

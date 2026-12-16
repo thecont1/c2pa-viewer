@@ -286,6 +286,7 @@
             }
           ]
         },
+        "identity": [],
         "digital_source_type": {
           "code": "trainedAlgorithmicMedia",
           "label": "Generative AI",
@@ -362,6 +363,7 @@
           }
         ]
       },
+      "identity": [],
       "chain": [
         {
           "label": "urn:c2pa:bc4feade-549a-4620-89f8-2dbe4267a830:c2pa-viewer-test",

@@ -55,6 +55,7 @@
       "digital_source_type": null,
       "ai_disclosure": null,
       "linked_resources": null,
+      "identity": null,
       "trust": {
         "state": null,
         "basis": null,

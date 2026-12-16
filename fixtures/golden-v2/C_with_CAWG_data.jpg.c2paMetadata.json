@@ -205,6 +205,23 @@
       "code": "digitalCapture",
       "label": "Digital Camera"
     },
+    "identity": [
+      {
+        "codes": [
+          "cawg.identity.well-formed",
+          "cawg.x509.credential.untrusted"
+        ],
+        "kind": "x509",
+        "label": "cawg.identity",
+        "named_actor": null,
+        "outcome": "untrusted",
+        "referenced_assertions": [
+          "cawg.training-mining",
+          "c2pa.hash.data"
+        ],
+        "sig_type": "cawg.x509.cose"
+      }
+    ],
     "inferred_hints": [],
     "ingredients": [],
     "linked_resources": null,
@@ -244,6 +261,23 @@
     "code": "digitalCapture",
     "label": "Digital Camera"
   },
+  "identity": [
+    {
+      "codes": [
+        "cawg.identity.well-formed",
+        "cawg.x509.credential.untrusted"
+      ],
+      "kind": "x509",
+      "label": "cawg.identity",
+      "named_actor": null,
+      "outcome": "untrusted",
+      "referenced_assertions": [
+        "cawg.training-mining",
+        "c2pa.hash.data"
+      ],
+      "sig_type": "cawg.x509.cose"
+    }
+  ],
   "inferred_hints": [],
   "linked_resources": null,
   "provenance": [

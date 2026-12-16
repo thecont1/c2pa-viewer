@@ -351,6 +351,108 @@ export function extractLinkedResources(store) {
     };
 }
 
+// ---------------------------------------------------------------------------
+// CAWG identity assertions
+// ---------------------------------------------------------------------------
+
+function identityKind(sigType) {
+    if (sigType === 'cawg.x509.cose') return 'x509';
+    if (sigType === 'cawg.identity_claims_aggregation') return 'identity_claims_aggregation';
+    return 'unknown';
+}
+
+function verifiedIdentityRow(identity) {
+    return {
+        type: identity && identity.type != null ? identity.type : null,
+        name: identity && identity.name != null ? identity.name : null,
+        username: identity && identity.username != null ? identity.username : null,
+        uri: identity && identity.uri != null ? identity.uri : null,
+        provider: identity && identity.provider != null ? identity.provider : null,
+    };
+}
+
+function extractNamedActor(data, kind) {
+    if (kind !== 'identity_claims_aggregation') return null;
+    const credential = data && typeof data.named_actor === 'object' && data.named_actor ? data.named_actor : data;
+    const rawIdentities = credential && Array.isArray(credential.verifiedIdentities) ? credential.verifiedIdentities : null;
+    if (!rawIdentities) return null;
+    const verifiedIdentities = rawIdentities.map(verifiedIdentityRow);
+    return {
+        name: verifiedIdentities.map((identity) => identity.name).find((name) => typeof name === 'string' && name) ?? null,
+        issuer: credential && typeof credential.issuer === 'string' ? credential.issuer : null,
+        verified_identities: verifiedIdentities,
+    };
+}
+
+function canonicalIdentityValidationCode(entry) {
+    const code = validationCode(entry);
+    if (!code || !code.startsWith('cawg.')) return null;
+    // c2pa-rs emits this redundant success for X.509 identities; c2pa-wasm
+    // validates the same signature but does not surface the code. Keeping it
+    // would make otherwise identical engine outputs differ, so the portable
+    // public identity code set omits it. The well-formed and credential trust
+    // outcomes remain visible in both engines.
+    if (code === 'cawg.x509.signature.validated') return null;
+    return code;
+}
+
+function identityValidationRows(store, label) {
+    const active = store && store.validation_results && store.validation_results.activeManifest;
+    if (!active || typeof active !== 'object') return [];
+    const rows = [];
+    for (const bucket of ['success', 'informational', 'failure']) {
+        for (const entry of active[bucket] || []) {
+            if (assertionLabelFromUrl(entry && entry.url) !== label) continue;
+            const code = canonicalIdentityValidationCode(entry);
+            if (code) rows.push({ bucket, code });
+        }
+    }
+    return rows;
+}
+
+function identityOutcome(rows) {
+    const success = rows.filter((row) => row.bucket === 'success').map((row) => row.code);
+    const informational = rows.filter((row) => row.bucket === 'informational').map((row) => row.code);
+    const failure = rows.filter((row) => row.bucket === 'failure').map((row) => row.code);
+    const trustFailure = (code) => code.endsWith('.untrusted') || code === 'cawg.ica.untrusted_issuer';
+    if (failure.some((code) => !trustFailure(code))) return 'invalid';
+    if (success.some((code) => code === 'cawg.identity.trusted' || code === 'cawg.x509.credential.trusted' || code === 'cawg.ica.credential_valid')) return 'trusted';
+    if (failure.some(trustFailure) || informational.includes('cawg.ica.untrusted_issuer')) return 'untrusted';
+    if (success.includes('cawg.identity.well-formed')) return 'well_formed';
+    return 'unknown';
+}
+
+export function extractIdentity(store) {
+    const manifest = activeManifest(store);
+    if (!manifest) return null;
+    const rows = [];
+    for (const assertion of manifest.assertions || []) {
+        if (baseAssertionLabel(assertion && assertion.label) !== 'cawg.identity') continue;
+        const data = (assertion && assertion.data) || {};
+        const label = displayAssertionLabel(assertion);
+        const signerPayload = data.signer_payload || data.c2paAsset || {};
+        const sigType = signerPayload.sig_type ?? null;
+        const kind = identityKind(sigType);
+        const validationRows = identityValidationRows(store, label);
+        const codes = [];
+        for (const row of validationRows) {
+            if (!codes.includes(row.code)) codes.push(row.code);
+        }
+        rows.push({
+            label,
+            sig_type: sigType,
+            kind,
+            referenced_assertions: (Array.isArray(signerPayload.referenced_assertions) ? signerPayload.referenced_assertions : [])
+                .map((ref) => assertionLabelFromUrl(ref && ref.url))
+                .filter(Boolean),
+            named_actor: extractNamedActor(data, kind),
+            outcome: identityOutcome(validationRows),
+            codes,
+        });
+    }
+    return rows;
+}
+
 function ingredientDeltas(store) {
     const raw = store && store.validation_results && store.validation_results.ingredientDeltas;
     if (!Array.isArray(raw)) return [];
@@ -390,6 +492,7 @@ function extractManifestData(store) {
         actions_completeness: null,
         ai_disclosure: null,
         linked_resources: null,
+        identity: null,
         digital_source_type: null,
     };
 
@@ -449,6 +552,7 @@ function extractManifestData(store) {
     result.inferred_hints = classified.inferred_hints;
     result.ai_disclosure = extractAiDisclosure(store, result);
     result.linked_resources = extractLinkedResources(store);
+    result.identity = extractIdentity(store) ?? [];
     return result;
 }
 
@@ -502,6 +606,7 @@ export function emptyC2paResult() {
         digital_source_type: null,
         ai_disclosure: null,
         linked_resources: null,
+        identity: null,
     };
 }
 
@@ -606,6 +711,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             actions_completeness: c2paData.actions_completeness ?? null,
             ai_disclosure: c2paData.ai_disclosure ?? null,
             linked_resources: c2paData.linked_resources ?? null,
+            identity: c2paData.identity ?? [],
             chain: manifestChain(store),
         };
         // The trust key exists only when trust anchors were supplied —
