@@ -127,6 +127,26 @@ fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
     Vec::new()
 }
 
+// Camera-raw detection is deliberately narrow: the format or filename marks
+// a raw container (DNG/RAW), nothing else. JPEG/PNG/TIFF say nothing about
+// capture and stay banned from the headline. A raw ingredient asserts camera
+// lineage only in a parentOf relationship — the asset is then a rendition of
+// that parent. componentOf/inputTo ingredients are one input among several
+// and can never vouch for the whole asset. Pre-v2 ingredients carry no
+// relationship field; absent reads as parentOf, the legacy default.
+fn is_camera_raw_container(ingredient: &Value) -> bool {
+    let fmt = ingredient.get("format").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let title = ingredient.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    fmt.contains("dng") || fmt.contains("raw") || title.ends_with(".dng") || title.ends_with(".raw")
+}
+
+fn is_parent_relationship(ingredient: &Value) -> bool {
+    match ingredient.get("relationship") {
+        None | Some(Value::Null) => true,
+        Some(v) => v.as_str() == Some("parentOf"),
+    }
+}
+
 fn is_metadata_assertion(label: &str) -> bool {
     let lower = label.to_lowercase();
     lower.contains("iptc") || lower.contains("photo-metadata") || label.contains("CreativeWork")
@@ -271,6 +291,22 @@ pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
         }
     }
 
+    if found.is_none() {
+        if let Some(Value::Array(ingredients)) = c2pa_data.get("ingredients") {
+            for ingredient in ingredients {
+                if !is_parent_relationship(ingredient) || !is_camera_raw_container(ingredient) {
+                    continue;
+                }
+                // digitalCapture is the IPTC capture type for camera-origin
+                // content; the (RAW) suffix on the label keeps the evidence
+                // grade visible. basis "ingredient" discloses that this is
+                // signed ingredient-chain evidence, not a declared source type.
+                found = Some(json!({"code": "digitalCapture", "label": "Digital Camera (RAW)", "basis": "ingredient"}));
+                break;
+            }
+        }
+    }
+
     let digital_source_type = found.unwrap_or_else(not_declared);
     let code = digital_source_type.get("code").and_then(|v| v.as_str()).unwrap_or("");
     let inferred_hints = match heuristic_hint(c2pa_data, &actions) {
@@ -340,10 +376,41 @@ mod tests {
     }
 
     #[test]
-    fn dng_filename_is_not_a_camera() {
+    fn dng_parent_ingredient_is_camera_raw() {
         let c = classify(json!({
             "assertions": [],
             "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["code"], "digitalCapture");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn dng_component_ingredient_is_not_a_camera_verdict() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "componentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn dng_explicit_parent_of_is_camera_raw() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "parentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn jpeg_parent_ingredient_stays_undeclared() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/jpeg", "title": "scan.jpg", "relationship": "parentOf"}]
         }));
         assert_eq!(c.digital_source_type["basis"], "none");
         assert_eq!(c.digital_source_type["label"], "Not declared");

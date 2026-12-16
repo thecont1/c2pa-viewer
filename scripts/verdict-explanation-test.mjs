@@ -154,7 +154,30 @@ function baseResult(overrides = {}) {
     const ex = explainVerdict(r);
     check('ai evidence summary names generation', /originally AI-generated/.test(ex.ai_evidence.summary));
     check('ai evidence names the model', /Firefly v2/.test(ex.ai_evidence.summary));
-    check('ai evidence flagged as declaration not detection', /declaration, not an independent detection/.test(ex.ai_evidence.summary));
+    check('ai evidence flagged as evidence not detection', /signed provenance evidence, not an independent detection/.test(ex.ai_evidence.summary));
+}
+{
+    const r = baseResult();
+    r.active_manifest.ai_disclosure = {
+        disclosures: [],
+        questions: {
+            original_generated: { answer: 'no', basis: 'ingredient', code: 'digitalCapture' },
+        },
+    };
+    const ex = explainVerdict(r);
+    check('ingredient-grade no does not claim a signed declaration', /ingredient-chain evidence indicates/.test(ex.ai_evidence.summary)
+        && !/signed declaration says the content was not/.test(ex.ai_evidence.summary));
+}
+{
+    const r = baseResult();
+    r.active_manifest.ai_disclosure = {
+        disclosures: [],
+        questions: {
+            original_generated: { answer: 'no', basis: 'signed_action', code: 'digitalCapture' },
+        },
+    };
+    const ex = explainVerdict(r);
+    check('signed-action no keeps declaration framing', /signed declaration says the content was not originally AI-generated/.test(ex.ai_evidence.summary));
 }
 {
     const r = baseResult();

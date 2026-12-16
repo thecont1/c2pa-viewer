@@ -59,7 +59,12 @@ function aiEvidenceSummary(ai) {
     const parts = [];
     const original = q.original_generated || {};
     if (original.answer === 'yes') parts.push('a signed declaration says the content was originally AI-generated');
-    else if (original.answer === 'no') parts.push('a signed declaration says the content was not originally AI-generated');
+    else if (original.answer === 'no') {
+        const declared = original.basis === 'signed_action' || original.basis === 'signed_metadata';
+        parts.push(declared
+            ? 'a signed declaration says the content was not originally AI-generated'
+            : 'signed ingredient-chain evidence indicates the content was not originally AI-generated');
+    }
     const edits = q.subsequent_ai_edits || {};
     if (edits.answer === 'yes') {
         const actions = Array.isArray(edits.actions) && edits.actions.length ? ` (${edits.actions.join(', ')})` : '';
@@ -73,7 +78,7 @@ function aiEvidenceSummary(ai) {
         parts.push(`${disclosed} AI disclosure assertion${disclosed === 1 ? '' : 's'}${models.length ? ` naming ${models.join(', ')}` : ''}`);
     }
     if (!parts.length) return 'no signed AI involvement evidence is declared';
-    return `Signed evidence: ${parts.join('; ')}. This is the signer's declaration, not an independent detection.`;
+    return `Signed evidence: ${parts.join('; ')}. This reflects signed provenance evidence, not an independent detection.`;
 }
 
 export function explainVerdict(result) {

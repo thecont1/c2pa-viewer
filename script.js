@@ -756,7 +756,12 @@ function aiAnswerRows(ai, digitalSourceType) {
     let originalText = 'Not declared.';
     if (original.answer === 'yes') originalText = 'Yes — declared by the signer as AI-generated.';
     else if (original.answer === 'partial') originalText = 'Partly — declared as a composite that includes AI-generated content.';
-    else if (original.answer === 'no') originalText = `No — declared by the signer as ${dstLabel}.`;
+    else if (original.answer === 'no') {
+        const declared = original.basis === 'signed_action' || original.basis === 'signed_metadata';
+        originalText = declared
+            ? `No — declared by the signer as ${dstLabel}.`
+            : `No — the signed ingredient chain indicates ${dstLabel}.`;
+    }
 
     let editsText = 'No AI edits recorded, but the history may be incomplete.';
     if (edits.answer === 'yes') editsText = `Yes — ${(edits.actions || []).join(', ')}.`;

@@ -11,9 +11,9 @@
           "answer": "valid_trusted"
         },
         "original_generated": {
-          "answer": "not_declared",
-          "basis": "none",
-          "code": null
+          "answer": "no",
+          "basis": "ingredient",
+          "code": "digitalCapture"
         },
         "publisher_disclosure": {
           "answer": "not_declared",
@@ -82,9 +82,9 @@
       }
     ],
     "digital_source_type": {
-      "basis": "none",
-      "code": null,
-      "label": "Not declared"
+      "basis": "ingredient",
+      "code": "digitalCapture",
+      "label": "Digital Camera (RAW)"
     },
     "exif": {
       "ApertureValue": 6.918863,

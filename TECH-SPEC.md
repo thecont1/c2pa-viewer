@@ -150,11 +150,19 @@ thumbprint of the public key, so rotation is self-describing.
   over exactly the result being stored; webhooks carry the same object.
 
 ### Digital Source Type Detection
-The system detects image origin from C2PA data:
-1. Checks `claim_generator` for AI tools (Firefly, DALL-E, Midjourney, etc.)
-2. Checks actions for AI-related operations (`text_to_image`, generative fills)
-3. Checks ingredient formats for camera types (DNG, RAW → "Digital Camera (RAW)")
-4. Falls back to "Digital Camera" for standard C2PA images
+Headline classification uses signed evidence only, in strict precedence:
+1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`
+2. `digitalSourceType` in signed IPTC/CreativeWork metadata → basis `signed_metadata`
+3. Ingredient chain → basis `ingredient`: a declared source type on an
+   ingredient, or a camera-raw (DNG/RAW) **parent** ingredient — a `parentOf`
+   relationship means the asset is a derived rendition of camera-captured raw,
+   reported as "Digital Camera (RAW)". `componentOf`/`inputTo` ingredients are
+   one input among several and never vouch for the whole; JPEG/PNG/TIFF carry
+   no camera semantics and stay excluded either way.
+4. Otherwise "Not declared" (basis `none`) — never infer camera origin.
+
+Keyword scans (`claim_generator` tool names, generative-fill actions) never
+set the headline; they surface under `inferred_hints` with basis `heuristic`.
 
 ### Verification API tiers and quotas
 

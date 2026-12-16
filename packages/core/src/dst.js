@@ -4,7 +4,10 @@
 //   1. digitalSourceType on c2pa.created / c2pa.opened  -> basis signed_action
 //   2. digitalSourceType on IPTC / CreativeWork metadata -> basis signed_metadata
 //   3. an ingredient that declares a source type, or a camera-raw
-//      ingredient (DNG/RAW)                              -> basis ingredient
+//      PARENT ingredient (DNG/RAW in a parentOf relationship — the asset
+//      is then a derived rendition of camera-captured raw data)  -> basis ingredient
+//      componentOf/inputTo ingredients never set the headline: one input of
+//      several cannot vouch for the whole.
 //   4. otherwise                                         -> "Not declared" / basis none
 //
 // Keyword scans never set the headline. They land in inferred_hints with
@@ -97,8 +100,24 @@ function actionListFrom(c2paData) {
     return [];
 }
 
-// A DNG/RAW container is not a signed source type. Only a digitalSourceType
-// on the ingredient itself is basis "ingredient".
+// Camera-raw detection is deliberately narrow: the format or filename marks
+// a raw container (DNG/RAW), nothing else. JPEG/PNG/TIFF say nothing about
+// capture and stay banned from the headline. A raw ingredient asserts camera
+// lineage only in a parentOf relationship — the asset is then a rendition of
+// that parent. componentOf/inputTo ingredients are one input among several
+// and can never vouch for the whole asset. Pre-v2 ingredients carry no
+// relationship field; absent reads as parentOf, the legacy default.
+function isCameraRawContainer(ingredient) {
+    const fmt = String((ingredient && ingredient.format) || '').toLowerCase();
+    const title = String((ingredient && ingredient.title) || '').toLowerCase();
+    return fmt.includes('dng') || fmt.includes('raw') || title.endsWith('.dng') || title.endsWith('.raw');
+}
+
+function isParentRelationship(ingredient) {
+    const rel = ingredient && ingredient.relationship;
+    return rel === undefined || rel === null || rel === 'parentOf';
+}
+
 function isMetadataAssertion(label) {
     const lower = (label || '').toLowerCase();
     return lower.includes('iptc') || lower.includes('photo-metadata') || (label || '').includes('CreativeWork');
@@ -197,6 +216,18 @@ export function classifyDigitalSource(c2paData) {
                 headline = { ...declared, basis: 'ingredient' };
                 break;
             }
+        }
+    }
+
+    if (!headline) {
+        for (const ingredient of c2paData.ingredients || []) {
+            if (!isParentRelationship(ingredient) || !isCameraRawContainer(ingredient)) continue;
+            // digitalCapture is the IPTC capture type for camera-origin
+            // content; the (RAW) suffix on the label keeps the evidence grade
+            // visible. basis "ingredient" discloses that this is signed
+            // ingredient-chain evidence, not a declared source type.
+            headline = { code: 'digitalCapture', label: 'Digital Camera (RAW)', basis: 'ingredient' };
+            break;
         }
     }
 

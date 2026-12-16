@@ -65,7 +65,33 @@ const dng = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng' }],
 });
-check('dng filename is not a camera', dng.digital_source_type.basis === 'none' && dng.digital_source_type.label === 'Not declared');
+check('dng parent ingredient is camera raw', dng.digital_source_type.basis === 'ingredient'
+    && dng.digital_source_type.code === 'digitalCapture'
+    && dng.digital_source_type.label === 'Digital Camera (RAW)');
+
+const dngComponent = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'componentOf' }],
+});
+check('dng componentOf ingredient is not a camera verdict', dngComponent.digital_source_type.basis === 'none' && dngComponent.digital_source_type.label === 'Not declared');
+
+const dngParent = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+});
+check('dng explicit parentOf ingredient is camera raw', dngParent.digital_source_type.basis === 'ingredient' && dngParent.digital_source_type.label === 'Digital Camera (RAW)');
+
+const rawExt = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'application/octet-stream', title: 'frame.raw', relationship: 'parentOf' }],
+});
+check('.raw title with opaque format is camera raw', rawExt.digital_source_type.basis === 'ingredient' && rawExt.digital_source_type.label === 'Digital Camera (RAW)');
+
+const jpegParent = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/jpeg', title: 'scan.jpg', relationship: 'parentOf' }],
+});
+check('jpeg parent ingredient stays undeclared', jpegParent.digital_source_type.basis === 'none' && jpegParent.digital_source_type.label === 'Not declared');
 
 const declaredIng = classifyDigitalSource({
     assertions: [],

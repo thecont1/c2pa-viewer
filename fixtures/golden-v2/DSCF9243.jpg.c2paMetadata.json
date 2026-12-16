@@ -14,9 +14,9 @@
         "answer": "valid_trusted"
       },
       "original_generated": {
-        "answer": "not_declared",
-        "basis": "none",
-        "code": null
+        "answer": "no",
+        "basis": "ingredient",
+        "code": "digitalCapture"
       },
       "publisher_disclosure": {
         "answer": "not_declared",
@@ -294,9 +294,9 @@
           "answer": "valid_trusted"
         },
         "original_generated": {
-          "answer": "not_declared",
-          "basis": "none",
-          "code": null
+          "answer": "no",
+          "basis": "ingredient",
+          "code": "digitalCapture"
         },
         "publisher_disclosure": {
           "answer": "not_declared",
@@ -574,9 +574,9 @@
     "bounded_times": null,
     "conforming_product": null,
     "digital_source_type": {
-      "basis": "none",
-      "code": null,
-      "label": "Not declared"
+      "basis": "ingredient",
+      "code": "digitalCapture",
+      "label": "Digital Camera (RAW)"
     },
     "identity": [],
     "inferred_hints": [],
@@ -630,9 +630,9 @@
   ],
   "conforming_product": null,
   "digital_source_type": {
-    "basis": "none",
-    "code": null,
-    "label": "Not declared"
+    "basis": "ingredient",
+    "code": "digitalCapture",
+    "label": "Digital Camera (RAW)"
   },
   "identity": [],
   "inferred_hints": [],
