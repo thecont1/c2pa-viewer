@@ -145,6 +145,7 @@ function showLoading() {
     if (loader) {
         loader.style.display = 'block';
     }
+    setImageMetadataVisible(false);
     
     // Hide sidebar sections during loading
     const sidebarContent = document.querySelector('.sidebar-content');
@@ -259,26 +260,26 @@ function renderIPTCMetadata(metadata) {
     
     // Build description section with title and description
     const descSection = document.querySelector('.description-section');
-    let html = '<h2>Title & Caption</h2>';
+    let html = '<h2 class="section-title">IPTC Metadata</h2>';
     
     // Add title if available
     if (iptc.title) {
-        html += `<h3 style="margin-top: 1rem; margin-bottom: 0.5rem; font-size: 1.1rem; font-weight: 600;">${escHtml(iptc.title)}</h3>`;
+        html += `<h3 class="iptc-title">${escHtml(iptc.title)}</h3>`;
     }
     
     // Add description
     const description = iptc.description || metadata.photography?.description || 'No description available';
-    html += `<p class="description">${escHtml(description)}</p>`;
+    html += `<p class="description-text">${escHtml(description)}</p>`;
     
     // Add location if available
     if (iptc.location || iptc.city) {
         const location = [iptc.location, iptc.city].filter(Boolean).join(', ');
-        html += `<p style="margin-top: 0.5rem; font-style: italic; color: #666;">📍 ${escHtml(location)}</p>`;
+        html += `<p class="iptc-location">📍 ${escHtml(location)}</p>`;
     }
     
     // Add keywords if available
     if (iptc.keywords) {
-        html += `<p style="margin-top: 0.5rem; font-size: 0.9rem;"><strong>Keywords:</strong> ${escHtml(iptc.keywords)}</p>`;
+        html += `<p class="iptc-keywords"><strong>Keywords:</strong> ${escHtml(iptc.keywords)}</p>`;
     }
     
     descSection.innerHTML = html;
@@ -881,7 +882,6 @@ function clearAllMetadata() {
     // Clear Image Overview
     const sourceImage = document.getElementById('sourceImage');
     const thumbnailPlaceholder = document.getElementById('thumbnailPlaceholder');
-    const filename = document.getElementById('filename');
     const overviewDimensions = document.getElementById('overviewDimensions');
     const overviewFileSize = document.getElementById('overviewFileSize');
     
@@ -892,10 +892,8 @@ function clearAllMetadata() {
     if (thumbnailPlaceholder) {
         thumbnailPlaceholder.style.display = 'flex';
     }
-    if (filename) {
-        filename.textContent = '';
-    }
-    updateImageTitle(null);
+    setCredentialHeaderVisible(false);
+    setImageMetadataVisible(false);
     if (overviewDimensions) {
         overviewDimensions.textContent = '';
     }
@@ -982,12 +980,8 @@ async function uploadImageFile(file) {
             dragDropZone.classList.add('hidden');
         }
         
-        // Show filename and update title header
-        const filenameElement = document.getElementById('filename');
-        if (filenameElement) {
-            filenameElement.textContent = metadata.filename || 'Unknown';
-        }
-        updateImageTitle(metadata.filename);
+        setCredentialHeaderVisible(true);
+        setImageMetadataVisible(true);
         
         hideLoading();
         
@@ -1147,13 +1141,8 @@ async function init() {
                 c2paVerificationContainer.style.display = 'block';
             }
             
-            // Show filename under source thumbnail and update title header
-            const filenameElement = document.getElementById('filename');
-            if (filenameElement) {
-                filenameElement.textContent = metadata.filename;
-                filenameElement.style.display = 'block';
-            }
-            updateImageTitle(metadata.filename);
+            setCredentialHeaderVisible(true);
+            setImageMetadataVisible(true);
             renderPhotographyMetadata(metadata);
             renderExifMetadata(metadata);
             renderGPSMetadata(metadata);
@@ -1290,23 +1279,17 @@ function initInfoButton() {
     });
 }
 
-// Update image title header with filename
-function updateImageTitle(filename) {
-    const imageTitleHeader = document.getElementById('imageTitleHeader');
-    const imageTitle = document.getElementById('imageTitle');
-    const imageCaption = document.getElementById('imageCaption');
-    
-    if (!imageTitleHeader || !imageTitle) return;
-    
-    if (filename) {
-        // Show full filename with extension
-        imageTitle.textContent = filename;
-        imageTitleHeader.classList.add('has-content');
-    } else {
-        imageTitle.textContent = '';
-        if (imageCaption) imageCaption.textContent = '';
-        imageTitleHeader.classList.remove('has-content');
-    }
+// Reveal the Content Credentials lockup once an image is loaded.
+function setCredentialHeaderVisible(visible) {
+    const credentialHeader = document.getElementById('credentialHeader');
+    if (!credentialHeader) return;
+    credentialHeader.classList.toggle('has-content', visible);
+}
+
+function setImageMetadataVisible(visible) {
+    const metadataDock = document.getElementById('imageMetadataDock');
+    if (!metadataDock) return;
+    metadataDock.hidden = !visible;
 }
 
 // Initialize theme when DOM is ready

@@ -21,6 +21,52 @@
             <div class="image-container">
                 <img id="mainImage" class="framed-image" src="" alt="Main Image" style="display: none;">
             </div>
+
+            <div class="image-metadata-dock" id="imageMetadataDock" hidden>
+                <!-- Description -->
+                <div class="description-section metadata-section">
+                    <h2 class="section-title">IPTC Metadata</h2>
+                    <p class="description-text" id="imageDescription"></p>
+                    <div class="keywords-list" id="keywordsList"></div>
+                </div>
+
+                <!-- Creator Information -->
+                <div class="creator-section metadata-grid">
+                    <h2 class="section-title">Creator Information</h2>
+                    <div class="creator-grid">
+                        <div class="creator-item metadata-item">
+                            <span class="creator-label metadata-label">Artist</span>
+                            <span class="creator-value metadata-value" id="artist"></span>
+                        </div>
+                        <div class="creator-item metadata-item" id="authorWebsiteItem" style="display: none;">
+                            <span class="creator-label metadata-label">Website</span>
+                            <span class="creator-value metadata-value" id="authorWebsite"></span>
+                        </div>
+                        <div class="creator-item metadata-item" id="authorEmailItem" style="display: none;">
+                            <span class="creator-label metadata-label">Email</span>
+                            <span class="creator-value metadata-value" id="authorEmail"></span>
+                        </div>
+                        <div class="creator-item metadata-item" id="authorPhoneItem" style="display: none;">
+                            <span class="creator-label metadata-label">Phone</span>
+                            <span class="creator-value metadata-value" id="authorPhone"></span>
+                        </div>
+                        <div class="creator-item metadata-item" id="authorJobItem" style="display: none;">
+                            <span class="creator-label metadata-label">Title</span>
+                            <span class="creator-value metadata-value" id="authorJob"></span>
+                        </div>
+                        <div class="creator-item metadata-item" id="authorOrgItem" style="display: none;">
+                            <span class="creator-label metadata-label">Organization</span>
+                            <span class="creator-value metadata-value" id="authorOrg"></span>
+                        </div>
+                        <div class="creator-social" id="authorSocial" style="display: none;">
+                            <span class="creator-label metadata-label">Social Media</span>
+                            <div class="social-links" id="socialLinks"></div>
+                        </div>
+
+
+                    </div>
+                </div>
+            </div>
             
             <!-- Welcome / Drop Zone -->
             <div id="dragDropZone" class="welcome-zone">
@@ -50,17 +96,13 @@
         <!-- Sidebar -->
         <aside class="sidebar">
             <div class="sidebar-toolbar">
-                <div class="service-switcher host" data-service-switcher>
-                    <button class="service-trigger" type="button" aria-expanded="false" aria-controls="service-menu" aria-label="Choose a creds.im service, currently c2pa">
-                        <span class="service-name">c2pa</span><span class="service-caret" aria-hidden="true">▾</span>
-                    </button><span class="service-suffix" aria-hidden="true">.creds.im</span>
-                    <ul class="service-menu" id="service-menu" hidden>
-                        <li class="service-menu-heading" aria-hidden="true">creds.im switchboard</li>
-                        <li><a href="https://www.creds.im/" aria-label="www.creds.im"><span class="service-option">www</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
-                        <li><a href="https://c2pa.creds.im/" aria-label="c2pa.creds.im" aria-current="true"><span class="service-option">c2pa</span><span class="service-domain service-current" aria-hidden="true">current</span></a></li>
-                        <li><a href="https://flatwrite.creds.im/" aria-label="flatwrite.creds.im"><span class="service-option">flatwrite</span><span class="service-domain" aria-hidden="true">.creds.im</span></a></li>
-                    </ul>
-                </div>
+                <a class="toolbar-btn toolbar-home" href="https://c2pa.creds.im/" aria-label="Go to c2pa.creds.im home">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 3l9 6.5" />
+                        <path d="M5 10v10h14V10" />
+                        <path d="M9 20v-6h6v6" />
+                    </svg>
+                </a>
                 <div class="toolbar-buttons">
                     <button class="toolbar-btn" id="resetBtn" aria-label="Reset to welcome page">
                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -92,18 +134,16 @@
                         </svg>
                     </button>
                 </div>
-                <a href="https://contentcredentials.org/about/" target="_blank" class="toolbar-logo-link">
-                    <img src="content_credentials_logo.svg" alt="Content Credentials Logo" class="toolbar-logo">
-                </a>
             </div>
             
-            <!-- Image Title Header -->
-            <div class="image-title-header" id="imageTitleHeader">
-                <h2 class="image-title" id="imageTitle"></h2>
-                <p class="image-caption" id="imageCaption"></p>
-            </div>
-                
             <div class="sidebar-content" role="region" aria-label="Image verification details" tabindex="0">
+                <!-- Content Credentials lockup; revealed once an image is loaded. -->
+                <div class="credential-header" id="credentialHeader">
+                    <a href="https://contentcredentials.org/about/" target="_blank" rel="noopener" class="image-credential-link">
+                        <img src="content_credentials_logo.svg" alt="Content Credentials" class="image-credential-logo">
+                    </a>
+                </div>
+
                 <!-- Content Credentials Status - Most Important -->
                 <div class="cc-status-section" id="ccStatusSection">
                     <div class="cc-status-card cc-status-empty" id="ccStatusCard">
@@ -188,7 +228,7 @@
 
                 <!-- Technical Information -->
                 <div class="technical-section metadata-grid">
-                    <h2 class="section-title">Technical Details</h2>
+                    <h2 class="section-title">EXIF Metadata</h2>
                     
                     <!-- Camera & Lens -->
                     <div class="tech-group metadata-section">
@@ -293,49 +333,11 @@
                     </div>
                 </div>
 
-                <!-- Creator Information -->
-                <div class="creator-section metadata-grid">
-                    <h2 class="section-title">Creator Information</h2>
-                    <div class="creator-grid">
-                        <div class="creator-item metadata-item">
-                            <span class="creator-label metadata-label">Artist</span>
-                            <span class="creator-value metadata-value" id="artist"></span>
-                        </div>
-                        <div class="creator-item metadata-item" id="authorWebsiteItem" style="display: none;">
-                            <span class="creator-label metadata-label">Website</span>
-                            <span class="creator-value metadata-value" id="authorWebsite"></span>
-                        </div>
-                        <div class="creator-item metadata-item" id="authorEmailItem" style="display: none;">
-                            <span class="creator-label metadata-label">Email</span>
-                            <span class="creator-value metadata-value" id="authorEmail"></span>
-                        </div>
-                        <div class="creator-item metadata-item" id="authorPhoneItem" style="display: none;">
-                            <span class="creator-label metadata-label">Phone</span>
-                            <span class="creator-value metadata-value" id="authorPhone"></span>
-                        </div>
-                        <div class="creator-item metadata-item" id="authorJobItem" style="display: none;">
-                            <span class="creator-label metadata-label">Title</span>
-                            <span class="creator-value metadata-value" id="authorJob"></span>
-                        </div>
-                        <div class="creator-item metadata-item" id="authorOrgItem" style="display: none;">
-                            <span class="creator-label metadata-label">Organization</span>
-                            <span class="creator-value metadata-value" id="authorOrg"></span>
-                        </div>
-                        <div class="creator-social" id="authorSocial" style="display: none;">
-                            <span class="creator-label metadata-label">Social Media</span>
-                            <div class="social-links" id="socialLinks"></div>
-                        </div>
 
 
-                    </div>
-                </div>
 
-                <!-- Description -->
-                <div class="description-section metadata-section">
-                    <h3 class="tech-group-title">Description</h3>
-                    <p class="description-text" id="imageDescription"></p>
-                    <div class="keywords-list" id="keywordsList"></div>
-                </div>
+
+
             </div>
         </aside>
     </div>
