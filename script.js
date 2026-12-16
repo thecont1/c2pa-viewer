@@ -291,7 +291,7 @@ function updateDigitalSourceType(digitalSourceType, hints) {
             // color family as declared evidence, but not solid.
             const nbsp = '\u00a0';
             const inferredHeadlines = {
-                'compositeWithTrainedAlgorithmicMedia': `Edited with generative${nbsp}AI`,
+                'compositeWithTrainedAlgorithmicMedia': `Edited with Generative${nbsp}AI`,
                 'trainedAlgorithmicMedia': 'AI-generated',
                 'algorithmicallyEnhanced': `Enhanced with${nbsp}AI`,
             };
