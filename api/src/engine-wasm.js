@@ -164,8 +164,18 @@ export const wasmEngine = {
       return null;
     }
 
+    // crJSON is captured eagerly as a string: the reader is freed when the
+    // handle disposes, and the export must survive it. Export failure must
+    // never break verification, so it degrades to null.
+    let crJson = null;
+    try {
+      const raw = reader.crJson();
+      crJson = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    } catch { }
+
     return {
       store,
+      crJson,
       // c2pa-wasm's resourceToBytes is synchronous; the core awaits it,
       // which is fine for a non-Promise return.
       resourceToBytes: (id) => reader.resourceToBytes(id),

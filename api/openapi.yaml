@@ -48,6 +48,7 @@ paths:
         - $ref: '#/components/parameters/Include'
         - $ref: '#/components/parameters/Trust'
         - $ref: '#/components/parameters/StripGps'
+        - $ref: '#/components/parameters/Format'
       requestBody:
         required: true
         content:
@@ -68,6 +69,9 @@ paths:
                   enum: [c2pa, c2pa_and_itl]
                 strip_gps:
                   type: boolean
+                format:
+                  type: string
+                  enum: [full, mini, crjson]
           application/json:
             schema:
               oneOf:
@@ -89,6 +93,9 @@ paths:
                       enum: [c2pa, c2pa_and_itl]
                     strip_gps:
                       type: boolean
+                    format:
+                      type: string
+                      enum: [full, mini, crjson]
                   # Exactly one input: any presence of a `url` key — even a
                   # null value — is rejected in the data branch.
                   not:
@@ -115,6 +122,9 @@ paths:
                       enum: [c2pa, c2pa_and_itl]
                     strip_gps:
                       type: boolean
+                    format:
+                      type: string
+                      enum: [full, mini, crjson]
                   # Exactly one input: any presence of a `data` key — even a
                   # null value — is rejected in the url branch.
                   not:
@@ -125,11 +135,17 @@ paths:
                       data: { type: 'null' }
       responses:
         '200':
-          description: Verification result.
+          description: |
+            Verification result. The shape depends on `format`: `full` (default)
+            returns `VerifyResult`, `mini` returns `MiniResult`, and `crjson`
+            returns the engine-native crJSON document.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VerifyResult'
+                oneOf:
+                  - $ref: '#/components/schemas/VerifyResult'
+                  - $ref: '#/components/schemas/MiniResult'
+                  - $ref: '#/components/schemas/CrJsonDocument'
               examples:
                 valid_untrusted:
                   summary: C.jpg — valid signature, signer not on a trust list
@@ -1070,6 +1086,23 @@ components:
         Sections not listed are omitted from the response. `chain` adds the
         top-level `manifests` node list and `ingredient_validation` deltas.
         `gps` is still suppressed when `strip_gps=true`.
+    Format:
+      name: format
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [full, mini, crjson]
+        default: full
+      description: |
+        Output format. `full` (default) returns the interpreted `VerifyResult`.
+        `mini` returns the compact one-look `MiniResult` verdict. `crjson`
+        returns the engine-native Content Credentials JSON (crJSON) export of
+        the whole manifest store — a derived interoperability view that is NOT
+        an independently verifiable replacement for the signed manifest. crJSON
+        is produced by the verification engine, so exporter details reflect the
+        engine version (the sync API and the async container may run different
+        c2pa crate versions); unsigned assets yield an empty `manifests` array.
     Trust:
       name: trust
       in: query
@@ -1894,6 +1927,11 @@ components:
           description: Comma-separated section list (same values as /verify `include`).
         trust: { type: string, enum: [c2pa, c2pa_and_itl], default: c2pa_and_itl }
         strip_gps: { type: boolean, default: true }
+        format:
+          type: string
+          enum: [full, mini, crjson]
+          default: full
+          description: Output format of the job result (same semantics as /verify `format`).
       description: Provide `url` to fetch server-side, or omit it to receive an upload URL.
     JobCreated:
       type: object
@@ -1926,7 +1964,10 @@ components:
             required: [result]
             properties:
               result:
-                $ref: '#/components/schemas/VerifyResult'
+                oneOf:
+                  - $ref: '#/components/schemas/VerifyResult'
+                  - $ref: '#/components/schemas/MiniResult'
+                  - $ref: '#/components/schemas/CrJsonDocument'
         - if:
             properties: { status: { const: failed } }
             required: [status]
@@ -1943,8 +1984,11 @@ components:
         created_at: { type: string, format: date-time }
         completed_at: { type: [string, 'null'], format: date-time }
         result:
-          $ref: '#/components/schemas/VerifyResult'
-          description: Present when status is `succeeded`.
+          description: Present when status is `succeeded`. Shape depends on the job's `format`.
+          oneOf:
+            - $ref: '#/components/schemas/VerifyResult'
+            - $ref: '#/components/schemas/MiniResult'
+            - $ref: '#/components/schemas/CrJsonDocument'
         error:
           $ref: '#/components/schemas/Problem'
           description: Present when status is `failed`.
@@ -2022,6 +2066,34 @@ components:
             trust_list: { type: [string, 'null'] }
             tsa_list: { type: [string, 'null'] }
             itl: { type: [string, 'null'] }
+    CrJsonDocument:
+      type: object
+      required: ['@context', manifests]
+      description: |
+        Content Credentials JSON (crJSON) — the engine-native JSON-LD export of
+        the C2PA manifest store and its validation results, as specified by the
+        C2PA crJSON format specification. This is a derived view over the signed
+        data for interoperability and validation reporting; it is NOT an
+        independently verifiable replacement for the original signed manifest.
+        Exporter details (such as thumbnail assertion serialization and the
+        isUpdateManifest/isCompressedManifest flags) depend on the c2pa crate
+        version the verifying engine runs, and `validationTime` is the wall
+        clock time of verification. Assets without a signed manifest produce an
+        empty `manifests` array.
+      properties:
+        '@context':
+          description: JSON-LD context (object or array of URI strings).
+        jsonGenerator:
+          type: object
+          description: Name and version of the exporting engine.
+        manifests:
+          type: array
+          items:
+            type: object
+            description: |
+              Manifest entry with label, assertions, claim (or claim.v2),
+              signature and validationResults per the crJSON specification.
+      additionalProperties: true
     Problem:
       type: object
       required: [type, title, status, code]

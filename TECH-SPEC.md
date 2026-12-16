@@ -94,6 +94,37 @@ The API separates EXIF extraction from C2PA verification for performance:
 
 This separation allows clients to request only the data they need.
 
+### Output formats and the crJSON parity policy
+`POST /v1/verify` and `POST /v1/jobs` accept `format`: `full` (default, the
+interpreted `VerifyResult`), `mini` (the compact one-look verdict, same shape
+as `GET /v1/verify/mini`), and `crjson` (the engine-native Content Credentials
+JSON export of the whole manifest store).
+
+crJSON is a **derived interoperability view**, never an independently
+verifiable replacement for the signed manifest. It is produced by the
+verification engine itself (`reader.crJson()` in c2pa-web, `crjson_checked()`
+in c2pa-rs) — we deliberately do NOT normalize it across engines:
+
+- The sync API runs c2pa-web (embedded crate 0.90.22); the async container
+  runs c2pa-rs 0.92.2. Their crJSON exports differ in small spec-evolution
+  details — thumbnail assertion field names, the
+  `isUpdateManifest`/`isCompressedManifest` flags, informational validation
+  counts, timestamp explanation text, and the `jsonGenerator` version string.
+- `validationTime` is the wall-clock time of verification and is volatile by
+  nature.
+- Both outputs are spec-conformant crJSON. Normalizing them would mean
+  re-serializing assertions the engine already serialized correctly, and any
+  hand-rolled transform would drift from the spec as the crates evolve.
+
+Unsigned assets have no store to export; both lanes return the same empty
+document (`@context` + `manifests: []`). A signed asset whose export fails is
+a server error, never a silently empty `manifests` array.
+
+The opt-in is threaded per request: the sync lane captures the export during
+analysis (`include.crjson`), the async lane passes `x-c2pa-include: crjson`
+to the container, and the default response shapes carry no crJSON key at all
+— so browser and container goldens never depend on it.
+
 ### Digital Source Type Detection
 The system detects image origin from C2PA data:
 1. Checks `claim_generator` for AI tools (Firefly, DALL-E, Midjourney, etc.)

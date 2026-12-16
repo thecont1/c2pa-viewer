@@ -5,7 +5,7 @@
 //   R2 object-create event object   — direct upload completed in uploads/
 
 import { toApiResult } from '../../packages/core/src/index.js';
-import { resolveMime } from './verify.js';
+import { resolveMime, buildMiniBody, emptyCrjson, VIEWER_BASE } from './verify.js';
 import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredError } from './jobs.js';
 import { TRUST_ANCHORS } from './trust-info.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
@@ -220,6 +220,7 @@ async function invokeRunner(env, row, mime, filename, version = {}) {
         filename,
         trust_profile: row.trust || 'c2pa_and_itl',
         settings: trustTransferJson(),
+        include_crjson: (row.format || 'full') === 'crjson',
         // Object-version evidence the metadata/sniff reads were taken from.
         // A presigned PUT can be reused, replacing the object between those
         // reads and the runner's later GET; the runner refuses to verify a
@@ -335,12 +336,33 @@ async function processJob(env, jobId, token) {
             throw new TerminalJobError(403, 'forbidden', 'test keys only accept the fixture corpus');
         }
 
-        const result = toApiResult(analysis, {
-            id: `ver_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
-            engine: ENGINE_INFO,
-            include: (row.include || 'exif,iptc').split(',').map((s) => s.trim()).filter(Boolean),
-            strip_gps: row.strip_gps !== 0,
-        });
+        let result;
+        const jobFormat = row.format || 'full';
+        if (jobFormat === 'crjson') {
+            // Same shape rule as the sync API: the engine-native export, or
+            // the empty-manifests document when the asset is unsigned. A
+            // signed asset whose export failed is a terminal server-side
+            // failure, never a silently empty manifests array.
+            if (analysis.crjson) {
+                result = analysis.crjson;
+            } else if (analysis.c2pa && analysis.c2pa.c2pa_data) {
+                throw new TerminalJobError(500, 'internal_error', 'crJSON export failed for a signed asset');
+            } else {
+                result = emptyCrjson();
+            }
+        } else if (jobFormat === 'mini') {
+            const more = source.url
+                ? `${VIEWER_BASE}${encodeURIComponent(source.url)}`
+                : VIEWER_BASE;
+            result = buildMiniBody(analysis, more);
+        } else {
+            result = toApiResult(analysis, {
+                id: `ver_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
+                engine: ENGINE_INFO,
+                include: (row.include || 'exif,iptc').split(',').map((s) => s.trim()).filter(Boolean),
+                strip_gps: row.strip_gps !== 0,
+            });
+        }
         await finishJob(env, row, 'succeeded', result, sizeBytes);
         // Creds keys ('creds:<hash>' job owners) bill through the shared
         // wallet at acceptance — they never touch the c2pa usage ledger.

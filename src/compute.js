@@ -155,8 +155,17 @@ const c2paEngine = {
             try { await reader.free(); } catch { }
             return null;
         }
+        // crJSON is captured eagerly: the reader is freed on dispose and the
+        // export must survive it. c2pa-web resolves crJson() to an object;
+        // the seam normalizes to a string. Export failure degrades to null.
+        let crJson = null;
+        try {
+            const raw = await reader.crJson();
+            crJson = typeof raw === 'string' ? raw : JSON.stringify(raw);
+        } catch { }
         return {
             store,
+            crJson,
             resourceToBytes: (id) => reader.resourceToBytes(id),
             dispose: () => reader.free(),
         };
@@ -180,16 +189,18 @@ export async function exifMetadata(uri, timeoutMs = 30000) {
     return { [displayName]: exif };
 }
 
-export async function c2paMetadata(uri, timeoutMs = 30000) {
+export async function c2paMetadata(uri, timeoutMs = 30000, opts = {}) {
     const { bytes, contentType } = await fetchImageBytes(uri, timeoutMs);
     const format = detectFormat(bytes, contentType, uri);
     const mime = imageMime(format);
     const anchors = await getTrustAnchors();
-    const { c2pa } = await analyzeBytes({
+    const { c2pa, crjson } = await analyzeBytes({
         assetHash: false,
         bytes, mime, filename: displayNameForUri(uri), contentType,
-        engine: c2paEngine, trust: { anchors }, include: { exif: false, c2pa: true },
+        engine: c2paEngine, trust: { anchors }, include: { exif: false, c2pa: true, crjson: !!opts.crjson },
     });
+    // crjson is opt-in: it stays out of the golden-captured default shape.
+    if (opts.crjson) return { ...c2pa, crjson: crjson ?? null };
     return c2pa;
 }
 

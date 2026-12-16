@@ -108,6 +108,11 @@ async fn verify(req: Request) -> Response {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
+    let include_crjson = headers
+        .get("x-c2pa-include")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').any(|part| part.trim() == "crjson"))
+        .unwrap_or(false);
 
     let anchors = match parse_anchors(&settings_raw) {
         Ok(Some(a)) => a,
@@ -203,6 +208,7 @@ async fn verify(req: Request) -> Response {
                     content_type: &mime,
                     anchors: &anchors,
                     trust_profile: &trust_profile,
+                    include_crjson,
                 };
                 analyze(&args).await.map_err(AnalysisSetup::Asset)
             })

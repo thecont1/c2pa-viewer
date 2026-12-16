@@ -1244,6 +1244,9 @@ pub struct C2paOutcome {
     pub result: Value,
     pub validation: Option<Value>,
     pub manifest_label: Option<String>,
+    /// Engine-native crJSON export, parsed. Reflects the same read whose
+    /// trust verdict won. None when there is no manifest or export failed.
+    pub crjson: Option<Value>,
 }
 
 /// readC2paAsset — the full c2pa extraction for one asset.
@@ -1266,10 +1269,18 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         None => {
             let mut empty = empty_c2pa_result();
             empty["trust"] = trust_info;
-            return Ok(C2paOutcome { result: empty, validation: None, manifest_label: None });
+            return Ok(C2paOutcome { result: empty, validation: None, manifest_label: None, crjson: None });
         }
         Some(h) => h,
     };
+
+    // crJSON embeds the validation results of the read it was taken from, so
+    // it must come from the winning reader — not a fresh one.
+    let crjson = handle
+        .reader
+        .crjson_checked()
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
 
     let store = handle.store.clone();
     let manifest_label = store.get("active_manifest").and_then(|v| v.as_str()).map(|s| s.to_string());
@@ -1279,7 +1290,7 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     if manifest.is_none() {
         let mut empty = empty_c2pa_result();
         empty["trust"] = trust_info;
-        return Ok(C2paOutcome { result: empty, validation: Some(validation), manifest_label });
+        return Ok(C2paOutcome { result: empty, validation: Some(validation), manifest_label, crjson });
     }
     let manifest = manifest.unwrap();
 
@@ -1287,7 +1298,7 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         None => {
             let mut empty = empty_c2pa_result();
             empty["trust"] = trust_info;
-            return Ok(C2paOutcome { result: empty, validation: Some(validation), manifest_label });
+            return Ok(C2paOutcome { result: empty, validation: Some(validation), manifest_label, crjson });
         }
         Some(d) => d,
     };
@@ -1351,7 +1362,7 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         "chain": manifest_chain(&store),
         "trust": trust_info,
     });
-    Ok(C2paOutcome { result, validation: Some(validation), manifest_label })
+    Ok(C2paOutcome { result, validation: Some(validation), manifest_label, crjson })
 }
 
 #[cfg(test)]

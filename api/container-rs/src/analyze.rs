@@ -57,6 +57,7 @@ pub struct AnalyzeArgs<'a> {
     pub content_type: &'a str,
     pub anchors: &'a Anchors,
     pub trust_profile: &'a str,
+    pub include_crjson: bool,
 }
 
 /// buildExifEntry — EXIF/dimensions/IPTC/GPS extraction entry object.
@@ -217,13 +218,21 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
 
     let _image_mime_hint = image_mime(detect_format(bytes, args.content_type, args.filename)?);
 
-    Ok(json!({
+    let mut out = json!({
         "exif": Value::Object(exif_entry),
         "c2pa": outcome.result,
         "validation": outcome.validation.unwrap_or(Value::Null),
         "asset": asset,
         "manifest": manifest,
-    }))
+    });
+    // crJSON is opt-in: a whole-store export for agent interoperability,
+    // absent from the default response shape entirely.
+    if args.include_crjson {
+        if let Value::Object(obj) = &mut out {
+            obj.insert("crjson".into(), outcome.crjson.unwrap_or(Value::Null));
+        }
+    }
+    Ok(out)
 }
 
 pub fn empty_c2pa() -> Value {

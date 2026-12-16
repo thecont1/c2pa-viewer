@@ -66,4 +66,12 @@ export function applyLocalMigrations(apiDir) {
             ON keys(creds_account_id)
             WHERE creds_account_id IS NOT NULL AND revoked_at IS NULL;`]);
     }
+
+    // 0009 uses ALTER TABLE ADD COLUMN — apply only when its signature
+    // column is absent (same constraint as 0003/0007).
+    const out9 = run(['--command', 'PRAGMA table_info(jobs);', '--json']);
+    const jobsCols9 = ((JSON.parse(out9)[0] && JSON.parse(out9)[0].results) || []).map((r) => r.name);
+    if (!jobsCols9.includes('format')) {
+        run(['--file', 'migrations/0009_job_format.sql']);
+    }
 }

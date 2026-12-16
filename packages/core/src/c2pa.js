@@ -662,10 +662,14 @@ export function extractValidation(store) {
 }
 
 // Read + extract everything analyzeBytes needs for one asset in a single
-// pass. Returns { result, validation, manifestLabel }:
+// pass. Returns { result, validation, manifestLabel, crjson }:
 //   result        — the c2paMetadata-shaped object (may be the empty shape)
 //   validation    — extractValidation(store), null when no manifest
 //   manifestLabel — store.active_manifest, null when no manifest
+//   crjson        — the engine-native crJSON export as a parsed object, or
+//                   null. Kept OUTSIDE result so inclusion is opt-in and the
+//                   golden shapes never depend on it. The export reflects the
+//                   SAME read (and trust settings) whose verdict won.
 // `settings` is passed through to engine.read when no trust anchors are
 // given; `trust.anchors` switches to the trust-profile reads.
 // `trustProfile` ('c2pa'|'c2pa_and_itl', default 'c2pa_and_itl') selects
@@ -686,10 +690,14 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
     if (!handle) {
         const empty = emptyC2paResult();
         if (anchors) empty.trust = trustInfo;
-        return { result: empty, validation: null, manifestLabel: null };
+        return { result: empty, validation: null, manifestLabel: null, crjson: null };
     }
 
     const { store, resourceToBytes, dispose } = handle;
+    let crjson = null;
+    if (typeof handle.crJson === 'string') {
+        try { crjson = JSON.parse(handle.crJson); } catch { crjson = null; }
+    }
     try {
         const manifestLabel = store && store.active_manifest ? store.active_manifest : null;
         const validation = extractValidation(store);
@@ -698,14 +706,14 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
         if (!manifest) {
             const empty = emptyC2paResult();
             if (anchors) empty.trust = trustInfo;
-            return { result: empty, validation, manifestLabel };
+            return { result: empty, validation, manifestLabel, crjson };
         }
 
         const c2paData = extractManifestData(store);
         if (!c2paData) {
             const empty = emptyC2paResult();
             if (anchors) empty.trust = trustInfo;
-            return { result: empty, validation, manifestLabel };
+            return { result: empty, validation, manifestLabel, crjson };
         }
 
         if (trustInfo) {
@@ -756,7 +764,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
                 );
             }
         }
-        return { result, validation, manifestLabel };
+        return { result, validation, manifestLabel, crjson };
     } finally {
         if (dispose) {
             try { await dispose(); } catch { }

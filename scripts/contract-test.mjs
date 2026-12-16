@@ -440,6 +440,48 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
                     && ['trusted', 'untrusted', 'unknown'].includes(firstNode.signer_trust)
                     && Array.isArray(firstNode.failure_codes),
                 firstNode ? `signature=${firstNode.signature} signer_trust=${firstNode.signer_trust}` : 'no chain node');
+
+            const crjsonResp = await req('POST', `${base}/v1/verify?format=crjson`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const crjsonValidator = validatorForSchema({ $ref: '#/components/schemas/CrJsonDocument' }, 'CrJsonDocument');
+            const crjsonOk = crjsonResp.json && crjsonValidator(crjsonResp.json) === true;
+            const crjsonManifest = crjsonResp.json && Array.isArray(crjsonResp.json.manifests) ? crjsonResp.json.manifests[0] : null;
+            row('verifyAsset: format=crjson returns a schema-valid crJSON document',
+                crjsonResp.status === 200 && crjsonOk && !!crjsonManifest
+                    && !!crjsonManifest.validationResults
+                    && !!(crjsonManifest.claim || crjsonManifest['claim.v2']),
+                `status=${crjsonResp.status}${!crjsonOk ? ` schema=${schemaErrors(crjsonValidator)}` : ''}`);
+
+            const unsignedCrjson = await req('POST', `${base}/v1/verify?format=crjson`, {
+                key: keys.server.key,
+                form: multipart(readFileSync(join(FIXTURES, 'A.jpg')), 'A.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: format=crjson on unsigned asset yields empty manifests array',
+                unsignedCrjson.status === 200
+                    && unsignedCrjson.json && Array.isArray(unsignedCrjson.json.manifests)
+                    && unsignedCrjson.json.manifests.length === 0,
+                `status=${unsignedCrjson.status}`);
+
+            const miniResp = await req('POST', `${base}/v1/verify?format=mini`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const miniValidator = validatorForSchema({ $ref: '#/components/schemas/MiniResult' }, 'MiniResult');
+            row('verifyAsset: format=mini returns a schema-valid MiniResult',
+                miniResp.status === 200 && miniResp.json && miniValidator(miniResp.json) === true
+                    && !('active_manifest' in miniResp.json),
+                `status=${miniResp.status}${miniResp.json && !miniValidator(miniResp.json) ? ` schema=${schemaErrors(miniValidator)}` : ''}`);
+
+            const bogusFormat = await req('POST', `${base}/v1/verify?format=bogus`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: unknown format rejected with 422 problem+json',
+                bogusFormat.status === 422
+                    && bogusFormat.json && bogusFormat.json.code === 'invalid_request',
+                `status=${bogusFormat.status}`);
         }
     }
 }
