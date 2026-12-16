@@ -391,6 +391,27 @@
         "version": "0.5.0",
         "mode": "decode-only"
       }
+    },
+    "registry": {
+      "declarations": [
+        {
+          "alg": "com.adobe.trustmark.Q",
+          "values_b64": [
+            "yhfEsbiYUG7yao8J+kN6v30tcnw5c+jQaTqkZxMqvJk="
+          ]
+        }
+      ],
+      "meta": {
+        "active_label": "urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test",
+        "instance_id": "xmp.iid:813ee422-9736-4cdc-9be6-4e35ed8e41cb",
+        "claim_generator": "c2pa-viewer-test/0.12.1",
+        "signer_cn": "C2PA Signer",
+        "signed_at": null,
+        "validation_state": "Valid",
+        "trust_basis": "none"
+      },
+      "store_sha256": "f42dbf769d729df493db1d347829f349b788df513d4f8d0433c9632934481024",
+      "store_bytes": 53436
     }
   }
 }

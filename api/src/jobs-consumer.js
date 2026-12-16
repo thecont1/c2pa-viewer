@@ -11,6 +11,7 @@ import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredErro
 import { TRUST_ANCHORS } from './trust-info.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 import { SANDBOX_SHA256 } from './sandbox-hashes.js';
+import { indexFromContainerResult } from './resolution.js';
 
 const ENGINE_INFO = { name: 'c2pa-node', version: '0.12.1' };
 const PART_BYTES = 8 * 1024 * 1024;
@@ -337,6 +338,21 @@ async function processJob(env, jobId, token) {
             throw new TerminalJobError(403, 'forbidden', 'test keys only accept the fixture corpus');
         }
 
+        // Registry ingestion (Phase 6.2): when the container extracted
+        // embedded store bytes and the claim signature validated, the
+        // declared binding values enter the resolution index. Side effect
+        // only — failures are logged inside, never fatal to the job.
+        const indexed = await indexFromContainerResult(env, analysis);
+        if (indexed && indexed.bindings_indexed) {
+            console.log(JSON.stringify({
+                event: 'registry_indexed',
+                job_id: row.job_id,
+                key_id: row.key_id,
+                manifest_id: indexed.manifest_id,
+                bindings_indexed: indexed.bindings_indexed,
+            }));
+        }
+
         let result;
         const jobFormat = row.format || 'full';
         if (jobFormat === 'crjson') {
@@ -483,6 +499,60 @@ async function processWebhook(env, message, body) {
     }
 }
 
+// Registry indexing handoff (Phase 6.2) — the sync lane cannot extract
+// manifest store bytes (wasm lane), so it enqueues declaring assets here
+// for a container re-analysis whose only purpose is registry ingestion.
+// The object is transient indexing material: deleted on every terminal
+// outcome, never surfaced in any result. Retryable runner failures leave
+// the object in place for the redelivery; objects orphaned by exhausted
+// retries expire with the bucket lifecycle rules.
+async function processIndexing(env, body) {
+    const objectKey = body.object_key;
+    if (!objectKey.startsWith('indexing/')) return;
+
+    const meta = await env.JOBS_BUCKET.head(objectKey);
+    if (!meta) return; // already processed or never landed — nothing to do
+    if (!meta.size) {
+        await env.JOBS_BUCKET.delete(objectKey);
+        return;
+    }
+
+    // Synthetic runner binding — no job row exists for indexing work. The
+    // durable-object id derives from the object key, which is unique per
+    // handoff. Trust grading is irrelevant to indexing eligibility (the
+    // ingestion policy keys on claim-signature validation alone).
+    const row = {
+        job_id: `idx-${objectKey.slice('indexing/'.length)}`,
+        object_key: objectKey,
+        trust: 'c2pa_and_itl',
+        format: 'full',
+        key_id: null,
+    };
+    const mime = body.mime || (meta.httpMetadata && meta.httpMetadata.contentType) || 'application/octet-stream';
+    const resp = await invokeRunner(env, row, mime, body.filename || objectKey, { size: meta.size, etag: meta.etag || null });
+
+    if (resp.status >= 500) {
+        throw new Error(`indexing runner failed with ${resp.status}`);
+    }
+
+    let indexed = null;
+    try {
+        const analysis = JSON.parse(await resp.text());
+        indexed = await indexFromContainerResult(env, analysis);
+    } catch (err) {
+        console.error('indexing ingestion failed:', err && err.message ? err.message : err);
+    }
+
+    await env.JOBS_BUCKET.delete(objectKey);
+    console.log(JSON.stringify({
+        event: 'registry_index_processed',
+        object_key: objectKey,
+        runner_status: resp.status,
+        manifest_id: indexed && indexed.manifest_id,
+        bindings_indexed: indexed ? indexed.bindings_indexed : 0,
+    }));
+}
+
 async function handleMessage(env, message) {
     const body = message.body;
     if (body && body.type === 'job' && typeof body.job_id === 'string') {
@@ -491,6 +561,10 @@ async function handleMessage(env, message) {
     }
     if (body && body.type === 'webhook' && typeof body.job_id === 'string') {
         await processWebhook(env, message, body);
+        return;
+    }
+    if (body && body.type === 'index' && typeof body.object_key === 'string') {
+        await processIndexing(env, body);
         return;
     }
     // R2 event notification shape: {action,bucket,object:{key,size,...}}.

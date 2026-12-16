@@ -222,6 +222,90 @@ job cost, so a conditional charge cannot be pre-computed at submission;
 the consumer emits a structured `durability_detection` log per job for
 cost attribution instead.
 
+### Soft Binding resolution and stripped-manifest recovery
+
+Phase 6 builds the recovery half of the durability story. The threat model:
+a platform re-save or screenshot destroys the embedded manifest while the
+watermark survives in the pixels — and a bare "no credentials" verdict then
+loses provenance that was honestly signed. The C2PA 2.5 spec's answer is
+the Soft Binding Resolution API (Decoupled.html): a manifest repository
+where watermark/fingerprint payload values resolve to stored manifest
+stores. The decoded bits are never evidence — they are a lookup key, which
+is exactly how the TM2 noise floor (~5% coincidental extraction) is
+neutralized: a false-positive decode resolves to nothing, and anything it
+could collide with is validated cryptographically before use.
+
+**6.1 — Resolution API surface.** The worker implements the spec-shaped
+repository endpoints:
+
+- `GET /v1/matches/byBinding?alg=…&value=…` — spec query; `value` is the
+  base64 binding value verbatim. Zero or more `matches` is success; each
+  match carries only `manifestId` (omitted `endpoint` means "this same
+  service", per spec). Lookup is exact string equality over stored base64 —
+  no decoding ambiguity anywhere in the path.
+- `GET /v1/manifests/{manifestId}` — spec fetch, unauthenticated per spec:
+  serves the raw JUMBF manifest store bytes as `application/c2pa`,
+  immutable and cache-forever (content-addressed). Bytes are exactly what
+  was embedded at index time — consumers validate them with
+  `Reader::with_manifest_data_and_stream` against the asset in hand.
+- `GET /v1/services/{capabilities,status,supportedAlgorithms}` — spec
+  service discovery. Supported algorithms are data-driven (the distinct
+  indexed algs), not a fixed list, because the registry is
+  algorithm-agnostic storage.
+- `/.well-known/c2pa-soft-binding-resolution` — RFC 8615 discovery.
+
+Storage: `sb_manifests`/`sb_bindings` in D1 (migration 0011) plus the
+`c2pa-verify-manifests` R2 bucket for store bytes. `manifest_id` is the
+sha256 of the store bytes — deterministic content addressing makes
+re-indexing idempotent and independently signed copies of one manifest
+coalesce. The binding primary key deliberately allows several manifests
+per binding value: collisions and registry poisoning produce noise
+candidates, never forgery, because resolution consumers validate every
+candidate themselves.
+
+**6.2 — Indexing at verification time.** The registry's value scales with
+coverage, so verification doubles as indexing:
+
+- Container emission: when the signed record declares soft-binding
+  assertions (any algorithm — the registry stores what it cannot decode),
+  the container extracts the embedded manifest store bytes verbatim with
+  `c2pa::jumbf_io::load_jumbf_from_memory` plus the declared block values
+  in normalized base64, emitted as an internal `registry` section of the
+  analysis. Verbatim bytes are the point: they are exactly what a recovery
+  consumer validates later, and what the content address is computed over.
+  The parity harness goldens a sha256 digest of the extracted store rather
+  than the bulk bytes.
+- Indexing policy (worker-side, single point of truth): index exactly when
+  `claimSignature.validated` appears in the analysis validation successes.
+  The declarations are then authentically signed evidence whatever the
+  asset-binding state — a tampered asset does not poison the registry,
+  because the original watermark declaration is still the correct lookup
+  key for the original pixels. An invalid claim signature means the
+  declarations themselves are unattested noise and nothing enters.
+- Jobs lane ingests directly from the container analysis before result
+  projection; failure degrades to a logged skip, never a failed job.
+- Sync lane cannot extract store bytes (the wasm engine exposes only JSON),
+  so it hands off: assets whose result declares soft bindings are written
+  transiently to the jobs bucket under `indexing/` and re-analyzed by the
+  container purely for ingestion; the object is deleted on every terminal
+  outcome. This is a data-handling change for the sync lane and is
+  documented as such in the OpenAPI `verifyAsset` description — bytes that
+  previously never persisted anywhere now persist for seconds-to-minutes
+  in the same trust domain and retention model job uploads already use.
+- Indexing is idempotent by construction (content addressing +
+  `INSERT OR IGNORE`), so repeated verification of one asset converges to
+  zero marginal storage; the repeat cost is container compute only, bounded
+  by per-key metering and rate limits.
+
+Contract coverage: the harness seeds the local D1/R2 control plane with a
+content-addressed manifest and exercises the complete read surface —
+seeded lookup resolving to its manifest id, byte-exact `application/c2pa`
+fetch, and 404 grading — and `scripts/resolution-test.mjs` unit-tests the
+ingestion logic (content addressing, idempotency, the validation gate,
+fail-safe degradation) against duck-typed D1/R2 fakes. The queue-handoff
+wiring itself is production-only testable, like the rest of the jobs
+pipeline.
+
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
 1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`

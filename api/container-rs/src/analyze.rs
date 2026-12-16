@@ -238,6 +238,19 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         }
     }
 
+    // Registry emission (Phase 6.2) — internal consumer input, never part
+    // of the user-facing result projection. When the signed record declares
+    // soft bindings, the container extracts the embedded manifest store
+    // bytes verbatim and normalizes the declared block values so the
+    // worker can ingest them into the resolution registry without parsing
+    // c2pa-rs's tagged JSON forms. Extraction is symmetric with recovery:
+    // the exact bytes a resolution client will validate later.
+    if let Some(registry) = registry_section(&out, bytes, args.mime) {
+        if let Value::Object(obj) = &mut out {
+            obj.insert("registry".into(), registry);
+        }
+    }
+
     // crJSON is opt-in: a whole-store export for agent interoperability,
     // absent from the default response shape entirely.
     if args.include_crjson {
@@ -299,4 +312,85 @@ fn declared_bindings(out: &Value) -> Option<Vec<DeclaredBinding>> {
     } else {
         Some(declared)
     }
+}
+
+/// Cap on embedded store extraction. Manifest stores are typically tens of
+/// kilobytes; beyond this the base64 payload would dominate the
+/// container→consumer response for no realistic indexing gain.
+const REGISTRY_MAX_STORE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Build the internal registry ingestion section: raw embedded manifest
+/// store bytes plus the declared soft-binding block values in normalized
+/// base64, or None when the asset has no indexable declaration. The worker
+/// layer owns the indexing policy decision (signature validation grading);
+/// this section is pure extraction.
+fn registry_section(out: &Value, bytes: &[u8], mime: &str) -> Option<Value> {
+    use base64::Engine as _;
+    let declared = declared_bindings(out)?;
+    // Any algorithm is indexable — even ones this deployment cannot decode.
+    // The registry is algorithm-agnostic storage; resolution clients decide
+    // what they can use.
+    let declarations: Vec<Value> = declared
+        .iter()
+        .filter(|d| !d.block_values.is_empty())
+        .map(|d| {
+            json!({
+                "alg": d.alg,
+                "values_b64": d.block_values.iter()
+                    .map(|v| base64::engine::general_purpose::STANDARD.encode(v))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    if declarations.is_empty() {
+        return None;
+    }
+
+    // The embedded store bytes exactly as they sit in the asset — verbatim
+    // bytes are what a recovery consumer validates later, and what the
+    // content-addressed manifest_id is computed over. A remote-manifest
+    // asset or an unparseable container yields nothing: degraded, not fatal.
+    let store = c2pa::jumbf_io::load_jumbf_from_memory(mime, bytes).ok()?;
+    if store.is_empty() || store.len() > REGISTRY_MAX_STORE_BYTES {
+        return None;
+    }
+
+    let c2pa_data = out.get("c2pa").and_then(|c| c.get("c2pa_data"));
+    let basic = c2pa_data.and_then(|d| d.get("basic_info"));
+    let sig = c2pa_data.and_then(|d| d.get("signature_info"));
+    // c2pa 2.x moved the generator identity into the claim_generator_info
+    // list; the flat claim_generator field is null on modern claims.
+    let generator = basic
+        .and_then(|b| b.get("claim_generator"))
+        .cloned()
+        .filter(|v| !v.is_null())
+        .or_else(|| {
+            basic
+                .and_then(|b| b.get("claim_generator_info"))
+                .and_then(|info| info.get(0))
+                .map(|g| {
+                    let name = g.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                    let version = g.get("version").and_then(|v| v.as_str());
+                    match version {
+                        Some(v) => json!(format!("{}/{}", name, v)),
+                        None => json!(name),
+                    }
+                })
+        })
+        .unwrap_or(Value::Null);
+    let meta = json!({
+        "active_label": out.get("manifest").and_then(|m| m.get("label")).cloned().unwrap_or(Value::Null),
+        "instance_id": basic.and_then(|b| b.get("instance_id")).cloned().unwrap_or(Value::Null),
+        "claim_generator": generator,
+        "signer_cn": sig.and_then(|g| g.get("common_name")).cloned().unwrap_or(Value::Null),
+        "signed_at": sig.and_then(|g| g.get("time")).cloned().unwrap_or(Value::Null),
+        "validation_state": c2pa_data.and_then(|d| d.get("validation_state")).cloned().unwrap_or(Value::Null),
+        "trust_basis": out.get("c2pa").and_then(|c| c.get("trust")).and_then(|t| t.get("basis")).cloned().unwrap_or(Value::Null),
+    });
+
+    Some(json!({
+        "store_b64": base64::engine::general_purpose::STANDARD.encode(store),
+        "declarations": declarations,
+        "meta": meta,
+    }))
 }

@@ -24,7 +24,8 @@
 // The wrangler dev process and fixture upstream are killed in finally paths.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,13 +53,14 @@ const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 // These operationIds define the implemented HTTP surface. Job execution is
 // asynchronous and container-backed, but creation/polling are normal Worker
 // routes and are schema-checked here using the local control plane.
-// Resolution query/service endpoints are walkable without any indexed
-// content: empty matches and an empty algorithm list are schema-valid.
-// fetchManifest's 200 needs indexed bytes — it joins the walk in the
-// indexing milestone, where verifying a watermarked fixture seeds the
-// registry through the real ingestion path.
+// Resolution endpoints are exercised against a seeded registry: the harness
+// writes a manifest object and its binding rows into the local D1/R2 control
+// plane before wrangler starts, so queryByBinding returns a real match and
+// fetchManifest serves real bytes. The seeding uses the same content
+// addressing the ingestion path computes, so the walk validates the read
+// surface exactly as production data exercises it.
 const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks',
-    'queryByBinding', 'resolutionSupportedAlgorithms', 'resolutionStatus', 'resolutionCapabilities'];
+    'queryByBinding', 'fetchManifest', 'resolutionSupportedAlgorithms', 'resolutionStatus', 'resolutionCapabilities'];
 
 // Task scope explicitly covers these documented error statuses. 400/500 are
 // documented generically on /verify but are outside the requested matrix.
@@ -363,7 +365,7 @@ function checkSurface() {
 
 let contractJobId = null;
 
-async function validateSuccessResponses(base, keys, upstreamPort) {
+async function validateSuccessResponses(base, keys, upstreamPort, seed) {
     console.log('\n== documented success responses ==');
     const C = readFileSync(join(FIXTURES, 'C.jpg'));
     const upstreamC = `http://127.0.0.1:${upstreamPort}/C.jpg`;
@@ -397,7 +399,8 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         },
         getJob: () => req('GET', `${base}/v1/jobs/${contractJobId || 'job_missing'}`, { key: keys.server.key }),
         getTrustLists: () => req('GET', `${base}/v1/trust-lists`),
-        queryByBinding: () => req('GET', `${base}/v1/matches/byBinding?alg=com.adobe.trustmark.Q&value=${encodeURIComponent('AAAA')}`),
+        queryByBinding: () => req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent(seed.alg)}&value=${encodeURIComponent(seed.valueB64)}`),
+        fetchManifest: () => req('GET', `${base}/v1/manifests/${seed.manifestId}`),
         resolutionSupportedAlgorithms: () => req('GET', `${base}/v1/services/supportedAlgorithms`),
         resolutionStatus: () => req('GET', `${base}/v1/services/status`),
         resolutionCapabilities: () => req('GET', `${base}/v1/services/capabilities`),
@@ -422,8 +425,11 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         const { schema, mediaType } = responseSchema(response, expectedStatus);
         const validator = schema ? validatorForSchema(schema, `${operationId} response ${expectedStatus}`) : null;
         const schemaPass = !validator || (r.json && validator(r.json) === true);
+        // Binary success responses (fetchManifest's application/c2pa bytes)
+        // carry no schema — for those the status and content-type are the
+        // contract, and the byte-exactness assertion lives below.
         row(`${operationId}: ${expectedStatus} success produced and matches schema`,
-            r.status === expectedStatus && !!r.json && schemaPass,
+            r.status === expectedStatus && (!validator || (!!r.json && schemaPass)),
             `status=${r.status} media=${mediaType}${r.json && validator && !validator(r.json) ? ` schema=${schemaErrors(validator)}` : ''}`);
 
         if (operationId === 'verifyAsset' || operationId === 'verifyMini') {
@@ -560,6 +566,24 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
                 `status=${receiptMini.status}`);
         }
     }
+
+    // Resolution registry semantic assertions — the seeded entry must be
+    // the one the query returns, and the fetch must serve the exact seeded
+    // bytes. These re-drive the two requests rather than threading results
+    // out of the walk loop.
+    const qres = await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent(seed.alg)}&value=${encodeURIComponent(seed.valueB64)}`);
+    const hit = qres.json && Array.isArray(qres.json.matches) && qres.json.matches[0];
+    row('queryByBinding: seeded binding resolves to its manifest id',
+        !!hit && hit.manifestId === seed.manifestId,
+        `matches=${qres.json ? JSON.stringify(qres.json.matches).slice(0, 120) : '<none>'}`);
+    const fres = await req('GET', `${base}/v1/manifests/${seed.manifestId}`);
+    row('fetchManifest: serves the exact indexed bytes as application/c2pa',
+        fres.status === 200 && fres.text === seed.storeText
+            && (fres.headers.get('content-type') || '').startsWith('application/c2pa'),
+        `status=${fres.status} type=${fres.headers.get('content-type')} bytes-match=${fres.text === seed.storeText}`);
+    const missing = await req('GET', `${base}/v1/manifests/${'0'.repeat(64)}`);
+    row('fetchManifest: unknown manifest id is a problem+json 404',
+        missing.status === 404, `status=${missing.status}`);
 }
 
 async function reproduceErrors(base, keys, upstreamPort) {
@@ -733,6 +757,44 @@ async function checkUndocumentedRoutes(base, key) {
     }
 }
 
+// Seed the resolution registry in the local control plane: one manifest
+// object in the local R2 bucket plus its D1 rows, content-addressed exactly
+// as indexManifestStore computes it. The store bytes are ASCII so the
+// byte-exactness assertion can compare response text losslessly.
+function seedResolutionRegistry(apiDir) {
+    const wrangler = join(ROOT, 'node_modules/.bin/wrangler');
+    const storeText = 'contract-test manifest store bytes — stand-in JUMBF payload';
+    const storeBytes = Buffer.from(storeText, 'utf8');
+    const manifestId = createHash('sha256').update(storeBytes).digest('hex');
+    const objectKey = `manifests/${manifestId}.jumbf`;
+    const alg = 'com.adobe.trustmark.Q';
+    const valueBytes = Buffer.from('contract-test-binding-value', 'utf8');
+    const valueB64 = valueBytes.toString('base64');
+
+    const tmp = join(apiDir, `.contract-seed-${process.pid}.bin`);
+    writeFileSync(tmp, storeBytes);
+    const put = spawnSync(wrangler, ['r2', 'object', 'put', `c2pa-verify-manifests/${objectKey}`, '--file', tmp, '--local'], {
+        cwd: apiDir, encoding: 'utf8',
+    });
+    try { unlinkSync(tmp); } catch { }
+    if (put.status !== 0) throw new Error(`r2 seed failed: ${put.stdout}\n${put.stderr}`);
+
+    // INSERT OR IGNORE throughout: the seed is deterministic and the local
+    // control-plane state persists across runs — exactly like production,
+    // where re-indexing identical bytes is a no-op by content addressing.
+    const sql = `INSERT OR IGNORE INTO sb_manifests (manifest_id, object_key, store_bytes, active_label, instance_id, claim_generator, signer_cn, signed_at, validation_state, trust_basis, first_seen_at, last_seen_at)
+        VALUES ('${manifestId}', '${objectKey}', ${storeBytes.length}, NULL, NULL, 'contract-test/1.0', 'Contract Test Signer', NULL, 'Valid', 'none', datetime('now'), datetime('now'));
+        INSERT OR IGNORE INTO sb_bindings (alg, value_b64, manifest_id, created_at) VALUES ('${alg}', '${valueB64}', '${manifestId}', datetime('now'));`;
+    const sqlFile = join(apiDir, `.contract-seed-${process.pid}.sql`);
+    writeFileSync(sqlFile, sql);
+    const res = spawnSync(wrangler, ['d1', 'execute', 'c2pa-verify-api', '--local', '--file', sqlFile], {
+        cwd: apiDir, encoding: 'utf8',
+    });
+    try { unlinkSync(sqlFile); } catch { }
+    if (res.status !== 0) throw new Error(`d1 seed failed: ${res.stdout}\n${res.stderr}`);
+    return { manifestId, objectKey, alg, valueB64, storeText };
+}
+
 // ------------------------------------------------------------------- main --
 
 async function main() {
@@ -746,6 +808,8 @@ async function main() {
     const rate = keyctl(['create', '--name', 'contract-rate', '--type', 'server', '--tier', 'sync_async']);
     const keys = { server, revoked, rate };
     console.log('  keys seeded (server/revoked/rate)');
+    const seed = seedResolutionRegistry(API_DIR);
+    console.log(`  registry seeded (manifest ${seed.manifestId.slice(0, 12)}…)`);
 
     const apiPort = await freePort();
     const upstreamPort = await freePort();
@@ -764,7 +828,7 @@ async function main() {
 
     try {
         await waitHealth(child, base);
-        await validateSuccessResponses(base, keys, upstreamPort);
+        await validateSuccessResponses(base, keys, upstreamPort, seed);
         const reproductions = await reproduceErrors(base, keys, upstreamPort);
         await validateErrorContract(reproductions);
         await checkUndocumentedRoutes(base, server.key);

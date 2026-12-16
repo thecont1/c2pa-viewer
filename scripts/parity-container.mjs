@@ -10,6 +10,7 @@ import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXPECTED_TRUST_CANARY, canaryRowFromTrust, canaryDiffs } from './trust-canary.mjs';
+import { createHash } from 'node:crypto';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GOLDEN = join(ROOT, 'fixtures/golden-container-v2');
@@ -33,6 +34,26 @@ async function loadSettingsHeader() {
 
 
 const TRUST_METADATA_PLACEHOLDER = '<trust-metadata>';
+
+// The registry section is internal consumer input (Phase 6.2 indexing
+// material), not user-facing output — but its extraction correctness is
+// worth golden-verifying. The store bytes are large, so the golden form
+// replaces them with a sha256 digest and length: deterministic for a fixed
+// input asset, proof that extraction yields the exact embedded bytes.
+async function normalizeRegistry(out) {
+    if (!out || typeof out !== 'object' || !out.json || typeof out.json !== 'object') return out;
+    const reg = out.json.registry;
+    if (!reg || typeof reg !== 'object') return out;
+    const json = { ...out.json, registry: { ...reg } };
+    if (typeof reg.store_b64 === 'string') {
+        const bytes = Buffer.from(reg.store_b64, 'base64');
+        const digest = createHash('sha256').update(bytes).digest('hex');
+        delete json.registry.store_b64;
+        json.registry.store_sha256 = digest;
+        json.registry.store_bytes = bytes.length;
+    }
+    return { ...out, json };
+}
 
 function normalizeTrustBlock(trust) {
     if (!trust || typeof trust !== 'object') return trust;
@@ -121,13 +142,13 @@ const files = mode === 'capture'
 for (const file of files) {
     const goldenPath = join(GOLDEN, `${file}.json`);
     if (mode === 'capture') {
-        const out = normalizeTrustMetadata(await verifyFile(base, settings, file));
+        const out = await normalizeRegistry(normalizeTrustMetadata(await verifyFile(base, settings, file)));
         await writeFile(goldenPath, JSON.stringify(out, null, 2));
         console.log(`captured ${file}: status ${out.status}`);
     } else if (mode === 'compare') {
         const expected = JSON.parse(await readFile(goldenPath, 'utf8'));
         const actualRaw = await verifyFile(base, settings, file);
-        const actual = normalizeTrustMetadata(actualRaw);
+        const actual = await normalizeRegistry(normalizeTrustMetadata(actualRaw));
         const expectedNormalized = normalizeTrustMetadata(expected);
         const canaryActual = canaryRowFromTrust(actualRaw.json && actualRaw.json.c2pa && actualRaw.json.c2pa.trust);
         if (!EXPECTED_TRUST_CANARY[file]) {

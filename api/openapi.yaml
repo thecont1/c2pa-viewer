@@ -43,6 +43,14 @@ paths:
         Input is either `multipart/form-data` (`file`), or `application/json`
         with exactly one of `data` (base64) or `url`. Options may be supplied
         as query parameters or, for JSON bodies, as body fields; query wins.
+
+        Data handling: asset bytes are processed in memory and never
+        retained — with one exception. When the signed record declares
+        soft-binding (watermark/fingerprint) assertions, the bytes are
+        transiently handed to the manifest-registry indexing pipeline so the
+        provenance they vouch for stays recoverable if the metadata is later
+        stripped downstream; the transient copy is deleted when indexing
+        completes (typically seconds) and is never part of any result.
       operationId: verifyAsset
       parameters:
         - $ref: '#/components/parameters/Include'

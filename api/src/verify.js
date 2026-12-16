@@ -484,7 +484,56 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
     }
 
     await meterVerification(env, keyRow, keyKind, bytes, opts.meteringReservation || opts.quotaToken);
+    await maybeEnqueueIndexing(env, bytes, mime, filename, analysis);
     return result;
+}
+
+// ------------------------------------------------- registry indexing -----
+
+// Sync-lane indexing handoff (Phase 6.2). The wasm engine cannot extract
+// embedded manifest store bytes, so the sync lane cannot index directly —
+// but indexing coverage is what makes the resolution registry useful.
+// When a verified asset declares soft bindings, its bytes are handed to
+// the jobs pipeline transiently: the consumer re-analyzes them in the
+// container (which extracts the store), ingests the registry section, and
+// deletes the object. The heavy policy gate — claim-signature validation —
+// lives in the ingestion path; this trigger is only a cheap heuristic to
+// avoid queueing uninteresting work.
+//
+// Data-handling note: bytes persist in the jobs bucket under indexing/
+// for the seconds-to-minutes the handoff takes, in the same trust domain
+// and retention model async job uploads already use. Failure never fails
+// the verification — the registry is opportunistic replication, not part
+// of the verdict.
+async function maybeEnqueueIndexing(env, bytes, mime, filename, analysis) {
+    try {
+        const bindings = analysis && analysis.c2pa && analysis.c2pa.c2pa_data
+            && analysis.c2pa.c2pa_data.soft_bindings;
+        const declared = Array.isArray(bindings) && bindings.some((b) => b && (b.block_count || 0) > 0);
+        if (!declared) return;
+        if (!env.JOBS_QUEUE || !env.JOBS_BUCKET) return;
+
+        const objectKey = `indexing/${crypto.randomUUID()}`;
+        await env.JOBS_BUCKET.put(objectKey, bytes, {
+            httpMetadata: { contentType: mime || 'application/octet-stream' },
+        });
+        try {
+            await env.JOBS_QUEUE.send({
+                type: 'index',
+                object_key: objectKey,
+                mime: mime || null,
+                filename: filename || null,
+            });
+        } catch (sendErr) {
+            // The queue write failed after the object landed — clean up the
+            // orphan eagerly rather than waiting for lifecycle expiry.
+            try { await env.JOBS_BUCKET.delete(objectKey); } catch { }
+            throw sendErr;
+        }
+        console.log(JSON.stringify({ event: 'registry_index_enqueued', object_key: objectKey }));
+    } catch (err) {
+        console.error('indexing handoff failed:', err && err.message ? err.message : err);
+    }
 }
 
 // Compact one-look verdict shared by GET /v1/verify/mini and

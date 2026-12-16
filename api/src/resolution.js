@@ -194,3 +194,58 @@ function base64FromBytes(bytes) {
     }
     return btoa(bin);
 }
+
+// Decode base64 into bytes — the inverse of base64FromBytes, for the
+// container-emitted registry section.
+function bytesFromBase64(b64) {
+    const bin = atob(b64.replace(/\s+/g, ''));
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+}
+
+// indexFromContainerResult — jobs-lane ingestion. The container emits a
+// normalized registry section (raw embedded store bytes + declared binding
+// values); the indexing POLICY lives here in the worker:
+//
+//   index exactly when the claim signature validated — the declarations are
+//   then authentically signed evidence, whatever the asset-binding state.
+//   A tampered asset does not poison the registry: the original watermark
+//   declaration is still the correct lookup key for the original pixels.
+//   An invalid claim signature means the declarations themselves are
+//   unattested noise, and nothing enters.
+//
+// Failures are logged and swallowed: the registry is a side effect of
+// verification, never a reason to fail the verification itself.
+export async function indexFromContainerResult(env, analysis) {
+    try {
+        const reg = analysis && analysis.registry;
+        if (!reg || typeof reg.store_b64 !== 'string' || !reg.store_b64) return null;
+
+        const successes = (analysis.validation && analysis.validation.results && analysis.validation.results.success) || [];
+        const signatureValidated = successes.some((code) => {
+            const c = typeof code === 'string' ? code : code && code.code;
+            return c === 'claimSignature.validated';
+        });
+        if (!signatureValidated) return null;
+
+        const declarations = (Array.isArray(reg.declarations) ? reg.declarations : [])
+            .map((d) => ({
+                alg: d && d.alg,
+                block_values: ((d && d.values_b64) || []).map(bytesFromBase64),
+            }))
+            .filter((d) => typeof d.alg === 'string' && d.block_values.length > 0);
+        if (!declarations.length) return null;
+
+        return await indexManifestStore(
+            env.DB,
+            env.MANIFESTS_BUCKET,
+            bytesFromBase64(reg.store_b64),
+            declarations,
+            reg.meta || {}
+        );
+    } catch (err) {
+        console.error('registry indexing failed:', err && err.message ? err.message : err);
+        return null;
+    }
+}
