@@ -27,14 +27,36 @@ import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 function json(data, status) {
     return new Response(JSON.stringify(data), {
         status,
-        headers: {
-            'content-type': 'application/json',
-            'access-control-allow-origin': '*',
-        },
+        headers: { 'content-type': 'application/json' },
     });
 }
 
+// Access vetting (Phase 7): the only legitimate consumer of this proxy is
+// the first-party viewer — the embed lane verifies server-side through the
+// keyed API and never fetches through here. The proxy is therefore
+// restricted to first-party use: `Sec-Fetch-Site: same-origin` covers every
+// modern browser, and a same-host Referer is the fallback for older ones.
+// Host-agnostic by construction, so Pages preview deployments and local
+// `wrangler pages dev` keep working. Browser-set fetch metadata cannot be
+// forged by a mass-embedding third-party site — the leeching vector that
+// matters; scripted abuse with forged headers is bounded per request by the
+// 80 MB cap and buys no compute.
+function isFirstPartyRequest(request) {
+    const secFetchSite = request.headers.get('sec-fetch-site');
+    if (secFetchSite === 'same-origin') return true;
+    const referer = request.headers.get('referer');
+    if (!referer) return false;
+    try {
+        return new URL(referer).host === new URL(request.url).host;
+    } catch {
+        return false;
+    }
+}
+
 export async function onRequestGet(context) {
+    if (!isFirstPartyRequest(context.request)) {
+        return json({ error: 'the image proxy serves the c2pa.creds.im viewer only' }, 403);
+    }
     const target = new URL(context.request.url).searchParams.get('url');
     if (!target) return json({ error: 'missing url parameter' }, 400);
 
@@ -126,7 +148,6 @@ export async function onRequestGet(context) {
 
     const outHeaders = new Headers();
     outHeaders.set('content-type', safeType);
-    outHeaders.set('access-control-allow-origin', '*');
     outHeaders.set('cache-control', 'public, max-age=3600');
     outHeaders.set('x-content-type-options', 'nosniff');
     outHeaders.set('content-disposition', 'attachment');
