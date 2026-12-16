@@ -4,6 +4,7 @@ use serde_json::{json, Map, Value};
 use sha2::Digest;
 
 use crate::c2pa_extract::{empty_c2pa_result, read_c2pa_asset};
+use crate::durability::{detect_declared_bindings, DeclaredBinding};
 use crate::detect::{detect_format, image_mime};
 use crate::dimensions::header_dimensions;
 use crate::exif::parse_exif;
@@ -225,6 +226,18 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         "asset": asset,
         "manifest": manifest,
     });
+    // TrustMark detection (TM3) — container-only capability. Runs only when
+    // the signed record declares a trustmark-family soft binding; the verdict
+    // is the correlation between declaration and pixels, never extraction
+    // alone (TM2: unconstrained extraction false-positives on ~5% of inputs).
+    if let Some(declared) = declared_bindings(&out) {
+        if let Some(durability) = detect_declared_bindings(&declared, bytes) {
+            if let Value::Object(obj) = &mut out {
+                obj.insert("durability".into(), durability);
+            }
+        }
+    }
+
     // crJSON is opt-in: a whole-store export for agent interoperability,
     // absent from the default response shape entirely.
     if args.include_crjson {
@@ -237,4 +250,53 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
 
 pub fn empty_c2pa() -> Value {
     empty_c2pa_result()
+}
+
+/// Pull trustmark-relevant soft-binding declarations out of the analysis
+/// result for detection correlation. Block values arrive as c2pa-rs's
+/// tagged-base64 JSON form (`b64'…'`); anything unparseable is dropped here
+/// and reported by the detector as an unverifiable declaration.
+fn declared_bindings(out: &Value) -> Option<Vec<DeclaredBinding>> {
+    use base64::Engine as _;
+    let assertions = out
+        .get("c2pa")?
+        .get("c2pa_data")?
+        .get("assertions")?
+        .as_array()?;
+    let mut declared = Vec::new();
+    for assertion in assertions {
+        let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
+        // instance suffixes (c2pa.soft-binding__1) share the base label
+        if label != "c2pa.soft-binding" && !label.starts_with("c2pa.soft-binding__") {
+            continue;
+        }
+        let data = assertion.get("data")?;
+        let Some(alg) = data.get("alg").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let mut block_values = Vec::new();
+        if let Some(blocks) = data.get("blocks").and_then(|v| v.as_array()) {
+            for block in blocks {
+                if let Some(value) = block.get("value").and_then(|v| v.as_str()) {
+                    if let Some(b64) = value.strip_prefix("b64'") {
+                        // c2pa-rs renders CBOR bstr as b64'<base64>' — quoted
+                        // on both sides, so strip the closing quote too.
+                        let b64 = b64.trim_end_matches('\'');
+                        if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                            block_values.push(raw);
+                        }
+                    }
+                }
+            }
+        }
+        declared.push(DeclaredBinding {
+            alg: alg.to_string(),
+            block_values,
+        });
+    }
+    if declared.is_empty() {
+        None
+    } else {
+        Some(declared)
+    }
 }

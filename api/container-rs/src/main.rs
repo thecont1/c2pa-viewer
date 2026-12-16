@@ -7,6 +7,7 @@ mod analyze;
 mod c2pa_extract;
 mod conformance;
 mod detect;
+mod durability;
 mod dimensions;
 mod dst;
 mod exif;

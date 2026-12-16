@@ -149,6 +149,66 @@ thumbprint of the public key, so rotation is self-describing.
 - Jobs persist the receipt request (migration 0010) and sign at completion
   over exactly the result being stored; webhooks carry the same object.
 
+### Soft-binding declarations and TrustMark detection
+
+Phase 5 adds the durable-credentials layer in two distinct evidentiary
+tiers that the output shape keeps separate:
+
+**Declaration extraction (both lanes, parity-exact).** `soft_bindings` in
+`c2pa_data` reads `c2pa.soft-binding` assertions and correlates the
+watermarked-action trichotomy (`bound` / `unbound` / legacy). The vendored
+C2PA soft binding algorithm list enriches each entry with `list_id` and
+`type`; unlisted algorithms are reported with `listed: false` rather than
+dropped. A watermarked action whose required assertion is missing surfaces
+as an algorithm-less entry instead of being hidden — malformed or not, the
+declaration is part of the signed record. Block values themselves are never
+exposed (`block_count` only): they are watermark identifiers, noise for
+verification consumers.
+
+**Detection correlation (container lane only).** When the active manifest
+declares a trustmark-family watermark algorithm, the container decodes the
+pixels with the vendored TrustMark crate (`api/container-rs/vendor/trustmark`
+— MIT, patched decode-only: the encoder session is half the resident model
+memory and a verifier never encodes) and correlates the payload against the
+declared block values. The verdict is the correlation, never the extraction:
+
+- `matched` — decoded payload exactly equals a declared block: the durable
+  layer is intact.
+- `not_detected` — nothing decodes: stripped, damaged, or never embedded.
+- `mismatch` — something decodes but matches no declared block (re-
+  watermarked, damaged, or coincidental extraction — see below).
+- `unsupported_variant` — `com.adobe.trustmark.F` is in the C2PA algorithm
+  list but has no published models anywhere; honest coverage gap.
+- `decoder_unavailable` / `undecodable_asset` — degraded, not fatal.
+
+This design is dictated by a measured fact (TM2 benchmark gate,
+`spikes/trustmark`): TrustMark extraction is error-correction-tolerant and
+false-positives on ~5% of arbitrary images, including crops of real
+photographs. **A decoded bitstring is never standalone evidence of a
+watermark.** Detection therefore only runs when the signed record declares
+a binding, and undeclared extraction is never attempted — which also makes
+detection zero-cost for ordinary assets. The browser/wasm lane does not
+detect at all (165 MB of ONNX models and their memory footprint are not a
+browser workload); this is a documented engine-capability divergence, like
+crJSON.
+
+Operational bounds (TM1/TM2 measured, M-series reference): decode-only
+sessions lazy-load per variant behind a global lock, input is downscaled
+past 2048px longest side (the watermark survives aggressive resize by
+design — inference is a fixed 256×256 tensor either way), and intra-op
+threads are capped at 2. Steady-state container RSS with one variant
+resident: ~310 MB; detection adds ~100 ms per declared asset. Decoder
+models are pinned by sha256 and fetched serially (parallel curl truncates
+the CDN responses) — `scripts/fetch-trustmark-models.sh` locally, the same
+pins in `api/container-rs/Dockerfile`. `com.adobe.trustmark` encoder models
+are never shipped.
+
+End-to-end proof: `fixtures/watermarked.jpg` carries a real TrustMark-Q
+watermark (spike-encoded, JPEG q85) and a signed declaration in Adobe's
+reference value encoding — the container reports `matched`. Recompressing
+the pixels destroys the manifest entirely while the exact payload still
+decodes: the durable layer outlives the metadata layer, which is the point.
+
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
 1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`

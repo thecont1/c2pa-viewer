@@ -377,6 +377,20 @@
     },
     "manifest": {
       "label": "urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test"
+    },
+    "durability": {
+      "bindings": [
+        {
+          "alg": "com.adobe.trustmark.Q",
+          "detection": "not_detected",
+          "detail": "no watermark of this variant survives in the pixels"
+        }
+      ],
+      "detector": {
+        "name": "trustmark",
+        "version": "0.5.0",
+        "mode": "decode-only"
+      }
     }
   }
 }

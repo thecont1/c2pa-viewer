@@ -322,8 +322,25 @@ fn main() {
             report.insert("peak_rss_mb".into(), (peak_rss_kb() as f64 / 1048576.0).round().into());
             println!("{}", serde_json::to_string_pretty(&serde_json::Value::Object(report)).unwrap());
         }
+        "encode" => {
+            // encode <image> <out.png> <bits-or-len> — writes a watermarked PNG.
+            // Used to build genuinely watermarked fixtures for TM3 end-to-end tests.
+            let out_path = args.get(3).cloned().unwrap_or_else(|| "/tmp/wm.png".into());
+            let ver = version(args.get(5).map(|s| s.as_str()).unwrap_or("BCH_5"));
+            let payload = match args.get(4).map(|s| s.as_str()) {
+                Some(b) if b.chars().all(|c| c == '0' || c == '1') => b.to_string(),
+                _ => bits(ver.data_bits() as usize, 42),
+            };
+            let var = variant(args.get(6).map(|s| s.as_str()).unwrap_or("Q"));
+            let tm = Trustmark::new("./models", var, ver).expect("model load");
+            let input = image::open(&image_path).expect("open input");
+            let encoded = tm.encode(payload.clone(), input, 0.95).expect("encode");
+            encoded.to_rgba8().save(&out_path).expect("save");
+            println!("encoded {var:?}/{ver} payload {payload}");
+            println!("wrote {out_path}");
+        }
         other => {
-            eprintln!("unknown mode {other} — roundtrip|probe-clean|robust|bench|bench-clean|cross|corpus");
+            eprintln!("unknown mode {other} — roundtrip|probe-clean|robust|bench|bench-clean|cross|corpus|encode");
             std::process::exit(2);
         }
     }
