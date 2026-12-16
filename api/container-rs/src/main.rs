@@ -134,53 +134,131 @@ async fn verify(req: Request) -> Response {
 
     // Admission control starts HERE, before a single body byte is retained:
     // waiting requests hold no buffered asset, so a flood of concurrent
-    // uploads cannot multiply memory while queued. The permit then moves
-    // through dispatch into the blocking analysis closure, staying held
-    // until the analysis actually returns.
-    let sem = analysis_semaphore();
-    let permit = match sem.acquire_owned().await {
-        Ok(p) => p,
-        Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "analysis scheduler unavailable"),
+    // uploads cannot multiply memory while queued.
+    let bytes = match read_capped_body(req.into_body()).await {
+        BodyRead::Ok(b) => b,
+        BodyRead::Oversized => return err(StatusCode::PAYLOAD_TOO_LARGE, "asset exceeds the 1 GiB asynchronous verification cap"),
+        BodyRead::Failed => return err(StatusCode::INTERNAL_SERVER_ERROR, "asset body read failed"),
     };
+    if bytes.is_empty() {
+        return err(StatusCode::UNPROCESSABLE_ENTITY, "asset is empty");
+    }
+    dispatch_analysis(bytes, mime, filename, trust_profile, anchors, include_crjson, None).await
+}
 
-    // Stream the body straight into memory with the cap enforced per frame.
-    // The analysis pipeline needs the full asset regardless, so the earlier
-    // ephemeral-disk spool bought nothing: it cost blocking file IO on the
-    // worker thread and leaked the temp file whenever the request future was
-    // dropped mid-upload.
+enum BodyRead {
+    Ok(Vec<u8>),
+    Oversized,
+    Failed,
+}
+
+/// Stream a request body straight into memory with the cap enforced per
+/// frame. The analysis pipeline needs the full asset regardless, so the
+/// earlier ephemeral-disk spool bought nothing: it cost blocking file IO on
+/// the worker thread and leaked the temp file whenever the request future
+/// was dropped mid-upload.
+async fn read_capped_body(mut body: axum::body::Body) -> BodyRead {
     use http_body_util::BodyExt;
-    let mut body = req.into_body();
     let mut bytes: Vec<u8> = Vec::new();
-    let mut oversized = false;
-    let mut spool_failed = false;
     loop {
         match body.frame().await {
             Some(Ok(frame)) => {
                 if let Some(data) = frame.data_ref() {
                     if bytes.len() + data.len() > MAX_BYTES {
-                        oversized = true;
-                        break;
+                        return BodyRead::Oversized;
                     }
                     bytes.extend_from_slice(data);
                 }
             }
-            Some(Err(_)) => {
-                spool_failed = true;
-                break;
-            }
+            Some(Err(_)) => return BodyRead::Failed,
             None => break,
         }
     }
+    BodyRead::Ok(bytes)
+}
 
-    if oversized {
-        return err(StatusCode::PAYLOAD_TOO_LARGE, "asset exceeds the 1 GiB asynchronous verification cap");
+/// POST /validate-sidecar — internal recovery endpoint (Phase 6.3), never
+/// exposed outside the deployment. Validates an asset against an externally
+/// supplied manifest store: the c2pa read binds the asset bytes to those
+/// bytes, and the normal analysis pipeline IS the validation report.
+///
+/// Framing: the resolution store is small (typically tens of kilobytes)
+/// while the asset is bounded only by the 1 GiB job cap, and neither is
+/// JSON-shaped — so the body is a length-prefixed concatenation rather than
+/// multipart or double-base64:
+///
+///   [u64 LE store length][store bytes][asset bytes]
+///
+/// Headers are exactly /verify's. The runner DO is the only caller.
+async fn validate_sidecar(req: Request) -> Response {
+    let headers = req.headers().clone();
+    let mime = headers
+        .get("x-mime")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    let filename = headers
+        .get("x-filename")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| percent_decode(s))
+        .unwrap_or_else(|| "image".to_string());
+    let trust_profile = headers
+        .get("x-trust-profile")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("c2pa_and_itl")
+        .to_string();
+    let settings_raw = headers
+        .get("x-c2pa-settings")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+
+    let anchors = match parse_anchors(&settings_raw) {
+        Ok(Some(a)) => a,
+        Ok(None) => return err(StatusCode::BAD_REQUEST, "missing x-c2pa-settings"),
+        Err(e) => return err(StatusCode::BAD_REQUEST, &e),
+    };
+
+    let body = match read_capped_body(req.into_body()).await {
+        BodyRead::Ok(b) => b,
+        BodyRead::Oversized => return err(StatusCode::PAYLOAD_TOO_LARGE, "asset exceeds the 1 GiB asynchronous verification cap"),
+        BodyRead::Failed => return err(StatusCode::INTERNAL_SERVER_ERROR, "asset body read failed"),
+    };
+    if body.len() < 8 {
+        return err(StatusCode::UNPROCESSABLE_ENTITY, "framed body is too short");
     }
-    if spool_failed {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, "asset body read failed");
+    let store_len = u64::from_le_bytes(body[0..8].try_into().unwrap()) as usize;
+    // Manifest stores are small by nature; an outsized length prefix is a
+    // framing error, not a big manifest.
+    const MAX_STORE_BYTES: usize = 16 * 1024 * 1024;
+    if store_len == 0 || store_len > MAX_STORE_BYTES || body.len() < 8 + store_len {
+        return err(StatusCode::UNPROCESSABLE_ENTITY, "framing mismatch: store length prefix does not fit the body");
     }
-    if bytes.is_empty() {
+    let store = body[8..8 + store_len].to_vec();
+    let asset = body[8 + store_len..].to_vec();
+    if asset.is_empty() {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "asset is empty");
     }
+    dispatch_analysis(asset, mime, filename, trust_profile, anchors, false, Some(store)).await
+}
+
+/// The shared analysis dispatch: admission control, blocking-pool isolation,
+/// timeout, and the response mapping identical across /verify and
+/// /validate-sidecar.
+async fn dispatch_analysis(
+    bytes: Vec<u8>,
+    mime: String,
+    filename: String,
+    trust_profile: String,
+    anchors: Anchors,
+    include_crjson: bool,
+    sidecar_store: Option<Vec<u8>>,
+) -> Response {
+    let sem = analysis_semaphore();
+    let permit = match sem.acquire_owned().await {
+        Ok(p) => p,
+        Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "analysis scheduler unavailable"),
+    };
 
     // The analysis is CPU-bound synchronous work inside an async shell, so a
     // plain timeout cannot cancel it — the future never yields at an .await.
@@ -212,6 +290,7 @@ async fn verify(req: Request) -> Response {
                     anchors: &anchors,
                     trust_profile: &trust_profile,
                     include_crjson,
+                    sidecar_store: sidecar_store.as_deref(),
                 };
                 analyze(&args).await.map_err(AnalysisSetup::Asset)
             })
@@ -257,7 +336,8 @@ fn percent_decode(s: &str) -> String {
 async fn main() {
     let app = Router::new()
         .route("/health", get(health))
-        .route("/verify", post(verify));
+        .route("/verify", post(verify))
+        .route("/validate-sidecar", post(validate_sidecar));
     // PORT override exists only for local parity testing; production is always 8080.
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))

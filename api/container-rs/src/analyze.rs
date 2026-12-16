@@ -3,7 +3,7 @@
 use serde_json::{json, Map, Value};
 use sha2::Digest;
 
-use crate::c2pa_extract::{empty_c2pa_result, read_c2pa_asset};
+use crate::c2pa_extract::{empty_c2pa_result, read_c2pa_asset_from};
 use crate::durability::{detect_declared_bindings, DeclaredBinding};
 use crate::detect::{detect_format, image_mime};
 use crate::dimensions::header_dimensions;
@@ -59,6 +59,11 @@ pub struct AnalyzeArgs<'a> {
     pub anchors: &'a Anchors,
     pub trust_profile: &'a str,
     pub include_crjson: bool,
+    /// Recovered manifest store bytes for sidecar validation (Phase 6.3).
+    /// When present, the c2pa read binds the asset to this externally
+    /// supplied store instead of anything embedded — the normal analysis
+    /// then IS the validation report for the recovered provenance.
+    pub sidecar_store: Option<&'a [u8]>,
 }
 
 /// buildExifEntry — EXIF/dimensions/IPTC/GPS extraction entry object.
@@ -210,7 +215,11 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
 
     let exif_entry = build_exif_entry(bytes, args.mime, args.filename, args.content_type)?;
 
-    let outcome = read_c2pa_asset(bytes, args.mime, args.anchors, args.trust_profile).await?;
+    let source = match args.sidecar_store {
+        Some(store) => crate::c2pa_extract::ManifestSource::Sidecar(store),
+        None => crate::c2pa_extract::ManifestSource::Embedded,
+    };
+    let outcome = read_c2pa_asset_from(bytes, args.mime, args.anchors, args.trust_profile, source).await?;
 
     let manifest = match outcome.manifest_label {
         Some(label) => json!({"label": label}),
@@ -248,6 +257,27 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
     if let Some(registry) = registry_section(&out, bytes, args.mime) {
         if let Value::Object(obj) = &mut out {
             obj.insert("registry".into(), registry);
+        }
+    }
+
+    // Recovery decode (Phase 6.3) — internal consumer input, never evidence.
+    // Only when the asset carries no embedded manifest: unsigned assets are
+    // exactly the population where stripping may have destroyed provenance,
+    // and a signed asset takes the correlation path instead. The decoded
+    // payloads are lookup-key material for the resolution registry; the
+    // worker decides what they resolve to.
+    {
+        let has_manifest = out
+            .get("c2pa")
+            .and_then(|c| c.get("c2pa_data"))
+            .map(|d| !d.is_null())
+            .unwrap_or(false);
+        if !has_manifest {
+            if let Some(recovery) = crate::durability::recovery_decode(bytes) {
+                if let Value::Object(obj) = &mut out {
+                    obj.insert("recovery_decode".into(), recovery);
+                }
+            }
         }
     }
 

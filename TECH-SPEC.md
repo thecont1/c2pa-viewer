@@ -306,6 +306,51 @@ fail-safe degradation) against duck-typed D1/R2 fakes. The queue-handoff
 wiring itself is production-only testable, like the rest of the jobs
 pipeline.
 
+**6.3 — Recovery: decode, resolve, validate.** The payoff flow, for assets
+carrying no embedded manifest (exactly the stripping population):
+
+- The container runs an undeclared decode sweep over every TrustMark
+  variant with published models. This is the one legitimate use of
+  declaration-free extraction, and its output is explicitly never evidence:
+  `recovery_decode` candidates are lookup-key material for registry
+  resolution, in the spec's own framing. The BCH schema is inferred from
+  the payload length (the capacities 40/61/68/75 are all distinct), and
+  candidates carry ready-to-use base64 lookup values in Adobe's reference
+  encoding — ASCII `<VERSION>*<bits>`, byte-identical to what conforming
+  signers declare and the registry indexes. BCH_SUPER signpost payloads are
+  type-discovery metadata (they name a watermark technology, not an asset)
+  and are never lookup keys. Sweep cost measured locally: ~250 ms wall for
+  clean images, rejection-dominated; all four decoder variants resident
+  pushes steady-state container RSS to ~835 MB, inside the standard-1
+  instance budget (4 GiB).
+- Orchestration lives in the JobRunner durable object — the only place
+  that owns both the live container and the registry bindings (the
+  container itself runs `enableInternet: false`). For each lookup value
+  the runner queries `sb_bindings`, fetches candidate stores from the
+  registry bucket, and has the same container validate each against the
+  asset bytes through a new internal `/validate-sidecar` endpoint (framed
+  length-prefixed body; the asset streams, never buffers, in the DO).
+  Bounds: at most 8 lookup pairs, 5 distinct manifests, 3 full sidecar
+  validations per job.
+- Sidecar validation is c2pa-rs's `Reader::with_manifest_data_and_stream`
+  — the recovered store drives the normal analysis pipeline, so the
+  validation report is the full standard extraction. The grading keys on
+  `claimSignature.validated` alone: the asset hard binding is EXPECTED to
+  fail for transformed media (recompression is precisely what destroys
+  embedded manifests), so `assertion.dataHash.mismatch` is evidence detail
+  describing the transformation, never a gate. Proven end-to-end locally:
+  the stripped-and-recompressed copy of `fixtures/watermarked.jpg` decodes
+  to a lookup value byte-identical to the indexed declaration, and the
+  recovered store validates with a sound claim signature, a mismatched
+  hard binding (correct — the pixels were recompressed), and a `matched`
+  durability correlation that closes the evidence loop.
+- Verdict taxonomy: `recovered` (a registry candidate is cryptographically
+  sound), `resolved_unvalidated` (candidates exist but none validates —
+  noise, collision, or poisoning, never evidence), `unresolved` (a payload
+  decoded but nothing in this registry declares it — honest negative with
+  the noise floor acknowledged in the detail text), `no_lookup_keys`.
+  The runner attaches the verdict to the analysis; 6.4 surfaces it.
+
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
 1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`

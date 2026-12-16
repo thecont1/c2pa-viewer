@@ -266,6 +266,108 @@ fn detect_one(
 }
 
 
+/// Infer the BCH schema from a decoded payload length. The capacities are
+/// all distinct (40/61/68/75 bits), so length determines version — the
+/// decode API returns only the payload, but recovery needs the version to
+/// reconstruct the declared-value encoding `<VERSION>*<bits>`.
+fn version_for_bit_length(len: usize) -> Option<&'static str> {
+    match len {
+        40 => Some("BCH_SUPER"),
+        61 => Some("BCH_5"),
+        68 => Some("BCH_4"),
+        75 => Some("BCH_3"),
+        _ => None,
+    }
+}
+
+const RECOVERY_VARIANTS: [&str; 4] = ["Q", "P", "C", "B"];
+
+/// Undeclared watermark extraction for manifest recovery (Phase 6) — the
+/// one legitimate use of declaration-free decode. The output is NEVER
+/// evidence of anything: it is lookup-key material for the resolution
+/// registry, exactly as the spec's recovery model frames it (TM2 measured
+/// a ~5% coincidental-extraction noise floor; a noise payload simply
+/// resolves to nothing, and anything it could collide with is validated
+/// cryptographically before use).
+///
+/// Runs only when the asset carries no embedded manifest — signed assets
+/// take the correlation path instead. Sweeps every variant with published
+/// models because undeclared decode cannot know which one embedded the
+/// watermark (decoders are variant-specific; the BCH schema is
+/// self-describing once the right variant answers).
+///
+/// Each positive decode yields the registry lookup values in the encodings
+/// real signers write. Adobe's reference encoding is ASCII
+/// `<VERSION>*<bits>` in the bstr — base64-encoded here verbatim, matching
+/// how the registry stores declared values. BCH_SUPER signpost payloads
+/// carry no identity (they name a watermark TECHNOLOGY, not an asset) and
+/// are reported as metadata, never as lookup keys.
+pub fn recovery_decode(bytes: &[u8]) -> Option<Value> {
+    use base64::Engine as _;
+    let pixels = load_image(bytes)?;
+
+    let mut candidates = Vec::new();
+    if let Ok(mut det) = detector().lock() {
+        for variant in RECOVERY_VARIANTS {
+            if !det.decoders.contains_key(variant) {
+                let loaded = Trustmark::new_decode_only(
+                    det.models_dir.clone(),
+                    variant_enum(variant),
+                    Version::BchSuper,
+                    DECODE_THREADS,
+                )
+                .map_err(|e| format!("{e}"));
+                det.decoders.insert(variant, loaded);
+            }
+            let decoder = match det.decoders.get(variant) {
+                Some(Ok(d)) => d,
+                Some(Err(_)) => continue, // model unavailable — degraded, others still sweep
+                None => unreachable!(),
+            };
+            if let Ok(bits) = decoder.decode(pixels.clone()) {
+                let version = version_for_bit_length(bits.len());
+                let mut entry = Map::new();
+                entry.insert("variant".into(), variant.into());
+                entry.insert("payload_bits".into(), (bits.len() as u64).into());
+                entry.insert("version".into(), version.map(Value::from).unwrap_or(Value::Null));
+
+                if version == Some("BCH_SUPER") {
+                    // Signpost: the payload is the algorithm list id of a
+                    // co-present watermark, zero-padded to capacity. Type
+                    // discovery metadata — useful corroboration that SOME
+                    // watermark was embedded, useless as a lookup key.
+                    let id = u64::from_str_radix(&bits, 2).ok();
+                    entry.insert(
+                        "signpost_list_id".into(),
+                        id.map(|v| json!(v)).unwrap_or(Value::Null),
+                    );
+                    entry.insert("lookup_values_b64".into(), json!([]));
+                } else if let Some(v) = version {
+                    // Adobe reference encoding: the declared block value is
+                    // the ASCII string `<VERSION>*<bits>`, and the registry
+                    // stores base64 of those exact bytes.
+                    let reference = format!("{}*{}", v, bits);
+                    let b64 = base64::engine::general_purpose::STANDARD.encode(reference.as_bytes());
+                    entry.insert("lookup_values_b64".into(), json!([b64]));
+                } else {
+                    entry.insert("lookup_values_b64".into(), json!([]));
+                }
+                candidates.push(Value::Object(entry));
+            }
+        }
+    } else {
+        return Some(json!({"error": "detector lock poisoned"}));
+    }
+
+    let mut out = Map::new();
+    out.insert("candidates".into(), candidates.into());
+    out.insert(
+        "detector".into(),
+        json!({"name": "trustmark", "version": "0.5.0", "mode": "decode-only", "purpose": "recovery-lookup-only"}),
+    );
+    Some(Value::Object(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +415,16 @@ mod tests {
         assert_eq!(variant_for_alg("com.adobe.trustmark.B"), Some(Some("B")));
         assert_eq!(variant_for_alg("com.adobe.trustmark.F"), Some(None));
         assert_eq!(variant_for_alg("com.example.other"), None);
+    }
+
+    #[test]
+    fn version_inference_from_payload_length() {
+        assert_eq!(version_for_bit_length(40), Some("BCH_SUPER"));
+        assert_eq!(version_for_bit_length(61), Some("BCH_5"));
+        assert_eq!(version_for_bit_length(68), Some("BCH_4"));
+        assert_eq!(version_for_bit_length(75), Some("BCH_3"));
+        // Anything else is not a trustmark frame — no version, no lookup key.
+        assert_eq!(version_for_bit_length(100), None);
+        assert_eq!(version_for_bit_length(0), None);
     }
 }

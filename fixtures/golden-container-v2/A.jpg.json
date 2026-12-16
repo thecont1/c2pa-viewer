@@ -103,6 +103,15 @@
       "mime": "image/jpeg",
       "bytes": 61720
     },
-    "manifest": null
+    "manifest": null,
+    "recovery_decode": {
+      "candidates": [],
+      "detector": {
+        "name": "trustmark",
+        "version": "0.5.0",
+        "mode": "decode-only",
+        "purpose": "recovery-lookup-only"
+      }
+    }
   }
 }

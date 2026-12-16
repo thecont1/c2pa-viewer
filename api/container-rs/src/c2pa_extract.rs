@@ -22,17 +22,40 @@ pub enum ReadOutcome {
     Store(EngineRead),
 }
 
+/// Where the manifest store comes from: embedded in the asset bytes (the
+/// normal read) or supplied externally as recovered sidecar bytes (Phase 6
+/// stripped-manifest recovery — the asset in hand no longer embeds it).
+#[derive(Clone, Copy)]
+pub enum ManifestSource<'a> {
+    Embedded,
+    Sidecar(&'a [u8]),
+}
+
 /// engine.read equivalent: returns None for no-manifest, or the store + live
 /// reader (kept for resource extraction).
-pub async fn engine_read(bytes: &[u8], mime: &str, settings_json: &str) -> Result<Option<EngineRead>, String> {
+pub async fn engine_read_from(
+    bytes: &[u8],
+    mime: &str,
+    settings_json: &str,
+    source: ManifestSource<'_>,
+) -> Result<Option<EngineRead>, String> {
     let context = Context::new()
         .with_settings(settings_json)
         .map_err(|e| format!("settings rejected: {e}"))?;
     let buf = bytes.to_vec();
     let cursor = Cursor::new(buf);
-    let result = Reader::from_context(context)
-        .with_stream_async(mime, cursor)
-        .await;
+    let result = match source {
+        ManifestSource::Embedded => {
+            Reader::from_context(context)
+                .with_stream_async(mime, cursor)
+                .await
+        }
+        ManifestSource::Sidecar(store_bytes) => {
+            Reader::from_context(context)
+                .with_manifest_data_and_stream_async(store_bytes, mime, cursor)
+                .await
+        }
+    };
     match result {
         Ok(reader) => {
             // json() silently degrades to "{}" when conversion fails, which is
@@ -62,15 +85,19 @@ pub struct TrustResult {
 
 /// readWithTrustProfiles — first read on the C2PA list; conditional ITL
 /// fallback for Valid-but-untrusted manifests.
-pub async fn read_with_trust_profiles(
+pub async fn read_with_trust_profiles_from(
     bytes: &[u8],
     mime: &str,
     anchors: &Anchors,
     profile: &str,
+    source: ManifestSource<'_>,
 ) -> Result<TrustResult, String> {
+    // The source is consumed by the FIRST read; the ITL fallback re-reads
+    // from the same origin. Sidecar bytes are Copy references, so threading
+    // them through both reads is free.
     let remote_fetch = !has_blocked_remote_url(bytes);
     let first_settings = build_settings_json(anchors, "c2pa", remote_fetch);
-    let first = engine_read(bytes, mime, &first_settings).await?;
+    let first = engine_read_from(bytes, mime, &first_settings, source).await?;
     let first = match first {
         None => return Ok(TrustResult { handle: None, state: None, basis: None }),
         Some(f) => f,
@@ -93,7 +120,7 @@ pub async fn read_with_trust_profiles(
     }
     if state1.as_deref() == Some("Valid") {
         let second_settings = build_settings_json(anchors, "c2pa_and_itl", remote_fetch);
-        let second = engine_read(bytes, mime, &second_settings).await?;
+        let second = engine_read_from(bytes, mime, &second_settings, source).await?;
         let state2 = second.as_ref().and_then(|s| validation_state_of(&s.store));
         if state2.as_deref() == Some("Trusted") {
             return Ok(TrustResult {
@@ -1252,8 +1279,19 @@ pub struct C2paOutcome {
 }
 
 /// readC2paAsset — the full c2pa extraction for one asset.
-pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_profile: &str) -> Result<C2paOutcome, String> {
-    let res = read_with_trust_profiles(bytes, mime, anchors, trust_profile).await?;
+/// readC2paAsset with an explicit manifest source. The sidecar variant is
+/// the recovery path: the manifest store bytes arrive externally (fetched
+/// from the resolution registry) and the asset stream validates against
+/// them — the hard-binding state then reflects however the asset was
+/// transformed downstream, which is evidence detail, not fatal.
+pub async fn read_c2pa_asset_from(
+    bytes: &[u8],
+    mime: &str,
+    anchors: &Anchors,
+    trust_profile: &str,
+    source: ManifestSource<'_>,
+) -> Result<C2paOutcome, String> {
+    let res = read_with_trust_profiles_from(bytes, mime, anchors, trust_profile, source).await?;
     let state = res.state.clone();
     let basis = res.basis.clone();
     let mut trust_info = json!({
