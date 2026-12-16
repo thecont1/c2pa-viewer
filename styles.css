@@ -1360,7 +1360,7 @@ a.toolbar-btn {
   border-radius: 0;
   color: var(--color-text-secondary);
   text-decoration: none;
-  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  transition: color 0.15s ease, transform 0.15s ease, filter 0.15s ease;
   border: none;
 }
 
@@ -1370,9 +1370,9 @@ a.toolbar-btn {
 }
 
 .social-link:hover {
-  background: var(--color-bg-tertiary);
+  background: transparent;
   color: var(--color-text-primary);
-  border-color: var(--color-accent);
+  border-color: transparent;
   transform: translateY(-1px);
 }
 
@@ -1385,7 +1385,16 @@ a.toolbar-btn {
 .social-link.twitter:hover,
 .social-link.x:hover {
   color: #000000;
-  border-color: #000000;
+  border-color: transparent;
+}
+
+[data-theme="dark"] .social-link.twitter:hover,
+[data-theme="dark"] .social-link.x:hover {
+  color: oklch(0.97 0.003 250);
+  border-color: transparent;
+  filter:
+    drop-shadow(0 0 4px rgb(255 255 255 / 0.75))
+    drop-shadow(0 0 10px rgb(255 255 255 / 0.35));
 }
 
 .social-link.linkedin:hover {
@@ -1600,5 +1609,9 @@ textarea:focus-visible,
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .social-link:hover {
+    transform: none;
   }
 }
