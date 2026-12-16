@@ -269,9 +269,8 @@ function updateDigitalSourceType(digitalSourceType, hints) {
     if (!section || !card || !label) return;
 
     if (digitalSourceType && digitalSourceType.label) {
-        label.textContent = digitalSourceType.label;
         section.style.display = 'block';
-        card.classList.remove('verified', 'declared', 'ai-generated', 'undeclared');
+        card.classList.remove('verified', 'declared', 'ai-generated', 'undeclared', 'inferred-ai');
         const code = digitalSourceType.code;
         const basis = digitalSourceType.basis;
         const aiCodes = new Set([
@@ -280,21 +279,51 @@ function updateDigitalSourceType(digitalSourceType, hints) {
             'compositeWithTrainedAlgorithmicMedia',
             'algorithmicMedia',
         ]);
-        if (!code || basis === 'none') {
+        const declared = code && basis !== 'none';
+        const hint = Array.isArray(hints) && hints[0];
+
+        if (!declared) {
             card.classList.add('undeclared');
-        } else if (aiCodes.has(code)) {
-            card.classList.add('ai-generated');
+            // Layperson framing: when the signer stayed silent but evidence
+            // exists, the evidence IS the answer to "where did this come
+            // from" — lead with it in plain language, grade it in the
+            // subline. The dashed border is the honest visual grade: same
+            // color family as declared evidence, but not solid.
+            const nbsp = '\u00a0';
+            const inferredHeadlines = {
+                'compositeWithTrainedAlgorithmicMedia': `Edited with generative${nbsp}AI`,
+                'trainedAlgorithmicMedia': 'AI-generated',
+                'algorithmicallyEnhanced': `Enhanced with${nbsp}AI`,
+            };
+            if (hint && aiCodes.has(hint.code)) {
+                card.classList.add('inferred-ai');
+                label.textContent = inferredHeadlines[hint.code] || hint.label;
+            } else {
+                label.textContent = digitalSourceType.label;
+            }
         } else {
-            // A declared capture type is a fact about the content, not a
-            // trust state — it gets typographic weight, not the green that
-            // belongs to verification alone.
-            card.classList.add('declared');
+            label.textContent = digitalSourceType.label;
+            if (aiCodes.has(code)) {
+                card.classList.add('ai-generated');
+            } else {
+                // A declared capture type is a fact about the content, not a
+                // trust state — it gets typographic weight, not the green that
+                // belongs to verification alone.
+                card.classList.add('declared');
+            }
         }
         if (hintEl) {
-            const hint = Array.isArray(hints) && hints[0];
-            hintEl.textContent = hint
-                ? `Not signed evidence: ${hint.label} (${hint.reason}).`
-                : '';
+            let hintText = '';
+            if (!declared) {
+                if (hint && aiCodes.has(hint.code)) {
+                    hintText = hint.reason === 'action'
+                        ? 'The signer didn’t declare a source type — but the signed edit history shows AI-generated content was added.'
+                        : 'The signer didn’t declare a source type — the signing tool’s identity suggests AI involvement.';
+                } else {
+                    hintText = 'The signer didn’t say how this image was made.';
+                }
+            }
+            hintEl.textContent = hintText;
         }
     } else {
         section.style.display = 'none';
@@ -769,7 +798,27 @@ function disclosureLine(disclosure) {
     return oversight ? `${name} · human oversight: ${oversight}` : name;
 }
 
-function aiAnswerRows(ai, digitalSourceType) {
+// The softwareAgent is where the layperson-meaningful evidence lives:
+// "c2pa.drawing" is jargon, but "Adobe Firefly" is a name people recognize.
+// The flattened action list never reaches the viewer (c2pa_data stays in the
+// worker), but every action is already projected into the provenance rows as
+// { name: 'Action', action, software } — join against those instead.
+function aiEditAgents(editActionNames, provenance) {
+    const names = new Set(editActionNames || []);
+    const agents = [];
+    for (const row of provenance || []) {
+        if (!row || row.name !== 'Action' || !names.has(row.action)) continue;
+        const agent = typeof row.software === 'string' ? row.software.trim() : '';
+        if (agent && !agents.includes(agent)) agents.push(agent);
+    }
+    return agents;
+}
+
+// Rows carry a tone: 'attention' marks the content-affirmative answers a
+// layperson scans for — AI-generated or AI-edited content — rendered in the
+// alert color. Publisher disclosure is meta-information about the signer's
+// process, not a content property, so it never gets the alarm treatment.
+function aiAnswerRows(ai, digitalSourceType, provenance) {
     const questions = ai && ai.questions ? ai.questions : {};
     const original = questions.original_generated || {};
     const edits = questions.subsequent_ai_edits || {};
@@ -779,9 +828,14 @@ function aiAnswerRows(ai, digitalSourceType) {
     const dstLabel = (digitalSourceType && digitalSourceType.label) || 'the declared source type';
 
     let originalText = 'Not declared.';
-    if (original.answer === 'yes') originalText = 'Yes — declared by the signer as AI-generated.';
-    else if (original.answer === 'partial') originalText = 'Partly — declared as a composite that includes AI-generated content.';
-    else if (original.answer === 'no') {
+    let originalTone = null;
+    if (original.answer === 'yes') {
+        originalText = 'Yes — declared by the signer as AI-generated.';
+        originalTone = 'attention';
+    } else if (original.answer === 'partial') {
+        originalText = 'Partly — declared as a composite that includes AI-generated content.';
+        originalTone = 'attention';
+    } else if (original.answer === 'no') {
         const declared = original.basis === 'signed_action' || original.basis === 'signed_metadata';
         originalText = declared
             ? `No — declared by the signer as ${dstLabel}.`
@@ -789,13 +843,23 @@ function aiAnswerRows(ai, digitalSourceType) {
     }
 
     let editsText = 'No AI edits recorded, but the history may be incomplete.';
-    if (edits.answer === 'yes') editsText = `Yes — ${(edits.actions || []).join(', ')}.`;
-    else if (edits.answer === 'no') editsText = 'No AI edits recorded, and the signer declares the history is complete.';
+    let editsTone = null;
+    if (edits.answer === 'yes') {
+        const agents = aiEditAgents(edits.actions, provenance);
+        editsText = agents.length
+            ? `Yes — generative AI (${agents.join(', ')}) was used to edit this image.`
+            : `Yes — the signed history records generative-AI edits (${(edits.actions || []).join(', ')}).`;
+        editsTone = 'attention';
+    } else if (edits.answer === 'no') {
+        editsText = 'No AI edits recorded, and the signer declares the history is complete.';
+    }
 
     let ingredientsText = 'No ingredient declares AI generation.';
+    let ingredientsTone = null;
     if (ingredients.answer === 'yes') {
         const titles = (ingredients.ingredients || []).map((title) => title || 'Untitled ingredient');
         ingredientsText = `Yes — ${titles.join(', ')}.`;
+        ingredientsTone = 'attention';
     }
 
     let establishedText = 'Signature status unknown.';
@@ -804,11 +868,11 @@ function aiAnswerRows(ai, digitalSourceType) {
     else if (established.answer === 'invalid') establishedText = 'The credential failed validation; treat these answers as unverified.';
 
     return [
-        ['Was the original generated by AI?', originalText],
-        ['Was generative AI used in later edits?', editsText],
-        ['Were AI-generated elements incorporated?', ingredientsText],
-        ['What does the publisher disclose?', publisher.answer === 'yes' ? null : 'No AI disclosure assertion.'],
-        ['Can this be established?', establishedText],
+        { q: 'Was the original generated by AI?', a: originalText, tone: originalTone },
+        { q: 'Was generative AI used in later edits?', a: editsText, tone: editsTone },
+        { q: 'Were AI-generated elements incorporated?', a: ingredientsText, tone: ingredientsTone },
+        { q: 'What does the publisher disclose?', a: publisher.answer === 'yes' ? null : 'No AI disclosure assertion.', tone: null },
+        { q: 'Can this be established?', a: establishedText, tone: null },
     ];
 }
 
@@ -827,7 +891,7 @@ function aiSectionIsAffirmative(aiDisclosure) {
         || (Array.isArray(aiDisclosure.disclosures) && aiDisclosure.disclosures.length > 0);
 }
 
-function renderAiInvolvement(aiDisclosure, digitalSourceType) {
+function renderAiInvolvement(aiDisclosure, digitalSourceType, provenance) {
     const section = document.getElementById('aiInvolvementSection');
     const list = document.getElementById('aiInvolvementList');
     const summary = document.getElementById('aiSummary');
@@ -840,12 +904,12 @@ function renderAiInvolvement(aiDisclosure, digitalSourceType) {
         return;
     }
 
-    const rows = aiAnswerRows(aiDisclosure, digitalSourceType);
+    const rows = aiAnswerRows(aiDisclosure, digitalSourceType, provenance);
     let html = '';
-    for (const [question, answer] of rows) {
-        html += `<div class="ai-involvement-row"><dt>${escHtml(question)}</dt>`;
-        if (answer !== null) {
-            html += `<dd>${escHtml(answer)}</dd>`;
+    for (const { q, a, tone } of rows) {
+        html += `<div class="ai-involvement-row"><dt>${escHtml(q)}</dt>`;
+        if (a !== null) {
+            html += `<dd${tone === 'attention' ? ' class="ai-attention"' : ''}>${escHtml(a)}</dd>`;
         } else {
             html += '<dd>';
             for (const disclosure of aiDisclosure.disclosures || []) {
@@ -1311,7 +1375,7 @@ function clearAllMetadata() {
         provenanceEmpty.style.display = 'flex';
     }
     renderProvenanceChain(null);
-    renderAiInvolvement(null, null);
+    renderAiInvolvement(null, null, null);
     renderNamedActor(null);
     
     // Clear Description
@@ -1367,7 +1431,7 @@ async function uploadImageFile(file) {
             renderC2PAMetadata(null, false);
         }
         renderProvenanceChain(metadata.chain);
-        renderAiInvolvement(metadata.ai_disclosure, metadata.digital_source_type);
+        renderAiInvolvement(metadata.ai_disclosure, metadata.digital_source_type, metadata.provenance);
         renderNamedActor(metadata.identity);
         
         // Render author info from C2PA data if available
@@ -1522,7 +1586,7 @@ async function init() {
                 renderC2PAMetadata(null, false);
             }
             renderProvenanceChain(c2paData && c2paData.chain);
-            renderAiInvolvement(c2paData && c2paData.ai_disclosure, c2paData && c2paData.digital_source_type);
+            renderAiInvolvement(c2paData && c2paData.ai_disclosure, c2paData && c2paData.digital_source_type, c2paData && c2paData.provenance);
             renderNamedActor(c2paData && c2paData.identity);
             
             // Render author info from C2PA data if available

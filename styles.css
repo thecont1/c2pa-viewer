@@ -962,6 +962,62 @@ a.toolbar-btn {
   border-style: dashed;
 }
 
+/* State glyphs: the empty chip reads as a rendering bug. Inferred AI gets
+   the robot of its declared sibling, but hollow — dashed circle, amber
+   glyph — matching the evidence grade. Plain undeclared gets a muted
+   question mark: absence of declaration, honestly drawn. */
+.digital-source-section .cc-status-card.inferred-ai .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--color-warning);
+  color: var(--color-warning);
+}
+
+.digital-source-section .cc-status-card.inferred-ai .cc-status-icon::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A1.5 1.5 0 0 0 6 14.5 1.5 1.5 0 0 0 7.5 16 1.5 1.5 0 0 0 9 14.5 1.5 1.5 0 0 0 7.5 13m9 0a1.5 1.5 0 0 0-1.5 1.5 1.5 0 0 0 1.5 1.5 1.5 0 0 0 1.5-1.5 1.5 0 0 0-1.5-1.5M12 17a1 1 0 0 0-1 1 1 1 0 0 0 1 1 1 1 0 0 0 1-1 1 1 0 0 0-1-1z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A1.5 1.5 0 0 0 6 14.5 1.5 1.5 0 0 0 7.5 16 1.5 1.5 0 0 0 9 14.5 1.5 1.5 0 0 0 7.5 13m9 0a1.5 1.5 0 0 0-1.5 1.5 1.5 0 0 0 1.5 1.5 1.5 0 0 0 1.5-1.5 1.5 0 0 0-1.5-1.5M12 17a1 1 0 0 0-1 1 1 1 0 0 0 1 1 1 1 0 0 0 1-1 1 1 0 0 0-1-1z'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.digital-source-section .cc-status-card.undeclared:not(.inferred-ai) .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.digital-source-section .cc-status-card.undeclared:not(.inferred-ai) .cc-status-icon::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* Inferred AI evidence: the amber family of declared AI, but dashed and
+   unfilled — the visual grade says "the signer didn't declare this; the
+   evidence points here". Color is never the only carrier: the subline
+   states the grade in words. */
+.digital-source-section .cc-status-card.inferred-ai {
+  background: var(--color-warning-light);
+  border-style: dashed;
+  border-color: var(--color-warning);
+}
+
+.digital-source-section .cc-status-card.inferred-ai .cc-status-value {
+  color: var(--color-warning);
+}
+
 .digital-source-section .cc-status-hint:empty {
   display: none;
 }
@@ -1958,6 +2014,15 @@ textarea:focus-visible,
   color: var(--color-text-primary);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* Affirmative AI evidence is the signal a layperson scans this panel for —
+   it carries the alert red in both themes (theme-aware token, not raw #f00,
+   so dark mode stays legible) plus weight, since color alone must not carry
+   meaning. */
+.ai-involvement-row dd.ai-attention {
+  color: var(--color-error);
+  font-weight: 600;
 }
 
 .ai-disclosure-line {
