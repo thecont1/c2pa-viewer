@@ -5,7 +5,7 @@ use c2pa::{Context, Reader};
 use serde_json::{json, Map, Value};
 use std::io::Cursor;
 
-use crate::dst::get_digital_source_type;
+use crate::dst::classify_digital_source;
 use crate::format::{format_claim_generator, format_datetime_full};
 use crate::social::extract_social_links;
 use crate::trust::{build_settings_json, has_blocked_remote_url, signer_trust_label, trust_lists_meta, Anchors};
@@ -217,6 +217,7 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     let mut assertions_out: Vec<Value> = Vec::new();
     let mut actions_out: Vec<Value> = Vec::new();
     let mut author_info = json!({});
+    let mut actions_completeness: Option<Value> = None;
 
     let assertions = manifest.get("assertions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     // v2 actions assertion supersedes v1 when both exist.
@@ -253,26 +254,44 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         if Some(i) == actions_source {
             if let Some(Value::Array(actions)) = data.get("actions") {
                 for action in actions {
-                    actions_out.push(json!({
+                    let mut row = json!({
                         "action": action.get("action").cloned().unwrap_or(Value::Null),
                         "when": action.get("when").cloned().unwrap_or(Value::Null),
                         "softwareAgent": action.get("softwareAgent").cloned().unwrap_or(Value::Null),
                         "parameters": action.get("parameters").cloned().unwrap_or(json!({})),
-                    }));
+                    });
+                    if let Some(dst) = action.get("digitalSourceType") {
+                        if !dst.is_null() {
+                            if let Value::Object(map) = &mut row {
+                                map.insert("digitalSourceType".into(), dst.clone());
+                            }
+                        }
+                    }
+                    actions_out.push(row);
                 }
             }
+            let included = data.get("allActionsIncluded").cloned();
+            actions_completeness = Some(actions_completeness_value(included.as_ref()));
         }
     }
 
     let mut ingredients_out: Vec<Value> = Vec::new();
     if let Some(Value::Array(ingredients)) = manifest.get("ingredients") {
         for ingredient in ingredients {
-            ingredients_out.push(json!({
+            let mut row = json!({
                 "title": ingredient.get("title").cloned().unwrap_or(Value::Null),
                 "format": ingredient.get("format").cloned().unwrap_or(Value::Null),
                 "relationship": ingredient.get("relationship").cloned().unwrap_or(Value::Null),
                 "instance_id": ingredient.get("instance_id").cloned().unwrap_or(Value::Null),
-            }));
+            });
+            if let Some(dst) = ingredient.get("digitalSourceType") {
+                if !dst.is_null() {
+                    if let Value::Object(map) = &mut row {
+                        map.insert("digitalSourceType".into(), dst.clone());
+                    }
+                }
+            }
+            ingredients_out.push(row);
         }
     }
 
@@ -280,15 +299,17 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     result.insert("ingredients".into(), Value::Array(ingredients_out));
     result.insert("actions".into(), Value::Array(actions_out));
     result.insert("author_info".into(), author_info);
+    result.insert(
+        "actions_completeness".into(),
+        actions_completeness.clone().unwrap_or(Value::Null),
+    );
     result.insert("digital_source_type".into(), Value::Null);
 
     let result_value = Value::Object(result);
-    let (code, label) = get_digital_source_type(&result_value);
+    let class = classify_digital_source(&result_value);
     if let Value::Object(mut obj) = result_value {
-        obj.insert(
-            "digital_source_type".into(),
-            json!({"code": code, "label": label}),
-        );
+        obj.insert("digital_source_type".into(), class.digital_source_type);
+        obj.insert("inferred_hints".into(), class.inferred_hints);
         return Some(Value::Object(obj));
     }
     None
@@ -335,6 +356,53 @@ fn verification_label(state: Option<&str>) -> &'static str {
     }
 }
 
+fn actions_completeness_value(included: Option<&Value>) -> Value {
+    match included.and_then(|v| v.as_bool()) {
+        Some(true) => json!({
+            "all_actions_included": true,
+            "statement": "The signing software declares that all actions were recorded.",
+        }),
+        Some(false) => json!({
+            "all_actions_included": false,
+            "statement": "The signing software declares that some actions were omitted.",
+        }),
+        None => json!({
+            "all_actions_included": null,
+            "statement": "The completeness of this history is unknown.",
+        }),
+    }
+}
+
+fn as_people(value: &Value) -> Vec<Value> {
+    match value {
+        Value::Array(list) => list.clone(),
+        Value::Object(_) => vec![value.clone()],
+        Value::String(s) if !s.is_empty() => vec![json!({"name": s})],
+        _ => Vec::new(),
+    }
+}
+
+fn person_details(person: &Value, social: &Value) -> Value {
+    let works_for = person.get("worksFor");
+    let works_for_value = match works_for {
+        Some(Value::Object(wf)) => wf.get("name").cloned().unwrap_or(Value::Null),
+        Some(other) => other.clone(),
+        None => Value::Null,
+    };
+    json!({
+        "name": person.get("name").cloned().unwrap_or(json!("Unknown")),
+        "identifier": person.get("identifier").cloned().unwrap_or(Value::Null),
+        "url": person.get("url").cloned().unwrap_or(Value::Null),
+        "sameAs": person.get("sameAs").cloned().unwrap_or(json!([])),
+        "email": person.get("email").cloned().unwrap_or(Value::Null),
+        "telephone": person.get("telephone").cloned().unwrap_or(Value::Null),
+        "address": person.get("address").cloned().unwrap_or(Value::Null),
+        "jobTitle": person.get("jobTitle").cloned().unwrap_or(Value::Null),
+        "worksFor": works_for_value,
+        "social_links": social.clone(),
+    })
+}
+
 pub fn format_provenance(c2pa_data: &Value) -> Vec<Value> {
     let mut provenance: Vec<Value> = Vec::new();
     let basic = c2pa_data.get("basic_info").cloned().unwrap_or(json!({}));
@@ -351,10 +419,13 @@ pub fn format_provenance(c2pa_data: &Value) -> Vec<Value> {
         provenance.push(json!({"name": "Issued By", "issuer": issuer}));
     }
     if let Some(time) = sig.get("time").and_then(|v| v.as_str()) {
-        provenance.push(json!({
-            "name": "Issued On",
-            "date": format_datetime_full(time, true),
-        }));
+        let mut issued = Map::new();
+        issued.insert("name".into(), json!("Issued On"));
+        issued.insert("date".into(), json!(format_datetime_full(time, true)));
+        if time.contains('T') {
+            issued.insert("date_iso".into(), json!(time));
+        }
+        provenance.push(Value::Object(issued));
 
         let author_info = c2pa_data.get("author_info").cloned().unwrap_or(json!({}));
         if let Some(name) = author_info.get("name") {
@@ -380,26 +451,10 @@ pub fn format_provenance(c2pa_data: &Value) -> Vec<Value> {
             };
             provenance.push(json!({"name": "Keywords", "data": data}));
         }
-        if let Some(Value::Array(authors)) = author_info.get("author") {
-            if let Some(author) = authors.first() {
-                let works_for = author.get("worksFor");
-                let works_for_value = match works_for {
-                    Some(Value::Object(wf)) => wf.get("name").cloned().unwrap_or(Value::Null),
-                    Some(other) => other.clone(),
-                    None => Value::Null,
-                };
-                let details = json!({
-                    "name": author.get("name").cloned().unwrap_or(json!("Unknown")),
-                    "identifier": author.get("identifier").cloned().unwrap_or(Value::Null),
-                    "url": author.get("url").cloned().unwrap_or(Value::Null),
-                    "sameAs": author.get("sameAs").cloned().unwrap_or(json!([])),
-                    "email": author.get("email").cloned().unwrap_or(Value::Null),
-                    "telephone": author.get("telephone").cloned().unwrap_or(Value::Null),
-                    "address": author.get("address").cloned().unwrap_or(Value::Null),
-                    "jobTitle": author.get("jobTitle").cloned().unwrap_or(Value::Null),
-                    "worksFor": works_for_value,
-                    "social_links": author_info.get("social_links").cloned().unwrap_or(json!({})),
-                });
+        if let Some(authors) = author_info.get("author") {
+            let social = author_info.get("social_links").cloned().unwrap_or(json!({}));
+            for author in as_people(authors) {
+                let details = person_details(&author, &social);
                 provenance.push(json!({
                     "name": "Author",
                     "author": details.get("name").cloned().unwrap_or(json!("Unknown")),
@@ -407,8 +462,8 @@ pub fn format_provenance(c2pa_data: &Value) -> Vec<Value> {
                 }));
             }
         }
-        if let Some(Value::Array(holders)) = author_info.get("copyrightHolder") {
-            if let Some(holder) = holders.first() {
+        if let Some(holders) = author_info.get("copyrightHolder") {
+            for holder in as_people(holders) {
                 let name = holder.get("name").and_then(|v| v.as_str()).unwrap_or("Unknown");
                 provenance.push(json!({"name": "Copyright", "copyright": name}));
             }
@@ -428,9 +483,24 @@ pub fn format_provenance(c2pa_data: &Value) -> Vec<Value> {
             item.insert("parameters".into(), action.get("parameters").cloned().unwrap_or(json!({})));
             if let Some(when) = action.get("when").and_then(|v| v.as_str()) {
                 item.insert("when".into(), json!(format_datetime_full(when, true)));
+                if when.contains('T') {
+                    item.insert("when_iso".into(), json!(when));
+                }
             }
             provenance.push(Value::Object(item));
         }
+    }
+
+    if let Some(statement) = c2pa_data
+        .get("actions_completeness")
+        .and_then(|v| v.get("statement"))
+        .and_then(|v| v.as_str())
+    {
+        provenance.push(json!({
+            "name": "History completeness",
+            "statement": statement,
+            "all_actions_included": c2pa_data.get("actions_completeness").and_then(|v| v.get("all_actions_included")).cloned().unwrap_or(Value::Null),
+        }));
     }
 
     let state = c2pa_data.get("validation_state").and_then(|v| v.as_str());
@@ -510,6 +580,8 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
 
     let author_info = c2pa_data.get("author_info").cloned().unwrap_or(json!({}));
     let dst = c2pa_data.get("digital_source_type").cloned().unwrap_or(Value::Null);
+    let hints = c2pa_data.get("inferred_hints").cloned().unwrap_or(json!([]));
+    let completeness = c2pa_data.get("actions_completeness").cloned().unwrap_or(Value::Null);
 
     let result = json!({
         "provenance": provenance,
@@ -517,6 +589,8 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         "author_info": author_info,
         "thumbnails": Value::Object(thumbnails),
         "digital_source_type": dst,
+        "inferred_hints": hints,
+        "actions_completeness": completeness,
         "trust": trust_info,
     });
     Ok(C2paOutcome { result, validation: Some(validation), manifest_label })

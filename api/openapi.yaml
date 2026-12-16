@@ -195,6 +195,11 @@ paths:
                       digital_source_type:
                         code: algorithmicMedia
                         label: Algorithmic Media
+                        basis: signed_action
+                      inferred_hints: []
+                      actions_completeness:
+                        all_actions_included: null
+                        statement: The completeness of this history is unknown.
                       author:
                         "@context": http://schema.org/
                         "@type": CreativeWork
@@ -297,6 +302,11 @@ paths:
                       digital_source_type:
                         code: digitalCapture
                         label: Digital Camera (RAW)
+                        basis: ingredient
+                      inferred_hints: []
+                      actions_completeness:
+                        all_actions_included: null
+                        statement: The completeness of this history is unknown.
                       author:
                         "@context": https://schema.org
                         "@type": CreativeWork
@@ -1263,9 +1273,16 @@ components:
             success: { type: array, items: { $ref: '#/components/schemas/Code' }, description: Passed checks. }
             informational: { type: array, items: { $ref: '#/components/schemas/Code' }, description: Informational checks. }
             failure: { type: array, items: { $ref: '#/components/schemas/Code' }, description: Failed checks. }
+            unsupported_algorithm:
+              type: boolean
+              description: |
+                Present and true when a failure is algorithm.unsupported or
+                cawg.x509.algorithm.unsupported (including ML-DSA, which c2pa-rs
+                cannot verify yet). The rolled-up status stays `invalid`. This flag
+                means the algorithm was not checked, not that the bytes were shown to be altered.
         active_manifest:
           type: [object, 'null']
-          required: [label, claim_generator, signer, digital_source_type, author, actions, ingredients]
+          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, author, actions, ingredients]
           additionalProperties: false
           properties:
             label:
@@ -1283,11 +1300,46 @@ components:
                 signed_at: { type: [string, 'null'], format: date-time, description: RFC 3339 signing time. }
             digital_source_type:
               type: [object, 'null']
-              required: [code, label]
+              required: [code, label, basis]
               additionalProperties: false
               properties:
-                code: { type: string }
+                code: { type: [string, 'null'] }
                 label: { type: string }
+                basis:
+                  type: string
+                  enum: [signed_action, signed_metadata, ingredient, none]
+                  description: |
+                    Why the headline source type was chosen. `signed_action` is a
+                    digitalSourceType on c2pa.created or c2pa.opened. `signed_metadata`
+                    is IPTC or CreativeWork. `ingredient` is a declared ingredient source
+                    type or a camera-raw ingredient. `none` means the signer did not declare one.
+            inferred_hints:
+              type: array
+              description: |
+                Heuristic observations that are not the headline. Each item has
+                basis `heuristic`. A whole-asset synthesis hint uses
+                trainedAlgorithmicMedia; a partial generative edit uses
+                compositeWithTrainedAlgorithmicMedia. Never treat these as signed evidence.
+              items:
+                type: object
+                required: [code, label, basis, reason]
+                additionalProperties: false
+                properties:
+                  code: { type: string }
+                  label: { type: string }
+                  basis: { type: string, enum: [heuristic] }
+                  reason: { type: string, enum: [action, claim_generator] }
+            actions_completeness:
+              type: [object, 'null']
+              description: |
+                allActionsIncluded from the selected actions assertion. A true or false
+                value is the signing software's declaration, not independent proof.
+                Null when the assertion does not say.
+              required: [all_actions_included, statement]
+              additionalProperties: false
+              properties:
+                all_actions_included: { type: [boolean, 'null'] }
+                statement: { type: string }
             author:
               type: [object, 'null']
               description: CreativeWork assertion data (schema.org), null when absent.

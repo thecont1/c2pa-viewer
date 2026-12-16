@@ -166,6 +166,15 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
         },
     };
 
+    const failureCodes = out.validation.failure.map((entry) => entry && entry.code);
+    if (failureCodes.includes('algorithm.unsupported') || failureCodes.includes('cawg.x509.algorithm.unsupported')) {
+        // ML-DSA and other algorithms c2pa-rs cannot verify. This is not a
+        // tamper finding. The rolled-up status stays `invalid` because the
+        // public vocabulary is the four statuses; clients distinguish this
+        // case with unsupported_algorithm.
+        out.validation.unsupported_algorithm = true;
+    }
+
     if (hasManifest) {
         const data = c2pa.c2pa_data;
         const basic = data.basic_info || {};
@@ -181,6 +190,8 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
                 signed_at: sig.time ?? null,
             },
             digital_source_type: data.digital_source_type || null,
+            inferred_hints: data.inferred_hints || [],
+            actions_completeness: data.actions_completeness ?? null,
             author,
             actions: data.actions || [],
             ingredients: data.ingredients || [],

@@ -31,6 +31,38 @@ const metadataMappings = {
         'c2pa.filtered': {
             icon: '🔮',
             description: 'Applied filters or effects'
+        },
+        'c2pa.created': {
+            icon: '✨',
+            description: 'Created a new asset'
+        },
+        'c2pa.repaired': {
+            icon: '🩹',
+            description: 'Repaired or reconstructed part of the asset'
+        },
+        'c2pa.reviewed': {
+            icon: '👁️',
+            description: 'A person reviewed the asset'
+        },
+        'c2pa.rendered': {
+            icon: '🎬',
+            description: 'Rendered the asset from a project or template'
+        },
+        'c2pa.modified': {
+            icon: '✏️',
+            description: 'Modified the asset'
+        },
+        'c2pa.watermarked': {
+            icon: '💧',
+            description: 'Embedded a watermark (legacy action name)'
+        },
+        'c2pa.watermarked.bound': {
+            icon: '💧',
+            description: 'Embedded a watermark bound to this asset'
+        },
+        'c2pa.watermarked.unbound': {
+            icon: '💧',
+            description: 'Embedded a watermark that is not bound to this asset'
         }
     },
     // Adobe Camera Raw parameter names to user-friendly labels
@@ -206,31 +238,42 @@ function updateC2PAStatus(hasC2PA, provenanceCount = 0) {
     }
 }
 
-function updateDigitalSourceType(digitalSourceType) {
+function updateDigitalSourceType(digitalSourceType, hints) {
     const section = document.getElementById('digitalSourceSection');
     const card = document.getElementById('digitalSourceCard');
     const label = document.getElementById('digitalSourceLabel');
-    const icon = document.getElementById('digitalSourceIcon');
-    
+    const hintEl = document.getElementById('digitalSourceHint');
+
     if (!section || !card || !label) return;
-    
+
     if (digitalSourceType && digitalSourceType.label) {
         label.textContent = digitalSourceType.label;
         section.style.display = 'block';
-        
-        // Remove previous state classes
-        card.classList.remove('verified', 'ai-generated');
-        
-        // Add appropriate class based on source type
-        if (digitalSourceType.code === 'trainedAlgorithmicMedia' || digitalSourceType.code === 'algorithmicallyEnhanced') {
-            // AI-generated content - orange/warning style
+        card.classList.remove('verified', 'ai-generated', 'undeclared');
+        const code = digitalSourceType.code;
+        const basis = digitalSourceType.basis;
+        const aiCodes = new Set([
+            'trainedAlgorithmicMedia',
+            'algorithmicallyEnhanced',
+            'compositeWithTrainedAlgorithmicMedia',
+            'algorithmicMedia',
+        ]);
+        if (!code || basis === 'none') {
+            card.classList.add('undeclared');
+        } else if (aiCodes.has(code)) {
             card.classList.add('ai-generated');
         } else {
-            // Camera capture or other verified source - green/success style
             card.classList.add('verified');
+        }
+        if (hintEl) {
+            const hint = Array.isArray(hints) && hints[0];
+            hintEl.textContent = hint
+                ? `Not signed evidence: ${hint.label} (${hint.reason}).`
+                : '';
         }
     } else {
         section.style.display = 'none';
+        if (hintEl) hintEl.textContent = '';
     }
 }
 
@@ -386,6 +429,7 @@ async function loadC2PAMetadataFromApi(uri) {
             provenance: data.provenance,
             thumbnails: data.thumbnails || {},
             digital_source_type: data.digital_source_type || null,
+            inferred_hints: data.inferred_hints || [],
             author_info: data.author_info || null
         };
     } catch (error) {
@@ -502,17 +546,17 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
     provenanceEmpty.style.display = 'none';
     
     // Extract author info from provenance
-    let authorInfo = null;
+    const authors = [];
     const filteredProvenance = provenance.filter(item => {
         if (item.name === 'Author' && item.author_details) {
-            authorInfo = item.author_details;
+            authors.push(item);
+            return authors.length > 1;
         }
-        return item.name !== 'Author' || !item.author_details;
+        return true;
     });
-    
-    // Render author info in Creator section if available
-    if (authorInfo) {
-        renderAuthorInfo(authorInfo);
+
+    if (authors[0]) {
+        renderAuthorInfo(authors[0].author_details);
     }
     
     const totalItems = filteredProvenance.length;
@@ -540,6 +584,7 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
                     <p>${escHtml(description)}</p>
                     ${item.software ? `<p class="timestamp">Tool: ${escHtml(item.software)}</p>` : ''}
                     ${item.when ? `<p class="timestamp">${escHtml(item.when)}</p>` : ''}
+                    ${item.when_iso ? `<p class="timestamp">${escHtml(item.when_iso)}</p>` : ''}
                 </li>
             `;
         } else if (item.name === 'Ingredient') {
@@ -585,6 +630,21 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
                 <li class="provenance-item ${collapsedClass}" ${hiddenClass}>
                     <strong>📅 Issued On</strong>
                     <p>${escHtml(item.date)}</p>
+                    ${item.date_iso ? `<p class="timestamp">${escHtml(item.date_iso)}</p>` : ''}
+                </li>
+            `;
+        } else if (item.name === 'Copyright' && item.copyright) {
+            return `
+                <li class="provenance-item ${collapsedClass}" ${hiddenClass}>
+                    <strong>© Copyright</strong>
+                    <p>${escHtml(item.copyright)}</p>
+                </li>
+            `;
+        } else if (item.name === 'History completeness' && item.statement) {
+            return `
+                <li class="provenance-item ${collapsedClass}" ${hiddenClass}>
+                    <strong>History completeness</strong>
+                    <p>${escHtml(item.statement)}</p>
                 </li>
             `;
         } else if (item.author) {
@@ -1012,7 +1072,7 @@ async function uploadImageFile(file) {
         }
         
         // Update digital source type badge
-        updateDigitalSourceType(metadata.digital_source_type);
+        updateDigitalSourceType(metadata.digital_source_type, metadata.inferred_hints);
         
         // Load and display C2PA metadata
         if (metadata.thumbnails && metadata.thumbnails.ingredient_thumbnail) {
@@ -1164,7 +1224,7 @@ async function init() {
             }
             
             // Update digital source type badge
-            updateDigitalSourceType(c2paData?.digital_source_type);
+            updateDigitalSourceType(c2paData?.digital_source_type, c2paData?.inferred_hints);
             
             // Render thumbnails from C2PA data
             renderSourceThumbnail(c2paData?.thumbnails);

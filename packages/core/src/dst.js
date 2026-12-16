@@ -1,4 +1,19 @@
-// Digital-source-type heuristics ported verbatim from src/compute.js.
+// Digital source type.
+//
+// Headline classification is signed evidence only, in this order:
+//   1. digitalSourceType on c2pa.created / c2pa.opened  -> basis signed_action
+//   2. digitalSourceType on IPTC / CreativeWork metadata -> basis signed_metadata
+//   3. an ingredient that declares a source type, or a camera-raw
+//      ingredient (DNG/RAW)                              -> basis ingredient
+//   4. otherwise                                         -> "Not declared" / basis none
+//
+// Keyword scans never set the headline. They land in inferred_hints with
+// basis "heuristic", and a whole-asset synthesis hint
+// (trainedAlgorithmicMedia) is kept distinct from a partial generative edit
+// (compositeWithTrainedAlgorithmicMedia). "ai" matches only as a token, so
+// "repaired" and "details" are not generative evidence.
+//
+// Keep api/container-rs/src/dst.rs in lockstep with this file.
 
 export const DIGITAL_SOURCE_TYPE_LABELS = {
     'digitalCapture': 'Digital Camera',
@@ -20,11 +35,10 @@ export const DIGITAL_SOURCE_TYPE_LABELS = {
     'dataDrivenMedia': 'Data-Driven Media',
 };
 
-// Signed digitalSourceType values are usually full IPTC NewsCodes URIs
-// ('http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicMedia'), but
-// some writers emit the bare short code. Normalize to the short code so the
-// label table applies in both cases. Observed in the wild: a leading space
-// inside the URI (C_with_CAWG_data.jpg), hence the trim.
+const NOT_DECLARED = { code: null, label: 'Not declared', basis: 'none' };
+
+const ORIGIN_ACTIONS = new Set(['c2pa.created', 'c2pa.opened']);
+
 function normalizeSourceType(value) {
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
@@ -36,12 +50,21 @@ function normalizeSourceType(value) {
 function sourceTypeResult(value) {
     const code = normalizeSourceType(value);
     if (!code) return null;
-    return [code, DIGITAL_SOURCE_TYPE_LABELS[code] || code];
+    return { code, label: DIGITAL_SOURCE_TYPE_LABELS[code] || code };
 }
 
-// c2pa.actions.v2 permits softwareAgent as a generator-info-map object
-// ({name, version}) as well as a plain string. Read whichever shape is
-// present; fall back to '' so the keyword scan never throws.
+function declaredSourceType(data) {
+    if (!data || typeof data !== 'object') return null;
+    if (Object.prototype.hasOwnProperty.call(data, 'digitalSourceType')) {
+        return sourceTypeResult(data.digitalSourceType);
+    }
+    for (const [key, value] of Object.entries(data)) {
+        const local = key.toLowerCase().split(':').pop();
+        if (local === 'digitalsourcetype') return sourceTypeResult(value);
+    }
+    return null;
+}
+
 function agentName(softwareAgent) {
     if (typeof softwareAgent === 'string') return softwareAgent;
     if (softwareAgent && typeof softwareAgent === 'object' && typeof softwareAgent.name === 'string') {
@@ -50,91 +73,140 @@ function agentName(softwareAgent) {
     return '';
 }
 
+function selectedActionsAssertion(assertions) {
+    const list = assertions || [];
+    return list.find((a) => a && a.label === 'c2pa.actions.v2')
+        || list.find((a) => a && a.label === 'c2pa.actions')
+        || null;
+}
+
+function actionListFrom(c2paData) {
+    const selected = selectedActionsAssertion(c2paData && c2paData.assertions);
+    if (selected && selected.data && Array.isArray(selected.data.actions)) return selected.data.actions;
+    if (Array.isArray(c2paData && c2paData.actions)) return c2paData.actions;
+    return [];
+}
+
+function isMetadataAssertion(label) {
+    const lower = (label || '').toLowerCase();
+    return lower.includes('iptc') || lower.includes('photo-metadata') || (label || '').includes('CreativeWork');
+}
+
+function isCameraRaw(ingredient) {
+    const fmt = ((ingredient && ingredient.format) || '').toLowerCase();
+    const title = ((ingredient && ingredient.title) || '').toLowerCase();
+    return fmt.includes('dng') || fmt.includes('raw') || title.endsWith('.dng') || title.endsWith('.raw');
+}
+
+// "ai" only as a whole token. Substring matching convicts "repaired" and "details".
+function hasAiToken(value) {
+    return /(?:^|[^a-z0-9])ai(?:[^a-z0-9]|$)/i.test(value || '');
+}
+
+function blobOf(action) {
+    const name = ((action && action.action) || '').toLowerCase();
+    const agent = agentName(action && action.softwareAgent).toLowerCase();
+    let params = '';
+    try { params = JSON.stringify(action && action.parameters || {}).toLowerCase(); } catch { params = ''; }
+    return `${name} ${agent} ${params}`;
+}
+
+function isPartialGenerative(action) {
+    const name = ((action && action.action) || '').toLowerCase();
+    const text = blobOf(action);
+    if (text.includes('generative fill') || text.includes('generative remove') || text.includes('generative expand')) {
+        return true;
+    }
+    if (ORIGIN_ACTIONS.has(name)) return false;
+    return text.includes('generative') || text.includes('firefly') || text.includes('text_to_image');
+}
+
+function isWholeAssetGenerative(action) {
+    const name = ((action && action.action) || '').toLowerCase();
+    if (!ORIGIN_ACTIONS.has(name) && name !== '') return false;
+    const text = blobOf(action);
+    if (text.includes('text_to_image') || text.includes('firefly') || text.includes('generative')) return true;
+    const tools = ['dall-e', 'dalle', 'midjourney', 'stable diffusion'];
+    return tools.some((t) => text.includes(t)) || hasAiToken(text);
+}
+
+function hint(code, reason) {
+    return {
+        code,
+        label: DIGITAL_SOURCE_TYPE_LABELS[code] || code,
+        basis: 'heuristic',
+        reason,
+    };
+}
+
+function heuristicHint(c2paData, actions) {
+    for (const action of actions) {
+        if (isPartialGenerative(action)) return hint('compositeWithTrainedAlgorithmicMedia', 'action');
+    }
+    for (const action of actions) {
+        if (isWholeAssetGenerative(action)) return hint('trainedAlgorithmicMedia', 'action');
+    }
+    const claim = (((c2paData.basic_info && c2paData.basic_info.claim_generator) || '') + '').toLowerCase();
+    const tools = ['firefly', 'dall-e', 'dalle', 'midjourney', 'stable diffusion', 'generative fill', 'generative remove', 'generative'];
+    if (tools.some((t) => claim.includes(t)) || hasAiToken(claim)) {
+        const partial = actions.some((action) => !ORIGIN_ACTIONS.has((action.action || '').toLowerCase()) && action.action);
+        return hint(partial ? 'compositeWithTrainedAlgorithmicMedia' : 'trainedAlgorithmicMedia', 'claim_generator');
+    }
+    return null;
+}
+
+export function classifyDigitalSource(c2paData) {
+    if (!c2paData || typeof c2paData !== 'object') {
+        return { digital_source_type: { ...NOT_DECLARED }, inferred_hints: [] };
+    }
+
+    const actions = actionListFrom(c2paData);
+    let headline = null;
+
+    for (const action of actions) {
+        const name = (action && action.action) || '';
+        if (!ORIGIN_ACTIONS.has(name)) continue;
+        const hit = sourceTypeResult(action && action.digitalSourceType);
+        if (hit) {
+            headline = { ...hit, basis: 'signed_action' };
+            break;
+        }
+    }
+
+    if (!headline) {
+        for (const assertion of c2paData.assertions || []) {
+            if (!isMetadataAssertion(assertion && assertion.label)) continue;
+            const hit = declaredSourceType(assertion && assertion.data);
+            if (hit) {
+                headline = { ...hit, basis: 'signed_metadata' };
+                break;
+            }
+        }
+    }
+
+    if (!headline) {
+        for (const ingredient of c2paData.ingredients || []) {
+            const declared = sourceTypeResult(ingredient && ingredient.digitalSourceType);
+            if (declared) {
+                headline = { ...declared, basis: 'ingredient' };
+                break;
+            }
+            if (isCameraRaw(ingredient)) {
+                headline = { code: 'digitalCapture', label: 'Digital Camera (RAW)', basis: 'ingredient' };
+                break;
+            }
+        }
+    }
+
+    if (!headline) headline = { ...NOT_DECLARED };
+
+    const found = heuristicHint(c2paData, actions);
+    const inferred_hints = found && found.code !== headline.code ? [found] : [];
+    return { digital_source_type: headline, inferred_hints };
+}
+
+// Back-compat tuple. Prefer classifyDigitalSource.
 export function getDigitalSourceType(c2paData) {
-    if (!c2paData) return [null, null];
-
-    const claimGenerator = ((c2paData.basic_info && c2paData.basic_info.claim_generator) || '').toLowerCase();
-    const aiTools = ['firefly', 'dall-e', 'dalle', 'midjourney', 'stable diffusion',
-        'generative fill', 'generative remove', 'generative'];
-    if (aiTools.some(t => claimGenerator.includes(t))) {
-        return ['trainedAlgorithmicMedia', 'Generative AI'];
-    }
-
-    // Explicit digitalSourceType declared on a signed action (c2pa.actions
-    // v2) is signed, structured evidence and determines the classification;
-    // the keyword heuristics and camera fallback apply only when no action
-    // declares one. The first declaring action wins — c2pa.created is
-    // conventionally first and describes the asset's origin.
-    const scanExplicitSourceType = (actionsList) => {
-        for (const action of actionsList || []) {
-            const hit = sourceTypeResult(action && action.digitalSourceType);
-            if (hit) return hit;
-        }
-        return null;
-    };
-
-    const scanActions = (actionsList) => {
-        for (const action of actionsList || []) {
-            const actionName = (action.action || '').toLowerCase();
-            const softwareAgent = agentName(action.softwareAgent).toLowerCase();
-            const parameters = action.parameters || {};
-            if (actionName.includes('generative') || actionName.includes('ai')) {
-                return ['trainedAlgorithmicMedia', 'Generative AI'];
-            }
-            if (aiTools.some(t => softwareAgent.includes(t))) {
-                return ['trainedAlgorithmicMedia', 'Generative AI'];
-            }
-            for (const [key, value] of Object.entries(parameters)) {
-                const keyLower = (key || '').toLowerCase();
-                const valueLower = String(value || '').toLowerCase();
-                if (['firefly', 'generative', 'ai', 'text_to_image'].some(kw => keyLower.includes(kw))) {
-                    return ['trainedAlgorithmicMedia', 'Generative AI'];
-                }
-                if (['text_to_image', 'generative', 'firefly'].some(kw => valueLower.includes(kw))) {
-                    return ['trainedAlgorithmicMedia', 'Generative AI'];
-                }
-            }
-        }
-        return null;
-    };
-
-    for (const assertion of c2paData.assertions || []) {
-        const label = assertion.label || '';
-        const data = assertion.data || {};
-        const labelLower = label.toLowerCase();
-        if (labelLower.includes('iptc') || labelLower.includes('photo-metadata')) {
-            const hit = sourceTypeResult(data.digitalSourceType);
-            if (hit) return hit;
-        }
-        if (label.includes('CreativeWork')) {
-            const hit = sourceTypeResult(data.digitalSourceType);
-            if (hit) return hit;
-        }
-        if (labelLower.includes('actions')) {
-            const explicit = scanExplicitSourceType(data.actions);
-            if (explicit) return explicit;
-            const hit = scanActions(data.actions);
-            if (hit) return hit;
-        }
-    }
-
-    const legacyHit = scanActions(c2paData.actions);
-    if (legacyHit) return legacyHit;
-
-    const ingredients = c2paData.ingredients || [];
-    for (const ingredient of ingredients) {
-        const fmt = (ingredient.format || '').toLowerCase();
-        const title = (ingredient.title || '').toLowerCase();
-        if (fmt.includes('dng') || fmt.includes('raw') || title.endsWith('.dng') || title.endsWith('.raw')) {
-            return ['digitalCapture', 'Digital Camera (RAW)'];
-        }
-        if (fmt.includes('jpeg') || fmt.includes('jpg') || fmt.includes('tiff')) {
-            return ['digitalCapture', 'Digital Camera'];
-        }
-    }
-
-    if ((c2paData.actions && c2paData.actions.length) || (c2paData.ingredients && c2paData.ingredients.length)) {
-        return ['digitalCapture', 'Digital Camera'];
-    }
-    return [null, null];
+    const { digital_source_type: dst } = classifyDigitalSource(c2paData);
+    return [dst.code, dst.label];
 }

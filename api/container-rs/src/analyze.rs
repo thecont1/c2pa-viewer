@@ -60,8 +60,8 @@ pub struct AnalyzeArgs<'a> {
 }
 
 /// buildExifEntry — EXIF/dimensions/IPTC/GPS extraction entry object.
-pub fn build_exif_entry(bytes: &[u8], mime: &str, filename: &str, content_type: &str) -> Map<String, Value> {
-    let format = detect_format(bytes, content_type, filename);
+pub fn build_exif_entry(bytes: &[u8], mime: &str, filename: &str, content_type: &str) -> Result<Map<String, Value>, &'static str> {
+    let format = detect_format(bytes, content_type, filename)?;
     let parsed = parse_exif(bytes, format);
 
     // Dimensions: header parse first, EXIF fallback second.
@@ -160,7 +160,7 @@ pub fn build_exif_entry(bytes: &[u8], mime: &str, filename: &str, content_type: 
     entry.insert("exif".into(), Value::Object(exif_map));
     entry.insert("gps".into(), Value::Object(gps));
     entry.insert("iptc".into(), Value::Object(iptc_out));
-    entry
+    Ok(entry)
 }
 
 
@@ -206,7 +206,7 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         "bytes": bytes.len() as u64,
     });
 
-    let exif_entry = build_exif_entry(bytes, args.mime, args.filename, args.content_type);
+    let exif_entry = build_exif_entry(bytes, args.mime, args.filename, args.content_type)?;
 
     let outcome = read_c2pa_asset(bytes, args.mime, args.anchors, args.trust_profile).await?;
 
@@ -215,8 +215,7 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         None => Value::Null,
     };
 
-    let image_mime_hint = image_mime(detect_format(bytes, args.content_type, args.filename));
-    let _ = image_mime_hint;
+    let _image_mime_hint = image_mime(detect_format(bytes, args.content_type, args.filename)?);
 
     Ok(json!({
         "exif": Value::Object(exif_entry),

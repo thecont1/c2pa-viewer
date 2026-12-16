@@ -25,7 +25,10 @@ export function detectFormat(bytes, contentType, uri) {
     if (path.endsWith('.webp')) return 'WEBP';
     if (path.endsWith('.gif')) return 'GIF';
     if (path.endsWith('.tif') || path.endsWith('.tiff') || path.endsWith('.dng')) return 'TIFF';
-    return 'JPEG';
+    const err = new Error('unsupported_format');
+    err.code = 'unsupported_format';
+    err.name = 'UnsupportedFormatError';
+    throw err;
 }
 
 // `image/jpeg`-style MIME for a detectFormat() result.

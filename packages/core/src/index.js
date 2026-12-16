@@ -20,6 +20,6 @@ export { extractExif, extractIptc, convertExifValue, EXIF_TAGS, EXIF_ALIASES, IP
 export { formatPhotographyMetadata } from './photo.js';
 export { formatDatetimeFull, formatClaimGenerator } from './format.js';
 export { extractSocialLinks } from './social.js';
-export { getDigitalSourceType, DIGITAL_SOURCE_TYPE_LABELS } from './dst.js';
+export { getDigitalSourceType, classifyDigitalSource, DIGITAL_SOURCE_TYPE_LABELS } from './dst.js';
 export { buildSettings, resolveTrust, trustListsMeta, signerTrustLabel } from './trust.js';
 export { isBlockedHost } from './ssrf.js';

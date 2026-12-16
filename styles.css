@@ -822,6 +822,22 @@ a.toolbar-btn {
   color: var(--color-warning);
 }
 
+.digital-source-section .cc-status-card.undeclared {
+  background: transparent;
+  border-style: dashed;
+}
+
+.digital-source-section .cc-status-hint:empty {
+  display: none;
+}
+
+.digital-source-section .cc-status-hint {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary, #5c6570);
+}
+
 /* ========================================
    IMAGE OVERVIEW SECTION
    ======================================== */

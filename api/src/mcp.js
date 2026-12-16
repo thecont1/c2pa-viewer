@@ -75,8 +75,9 @@ const compactOutputSchema = z.strictObject({
     }).nullable(),
     claim_generator: z.string().nullable(),
     digital_source_type: z.strictObject({
-        code: z.string(),
+        code: z.string().nullable(),
         label: z.string(),
+        basis: z.enum(['signed_action', 'signed_metadata', 'ingredient', 'none']),
     }).nullable(),
     validation_failures: z.array(z.string()),
     asset: z.strictObject({
@@ -291,7 +292,11 @@ function compactTrustCard(result) {
         },
         signer,
         claim_generator: manifest ? (manifest.claim_generator ?? null) : null,
-        digital_source_type: dst && dst.code && dst.label ? { code: dst.code, label: dst.label } : null,
+        digital_source_type: dst && dst.label ? {
+            code: dst.code ?? null,
+            label: dst.label,
+            basis: dst.basis || 'none',
+        } : null,
         validation_failures: failures,
         asset: {
             sha256: result.asset ? result.asset.sha256 : null,

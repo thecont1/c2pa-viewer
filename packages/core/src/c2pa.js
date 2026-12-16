@@ -13,7 +13,7 @@
 // only SDK init failures propagated.
 
 import { extractSocialLinks } from './social.js';
-import { getDigitalSourceType } from './dst.js';
+import { classifyDigitalSource } from './dst.js';
 import { formatClaimGenerator, formatDatetimeFull } from './format.js';
 import { readWithTrustProfiles, trustListsMeta, signerTrustLabel } from './trust.js';
 
@@ -84,8 +84,11 @@ function extractManifestData(store) {
                     when: action.when ?? null,
                     softwareAgent: action.softwareAgent ?? null,
                     parameters: action.parameters || {},
+                    ...(action.digitalSourceType != null ? { digitalSourceType: action.digitalSourceType } : {}),
                 });
             }
+            const included = assertionData.allActionsIncluded;
+            result.actions_completeness = actionsCompleteness(included);
         } else if (label === 'stds.schema-org.CreativeWork') {
             result.author_info = assertionData;
             result.author_info.social_links = extractSocialLinks(assertionData);
@@ -93,16 +96,21 @@ function extractManifestData(store) {
     }
 
     for (const ingredient of manifest.ingredients || []) {
-        result.ingredients.push({
+        const row = {
             title: ingredient.title ?? null,
             format: ingredient.format ?? null,
             relationship: ingredient.relationship ?? null,
             instance_id: ingredient.instance_id ?? null,
-        });
+        };
+        if (ingredient.digitalSourceType != null) row.digitalSourceType = ingredient.digitalSourceType;
+        result.ingredients.push(row);
     }
 
-    const [code, label2] = getDigitalSourceType(result);
-    result.digital_source_type = { code, label: label2 };
+    if (!result.actions_completeness) result.actions_completeness = null;
+
+    const classified = classifyDigitalSource(result);
+    result.digital_source_type = classified.digital_source_type;
+    result.inferred_hints = classified.inferred_hints;
     return result;
 }
 
@@ -253,6 +261,8 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             author_info: c2paData.author_info,
             thumbnails,
             digital_source_type: c2paData.digital_source_type,
+            inferred_hints: c2paData.inferred_hints || [],
+            actions_completeness: c2paData.actions_completeness ?? null,
         };
         // The trust key exists only when trust anchors were supplied —
         // without them the result shape is identical to the pre-trust one.
@@ -300,6 +310,52 @@ export function verificationLabel(validationState) {
     return 'Not Verified';
 }
 
+function actionsCompleteness(included) {
+    if (included === true) {
+        return {
+            all_actions_included: true,
+            statement: 'The signing software declares that all actions were recorded.',
+        };
+    }
+    if (included === false) {
+        return {
+            all_actions_included: false,
+            statement: 'The signing software declares that some actions were omitted.',
+        };
+    }
+    return {
+        all_actions_included: null,
+        statement: 'The completeness of this history is unknown.',
+    };
+}
+
+function isoStamp(value) {
+    return typeof value === 'string' && value.includes('T') ? value : null;
+}
+
+function personDetails(person, social) {
+    const worksFor = person && person.worksFor;
+    return {
+        name: person && person.name !== undefined ? person.name : 'Unknown',
+        identifier: person ? (person.identifier ?? null) : null,
+        url: person ? (person.url ?? null) : null,
+        sameAs: person ? (person.sameAs ?? []) : [],
+        email: person ? (person.email ?? null) : null,
+        telephone: person ? (person.telephone ?? null) : null,
+        address: person ? (person.address ?? null) : null,
+        jobTitle: person ? (person.jobTitle ?? null) : null,
+        worksFor: worksFor && typeof worksFor === 'object' ? (worksFor.name ?? null) : (worksFor ?? null),
+        social_links: social || {},
+    };
+}
+
+function asPeople(value) {
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object') return [value];
+    if (typeof value === 'string' && value) return [{ name: value }];
+    return [];
+}
+
 export function formatProvenanceForWeb(c2paData) {
     const provenance = [];
     if (!c2paData) return provenance;
@@ -315,7 +371,10 @@ export function formatProvenanceForWeb(c2paData) {
     }
 
     if (sigInfo.time) {
-        provenance.push({ name: 'Issued On', date: formatDatetimeFull(sigInfo.time, true) });
+        const issued = { name: 'Issued On', date: formatDatetimeFull(sigInfo.time, true) };
+        const iso = isoStamp(sigInfo.time);
+        if (iso) issued.date_iso = iso;
+        provenance.push(issued);
 
         const authorInfo = c2paData.author_info || {};
         if ('name' in authorInfo) provenance.push({ name: 'Title', title: authorInfo.name });
@@ -327,30 +386,17 @@ export function formatProvenanceForWeb(c2paData) {
         }
 
         if ('author' in authorInfo) {
-            const authors = authorInfo.author;
-            if (Array.isArray(authors) && authors.length > 0) {
-                const author = authors[0] || {};
-                const worksFor = author.worksFor;
-                const authorData = {
-                    name: author.name !== undefined ? author.name : 'Unknown',
-                    identifier: author.identifier ?? null,
-                    url: author.url ?? null,
-                    sameAs: author.sameAs ?? [],
-                    email: author.email ?? null,
-                    telephone: author.telephone ?? null,
-                    address: author.address ?? null,
-                    jobTitle: author.jobTitle ?? null,
-                    worksFor: worksFor && typeof worksFor === 'object' ? (worksFor.name ?? null) : (worksFor ?? null),
-                    social_links: authorInfo.social_links || {},
-                };
+            const social = authorInfo.social_links || {};
+            for (const author of asPeople(authorInfo.author)) {
+                const authorData = personDetails(author, social);
                 provenance.push({ name: 'Author', author: authorData.name, author_details: authorData });
             }
         }
 
         if ('copyrightHolder' in authorInfo) {
-            const holders = authorInfo.copyrightHolder;
-            if (Array.isArray(holders) && holders.length > 0) {
-                provenance.push({ name: 'Copyright', copyright: (holders[0] || {}).name || 'Unknown' });
+            for (const holder of asPeople(authorInfo.copyrightHolder)) {
+                const name = holder && typeof holder === 'object' ? (holder.name || 'Unknown') : (holder || 'Unknown');
+                provenance.push({ name: 'Copyright', copyright: name });
             }
         }
 
@@ -369,8 +415,20 @@ export function formatProvenanceForWeb(c2paData) {
             software: action.softwareAgent ?? null,
             parameters: action.parameters || {},
         };
-        if (action.when) actionItem.when = formatDatetimeFull(action.when, true);
+        if (action.when) {
+            actionItem.when = formatDatetimeFull(action.when, true);
+            const iso = isoStamp(action.when);
+            if (iso) actionItem.when_iso = iso;
+        }
         provenance.push(actionItem);
+    }
+
+    if (c2paData.actions_completeness && c2paData.actions_completeness.statement) {
+        provenance.push({
+            name: 'History completeness',
+            statement: c2paData.actions_completeness.statement,
+            all_actions_included: c2paData.actions_completeness.all_actions_included,
+        });
     }
 
     provenance.push({

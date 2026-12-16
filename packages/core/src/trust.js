@@ -1,23 +1,34 @@
 // Trust-anchor settings + trust-state resolution.
 //
-// Settings object shape (verified against c2pa-rs / c2pa-web / c2pa-wasm):
-//   { version: 1,
-//     trust:   { trust_anchors: "<concatenated PEM>", trust_config: "<store.cfg>" },
-//     verify:  { verify_trust: true } }
+// Settings object shape:
+//   trust.anchors[] is the c2pa-rs 0.92 form.
+//   trust.trust_anchors is still required by c2pa-wasm 0.11.6 / c2pa-web 0.14.6.
+//   Drop the flat field only after those packages honour anchors[] (verified:
+//   anchors-only makes an ITL-signed fixture Valid instead of Trusted).
 //
 // Two trust profiles exist because the C2PA spec requires validators to
 // distinguish trust via the official C2PA Trust List from trust via the
 // frozen Interim Trust List (ITL). Adobe currently signs from the ITL.
 
+// c2pa-rs 0.92 reads trust.anchors[]. c2pa-wasm 0.11.6 (and the wasm bundled
+// in c2pa-web 0.14.6) ignores anchors[] and still trusts only the flat
+// trust.trust_anchors field — anchors-only drops cloud.jpg from Trusted to
+// Valid. Emit both until those packages move to a wasm that honours anchors[].
 export function buildSettings({ c2pa, itl, config }, profile, { remoteFetch = true } = {}) {
-    const anchors = profile === 'c2pa_and_itl'
+    const pem = profile === 'c2pa_and_itl'
         ? `${c2pa || ''}\n${itl || ''}`
         : (c2pa || '');
+    const anchor = {
+        trust_anchors: pem,
+        trust_uri: 'manifest_system_anchors',
+        trust_kind: 'manifest',
+    };
+    if (config) anchor.trust_config = config;
     return {
-        version: 1,
         trust: {
-            trust_anchors: anchors,
+            trust_anchors: pem,
             trust_config: config || '',
+            anchors: [anchor],
         },
         verify: { verify_trust: true, remote_manifest_fetch: remoteFetch },
     };

@@ -220,6 +220,24 @@ export const VALIDATION_CODES = {
         ['The ingredient manifest or signature was altered.', 'The ingredient assertion references a different signed manifest.']
     ),
 
+    'algorithm.unsupported': entry(
+        'Unsupported signature algorithm',
+        'warning',
+        'The signature uses an algorithm this verifier cannot check, including ML-DSA post-quantum signatures until the engine supports them.',
+        'This is not evidence that the file was tampered with. The verifier refused the algorithm, so the rolled-up status is invalid only because the signature could not be evaluated. Look for validation.unsupported_algorithm.',
+        [
+            'The manifest is signed with ML-DSA or another algorithm c2pa-rs does not implement yet.',
+            'The COSE algorithm header is missing or not one of the algorithms this build accepts.',
+        ]
+    ),
+    'cawg.x509.algorithm.unsupported': entry(
+        'Unsupported CAWG identity algorithm',
+        'warning',
+        'A CAWG identity signature uses an algorithm this verifier cannot check.',
+        'The identity assertion could not be evaluated. This is not, by itself, evidence that the asset bytes were altered.',
+        ['The identity credential uses an algorithm outside the algorithms this build accepts.']
+    ),
+
     'manifest.multipleParents': entry(
         'Manifest has multiple parents',
         'error',
