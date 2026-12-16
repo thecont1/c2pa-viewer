@@ -44,6 +44,10 @@ assert.deepEqual(defaultResult.thumbnails.ingredient_thumbnails, [
 const narrowResult = toApiResult(analysis, { include: ['exif', 'iptc'] });
 assert.equal('thumbnails' in narrowResult, false);
 assert.deepEqual(narrowResult.metadata.iptc, { title: 'Sample' });
+assert.equal(defaultResult.trust.tsa_applied, false);
+assert.deepEqual(defaultResult.trust.trust_list_uris, []);
+assert.deepEqual(defaultResult.trust.warnings, []);
+assert.equal(defaultResult.engine.trust_lists.tsa.sequence_number, null);
 
 for (const [trustState, expected] of [
   ['Trusted', 'trusted'],
@@ -94,4 +98,4 @@ const chainlessResult = toApiResult(chainAnalysis, { include: ['exif'] });
 assert.equal('manifests' in chainlessResult, false);
 assert.equal('ingredient_validation' in chainlessResult, false);
 
-console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, MIME safety, and status mapping pass');
+console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, and status mapping pass');

@@ -8,7 +8,7 @@ use std::io::Cursor;
 use crate::dst::classify_digital_source;
 use crate::format::{format_claim_generator, format_datetime_full};
 use crate::social::extract_social_links;
-use crate::trust::{build_settings_json, has_blocked_remote_url, signer_trust_label, trust_lists_meta, Anchors};
+use crate::trust::{build_settings_json, has_blocked_remote_url, itl_freeze_warnings, signer_trust_label, trust_lists_meta, trust_presentation, Anchors};
 
 pub struct EngineRead {
     pub store: Value,
@@ -1238,11 +1238,18 @@ pub struct C2paOutcome {
 /// readC2paAsset — the full c2pa extraction for one asset.
 pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_profile: &str) -> Result<C2paOutcome, String> {
     let res = read_with_trust_profiles(bytes, mime, anchors, trust_profile).await?;
-    let trust_info = json!({
-        "state": res.state,
-        "basis": res.basis,
+    let state = res.state.clone();
+    let basis = res.basis.clone();
+    let mut trust_info = json!({
+        "state": state,
+        "basis": basis,
         "lists": trust_lists_meta(anchors),
     });
+    if let (Some(obj), Value::Object(presentation)) = (trust_info.as_object_mut(), trust_presentation(anchors, trust_profile)) {
+        for (k, v) in presentation {
+            obj.insert(k, v);
+        }
+    }
 
     let handle = match res.handle {
         None => {
@@ -1273,6 +1280,14 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         }
         Some(d) => d,
     };
+
+    let warnings = itl_freeze_warnings(
+        res.basis.as_deref(),
+        c2pa_data.get("signature_info").and_then(|v| v.get("time")).and_then(|v| v.as_str()),
+    );
+    if let Some(obj) = trust_info.as_object_mut() {
+        obj.insert("warnings".into(), warnings);
+    }
 
     let thumbnails = extract_thumbnails(&manifest, &handle.reader).await;
 

@@ -9,6 +9,7 @@
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EXPECTED_TRUST_CANARY, canaryRowFromTrust, canaryDiffs } from './trust-canary.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GOLDEN = join(ROOT, 'fixtures/golden-container-v2');
@@ -16,13 +17,50 @@ const FIXTURES = join(ROOT, 'fixtures');
 
 async function loadSettingsHeader() {
     const c2pa = await readFile(join(ROOT, 'trust/C2PA-TRUST-LIST.pem'), 'utf8');
+    const tsa = await readFile(join(ROOT, 'trust/C2PA-TSA-TRUST-LIST.pem'), 'utf8');
     const itl = await readFile(join(ROOT, 'trust/ITL-anchors.pem'), 'utf8');
     const config = await readFile(join(ROOT, 'trust/store.cfg'), 'utf8');
     const meta = JSON.parse(await readFile(join(ROOT, 'trust/meta.json'), 'utf8'));
     return JSON.stringify({
-        trust: { c2pa_anchors: c2pa, itl_anchors: itl, trust_config: config },
+        trust: { c2pa_anchors: c2pa, tsa_anchors: tsa, itl_anchors: itl, trust_config: config },
         trust_meta: meta,
     });
+}
+
+
+const TRUST_METADATA_PLACEHOLDER = '<trust-metadata>';
+
+function normalizeTrustBlock(trust) {
+    if (!trust || typeof trust !== 'object') return trust;
+    const out = { ...trust };
+    if (out.lists && typeof out.lists === 'object') {
+        out.lists = { ...out.lists };
+        for (const name of ['c2pa', 'tsa']) {
+            if (!out.lists[name]) continue;
+            out.lists[name] = { ...out.lists[name] };
+            for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) out.lists[name][key] = TRUST_METADATA_PLACEHOLDER;
+        }
+        if (out.lists.itl) out.lists.itl = { ...out.lists.itl, fetched_at: TRUST_METADATA_PLACEHOLDER };
+    }
+    for (const key of ['trust_list_snapshot', 'tsa_list_snapshot']) {
+        if (key in out && out[key] !== null) out[key] = TRUST_METADATA_PLACEHOLDER;
+    }
+    if (Array.isArray(out.trust_list_uris)) {
+        out.trust_list_uris = out.trust_list_uris.map((entry) => entry && typeof entry === 'object'
+            ? { ...entry, uri: TRUST_METADATA_PLACEHOLDER, identifier: entry.identifier === null ? null : TRUST_METADATA_PLACEHOLDER }
+            : entry);
+    }
+    return out;
+}
+
+function normalizeTrustMetadata(value) {
+    if (Array.isArray(value)) return value.map(normalizeTrustMetadata);
+    if (!value || typeof value !== 'object') return value;
+    const out = {};
+    for (const [key, child] of Object.entries(value)) {
+        out[key] = key === 'trust' ? normalizeTrustBlock(child) : normalizeTrustMetadata(child);
+    }
+    return out;
 }
 
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
@@ -79,14 +117,26 @@ const files = mode === 'capture'
 for (const file of files) {
     const goldenPath = join(GOLDEN, `${file}.json`);
     if (mode === 'capture') {
-        const out = await verifyFile(base, settings, file);
+        const out = normalizeTrustMetadata(await verifyFile(base, settings, file));
         await writeFile(goldenPath, JSON.stringify(out, null, 2));
         console.log(`captured ${file}: status ${out.status}`);
     } else if (mode === 'compare') {
         const expected = JSON.parse(await readFile(goldenPath, 'utf8'));
-        const actual = await verifyFile(base, settings, file);
+        const actualRaw = await verifyFile(base, settings, file);
+        const actual = normalizeTrustMetadata(actualRaw);
+        const expectedNormalized = normalizeTrustMetadata(expected);
+        const canaryActual = canaryRowFromTrust(actualRaw.json && actualRaw.json.c2pa && actualRaw.json.c2pa.trust);
+        if (!EXPECTED_TRUST_CANARY[file]) {
+            failures++;
+            console.log(`TRUST-CANARY-DIFF ${file}: no frozen expectation`);
+        } else {
+            for (const diff of canaryDiffs(file, canaryActual, EXPECTED_TRUST_CANARY[file])) {
+                failures++;
+                console.log(`TRUST-CANARY-DIFF ${diff}`);
+            }
+        }
         const a = JSON.stringify(actual);
-        const e = JSON.stringify(expected);
+        const e = JSON.stringify(expectedNormalized);
         if (a === e) {
             console.log(`MATCH ${file}`);
         } else {
@@ -105,7 +155,7 @@ for (const file of files) {
                 }
                 return `${path}: object shape differs`;
             };
-            console.log('  first diff:', flatDiff(actual.json, expected.json, '$'));
+            console.log('  first diff:', flatDiff(actual.json, expectedNormalized.json, '$'));
         }
     }
 }

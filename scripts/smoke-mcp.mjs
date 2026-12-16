@@ -404,6 +404,8 @@ async function main() {
                 r.isError !== true
                 && sc.lists && rest.lists
                 && sc.lists.c2pa && rest.lists.c2pa && sc.lists.c2pa.sha256 === rest.lists.c2pa.sha256
+                && sc.lists.tsa && /^[0-9a-f]{64}$/.test(sc.lists.tsa.sha256 || '')
+                && sc.snapshots && sc.snapshots.tsa_list === rest.snapshots.tsa_list
                 && /^[0-9a-f]{64}$/.test(sc.lists.c2pa.sha256 || ''),
                 `c2pa=${sc.lists && sc.lists.c2pa && String(sc.lists.c2pa.sha256).slice(0, 12)}`);
         }

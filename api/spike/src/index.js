@@ -4,12 +4,14 @@ import { wasmEngine, ensureInit, makeBlob, errMessage, manifestCount } from './e
 
 // Trust lists are bundled as text modules (wrangler `rules`, see wrangler.jsonc).
 import c2paTrustPem from '../../../trust/C2PA-TRUST-LIST.pem';
+import tsaTrustPem from '../../../trust/C2PA-TSA-TRUST-LIST.pem';
 import itlTrustPem from '../../../trust/ITL-anchors.pem';
 import trustConfig from '../../../trust/store.cfg';
 import trustMeta from '../../../trust/meta.json';
 
 const TRUST_ANCHORS = {
   c2pa: c2paTrustPem,
+  tsa: tsaTrustPem,
   itl: itlTrustPem,
   config: trustConfig,
   meta: trustMeta,

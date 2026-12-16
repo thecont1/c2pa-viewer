@@ -135,8 +135,9 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
 
     const trustBlock = c2pa.trust || null;
     const trustLists = (trustBlock && trustBlock.lists) || {
-        c2pa: { commit: null, date: null },
+        c2pa: { commit: null, date: null, sequence_number: null, issued_at: null },
         itl: { fetched_at: null },
+        tsa: { commit: null, date: null, sequence_number: null, issued_at: null },
     };
 
     const out = {
@@ -147,7 +148,14 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
             trust_lists: trustLists,
         },
         status: statusFromTrust(c2pa, validation),
-        trust: { basis: trustBlock ? (trustBlock.basis ?? null) : null },
+        trust: {
+            basis: trustBlock ? (trustBlock.basis ?? null) : null,
+            trust_list_snapshot: trustBlock ? (trustBlock.trust_list_snapshot ?? null) : null,
+            tsa_list_snapshot: trustBlock ? (trustBlock.tsa_list_snapshot ?? null) : null,
+            tsa_applied: trustBlock ? (trustBlock.tsa_applied ?? false) : false,
+            trust_list_uris: trustBlock ? (trustBlock.trust_list_uris ?? []) : [],
+            warnings: trustBlock ? (trustBlock.warnings ?? []) : [],
+        },
         validation: {
             state: validation ? validation.state : null,
             success: (validation && validation.results && validation.results.success) || [],

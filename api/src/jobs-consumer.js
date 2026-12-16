@@ -201,6 +201,7 @@ function trustTransferJson() {
         version: 1,
         trust: {
             c2pa_anchors: TRUST_ANCHORS.c2pa,
+            tsa_anchors: TRUST_ANCHORS.tsa,
             itl_anchors: TRUST_ANCHORS.itl,
             trust_config: TRUST_ANCHORS.config,
         },

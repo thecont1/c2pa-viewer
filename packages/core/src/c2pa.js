@@ -15,7 +15,7 @@
 import { extractSocialLinks } from './social.js';
 import { classifyDigitalSource } from './dst.js';
 import { formatClaimGenerator, formatDatetimeFull } from './format.js';
-import { readWithTrustProfiles, trustListsMeta, signerTrustLabel } from './trust.js';
+import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentation, itlFreezeWarnings } from './trust.js';
 
 export function bytesToBase64(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -669,7 +669,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
     if (anchors) {
         const res = await readWithTrustProfiles(engine, bytes, mime, anchors, trustProfile);
         handle = res.handle;
-        trustInfo = { ...res.trust, lists: trustListsMeta(anchors) };
+        trustInfo = { ...res.trust, lists: trustListsMeta(anchors), ...trustPresentation(anchors, trustProfile) };
     } else {
         handle = await engine.read(bytes, mime, settings);
     }
@@ -697,6 +697,13 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             const empty = emptyC2paResult();
             if (anchors) empty.trust = trustInfo;
             return { result: empty, validation, manifestLabel };
+        }
+
+        if (trustInfo) {
+            trustInfo.warnings = itlFreezeWarnings(
+                trustInfo.basis,
+                c2paData.signature_info && c2paData.signature_info.time
+            );
         }
 
         const thumbnails = await extractThumbnails(manifest, resourceToBytes);

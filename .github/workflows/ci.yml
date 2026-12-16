@@ -85,6 +85,11 @@ jobs:
         with:
           bun-version: 1.4.4
 
+      # parity-container imports the frozen trust-canary table; install the
+      # repo dependencies so that module graph resolves in this job too.
+      - name: Install dependencies
+        run: cd "$GITHUB_WORKSPACE" && bun install --frozen-lockfile
+
       # ubuntu-latest ships rustup with stable Rust — no extra action needed.
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
@@ -102,7 +107,7 @@ jobs:
       - name: Build container (locked)
         run: cargo build --release --locked
 
-      - name: Run golden parity against frozen Node references
+      - name: Run golden parity against v2 container goldens
         working-directory: .
         run: |
           api/container-rs/target/release/c2pa-verify-container &

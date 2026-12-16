@@ -433,6 +433,7 @@ async function loadC2PAMetadataFromApi(uri) {
             ai_disclosure: data.ai_disclosure ?? null,
             linked_resources: data.linked_resources ?? null,
             chain: data.chain || [],
+            trust: data.trust ?? null,
             author_info: data.author_info || null
         };
     } catch (error) {
@@ -534,7 +535,7 @@ function formatActionParameters(parameters) {
     return parts.length > 0 ? parts.join(', ') : null;
 }
 
-function renderC2PAMetadata(provenance, hasC2PA = true) {
+function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null) {
     const provenanceList = document.getElementById('provenanceList');
     const provenanceEmpty = document.getElementById('provenanceEmpty');
     
@@ -603,6 +604,8 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
                 <li class="provenance-item ${item.trust.startsWith('Trusted') ? 'verified' : ''} ${collapsedClass}" ${hiddenClass}>
                     <strong>🔏 Signer Trust</strong>
                     <p>${escHtml(item.trust)}</p>
+                    ${trustInfo && trustInfo.lists && trustInfo.lists.c2pa && trustInfo.lists.c2pa.issued_at ? `<p class="timestamp">Trust list as of ${escHtml(String(trustInfo.lists.c2pa.issued_at).slice(0, 10))}</p>` : ''}
+                    ${((trustInfo && trustInfo.warnings) || []).map(w => `<p class="trust-warning">${escHtml(w.message || '')}</p>`).join('')}
                 </li>
             `;
         } else if (item.verification) {
@@ -1253,7 +1256,7 @@ async function uploadImageFile(file) {
         
         // Render C2PA provenance data from upload response
         if (hasProvenance) {
-            renderC2PAMetadata(metadata.provenance, true);
+            renderC2PAMetadata(metadata.provenance, true, metadata.trust);
         } else {
             renderC2PAMetadata(null, false);
         }
@@ -1407,7 +1410,7 @@ async function init() {
             const c2paData = await loadC2PAMetadataFromApi(params.imageUri);
             if (c2paData && c2paData.provenance && c2paData.provenance.length > 0) {
                 updateC2PAStatus(true, c2paData.provenance.length);
-                renderC2PAMetadata(c2paData.provenance, true);
+                renderC2PAMetadata(c2paData.provenance, true, c2paData.trust);
             } else {
                 updateC2PAStatus(false, 0);
                 renderC2PAMetadata(null, false);

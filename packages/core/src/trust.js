@@ -106,15 +106,109 @@ export function hasBlockedRemoteUrl(bytes) {
     return blocked;
 }
 
+// TSA anchors are vendored and exposed as provenance metadata, but are not
+// applied to verification: c2pa-wasm 0.11.6 cannot consume trust_kind "tsa"
+// anchors (it ignores trust.anchors[]), so the two engines cannot apply them
+// identically (Phase 3 TSA probe).
+export const TSA_APPLIED = false;
+
 // Metadata block surfaced under result.trust.lists.
 export function trustListsMeta(anchors) {
     const meta = (anchors && anchors.meta) || {};
     const lists = meta.lists || {};
     const c2pa = lists.c2pa || {};
     const itl = lists.itl || {};
+    const tsa = lists.tsa || {};
     return {
-        c2pa: { commit: c2pa.commit ?? null, date: c2pa.commit_date ?? null },
+        c2pa: {
+            commit: c2pa.commit ?? null,
+            date: c2pa.commit_date ?? null,
+            sequence_number: c2pa.sequence_number ?? null,
+            issued_at: c2pa.issued_at ?? null,
+        },
         itl: { fetched_at: itl.fetched_at ?? null },
+        tsa: {
+            commit: tsa.commit ?? null,
+            date: tsa.commit_date ?? null,
+            sequence_number: tsa.sequence_number ?? null,
+            issued_at: tsa.issued_at ?? null,
+        },
+    };
+}
+
+export function trustListSnapshot(entry) {
+    return entry && entry.sha256 ? `sha256:${entry.sha256}` : null;
+}
+
+export function pinnedTrustListUri(entry, file) {
+    if (!entry) return null;
+    if (entry.commit) {
+        return `https://raw.githubusercontent.com/c2pa-org/conformance-public/${entry.commit}/trust-list/${file}`;
+    }
+    return entry.source_url ?? null;
+}
+
+function trustListUriEntry(uri, type, identifier) {
+    return { uri, type, identifier };
+}
+
+// C2PA 2.5 trust-list-uri-map entries for the lists consulted by a
+// verification profile. The ITL entry is keyed by profile rather than by the
+// winning basis: the fallback list is part of the verification configuration
+// even when the first C2PA-list read already produced the final verdict.
+export function trustListUris(anchors, profile = 'c2pa_and_itl', tsaApplied = TSA_APPLIED) {
+    const lists = ((anchors && anchors.meta) || {}).lists || {};
+    const out = [
+        trustListUriEntry(
+            pinnedTrustListUri(lists.c2pa, 'C2PA-TRUST-LIST.pem'),
+            'c2pa.trustList',
+            trustListSnapshot(lists.c2pa)
+        ),
+    ];
+    if (tsaApplied) {
+        out.push(trustListUriEntry(
+            pinnedTrustListUri(lists.tsa, 'C2PA-TSA-TRUST-LIST.pem'),
+            'c2pa.tsaTrustList',
+            trustListSnapshot(lists.tsa)
+        ));
+    }
+    if (profile === 'c2pa_and_itl') {
+        out.push(trustListUriEntry(
+            lists.itl && lists.itl.source_url ? lists.itl.source_url : null,
+            'org.contentauthenticity.interimTrustList',
+            trustListSnapshot(lists.itl)
+        ));
+    }
+    return out;
+}
+
+const ITL_FREEZE_TIME = Date.parse('2026-01-01T00:00:00Z');
+
+// Interim Trust List freeze warning. The verdict itself is intentionally
+// unchanged: existing ITL certificates remain valid for legacy support.
+export function itlFreezeWarnings(basis, signedAt) {
+    if (basis !== 'interim_trust_list' || typeof signedAt !== 'string') return [];
+    // Match Rust's RFC3339 parser exactly: a timezone-less date-time is not
+    // treated as a parseable signature time (JS Date.parse would otherwise
+    // interpret it in the local timezone).
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(signedAt)) return [];
+    const signedTime = Date.parse(signedAt);
+    if (!Number.isFinite(signedTime) || signedTime < ITL_FREEZE_TIME) return [];
+    return [{
+        code: 'creds.itl.post_freeze',
+        signed_at: signedAt,
+        message: 'Signed after the Interim Trust List was frozen on 1 January 2026. Trusted for legacy support only.',
+    }];
+}
+
+export function trustPresentation(anchors, profile = 'c2pa_and_itl') {
+    const lists = ((anchors && anchors.meta) || {}).lists || {};
+    return {
+        trust_list_snapshot: trustListSnapshot(lists.c2pa),
+        tsa_list_snapshot: TSA_APPLIED ? trustListSnapshot(lists.tsa) : null,
+        tsa_applied: TSA_APPLIED,
+        trust_list_uris: trustListUris(anchors, profile, TSA_APPLIED),
+        warnings: [],
     };
 }
 

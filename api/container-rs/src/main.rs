@@ -77,6 +77,7 @@ fn parse_anchors(raw: &str) -> Result<Option<Anchors>, String> {
     let trust = transfer.get("trust").cloned().unwrap_or(json!({}));
     Ok(Some(Anchors {
         c2pa: trust.get("c2pa_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        tsa: trust.get("tsa_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         itl: trust.get("itl_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         config: trust.get("trust_config").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         meta: transfer.get("trust_meta").cloned().unwrap_or(json!({})),

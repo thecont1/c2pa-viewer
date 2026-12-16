@@ -179,13 +179,37 @@
     "basis": "interim_trust_list",
     "lists": {
       "c2pa": {
-        "commit": "285d98e4b575198180c1d6404a7ee1a317e04911",
-        "date": "2026-11-20T18:47:23Z"
+        "commit": "<trust-metadata>",
+        "date": "<trust-metadata>",
+        "issued_at": "<trust-metadata>",
+        "sequence_number": "<trust-metadata>"
       },
       "itl": {
-        "fetched_at": "2026-11-24T21:27:29.826Z"
+        "fetched_at": "<trust-metadata>"
+      },
+      "tsa": {
+        "commit": "<trust-metadata>",
+        "date": "<trust-metadata>",
+        "issued_at": "<trust-metadata>",
+        "sequence_number": "<trust-metadata>"
       }
     },
-    "state": "Trusted"
+    "state": "Trusted",
+    "trust_list_snapshot": "<trust-metadata>",
+    "trust_list_uris": [
+      {
+        "identifier": "<trust-metadata>",
+        "type": "c2pa.trustList",
+        "uri": "<trust-metadata>"
+      },
+      {
+        "identifier": "<trust-metadata>",
+        "type": "org.contentauthenticity.interimTrustList",
+        "uri": "<trust-metadata>"
+      }
+    ],
+    "tsa_applied": false,
+    "tsa_list_snapshot": null,
+    "warnings": []
   }
 }

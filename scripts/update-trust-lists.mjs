@@ -3,12 +3,14 @@
 //
 // Sources:
 //   C2PA Trust List : https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem
+//   C2PA TSA List   : https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.pem
 //   Interim TL (ITL): https://contentcredentials.org/trust/anchors.pem
 //   Trust config    : https://contentcredentials.org/trust/store.cfg
 //
 // meta.json records provenance per file (source_url, fetched_at, sha256,
-// cert_count) plus the upstream commit sha/date of the C2PA list resolved via
-// the GitHub commits API for path trust-list/C2PA-TRUST-LIST.pem.
+// cert_count), upstream commit sha/date for the C2PA PEMs, and the ETSI LoTE
+// sequence/issue/next-update metadata from the companion JSON documents (the
+// JSON itself is not vendored).
 //
 // Usage: bun scripts/update-trust-lists.mjs
 
@@ -21,9 +23,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TRUST_DIR = join(ROOT, 'trust');
 
 const C2PA_PEM_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem';
+const TSA_PEM_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.pem';
+const C2PA_LOTE_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.json';
+const TSA_LOTE_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.json';
 const ITL_PEM_URL = 'https://contentcredentials.org/trust/anchors.pem';
 const STORE_CFG_URL = 'https://contentcredentials.org/trust/store.cfg';
-const GH_COMMITS_URL = 'https://api.github.com/repos/c2pa-org/conformance-public/commits?path=trust-list/C2PA-TRUST-LIST.pem&per_page=1';
+const GH_COMMITS_BASE = 'https://api.github.com/repos/c2pa-org/conformance-public/commits?per_page=1';
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const certCount = (text) => (text.match(/-----BEGIN CERTIFICATE-----/g) || []).length;
@@ -34,9 +39,9 @@ async function fetchText(url) {
     return resp.text();
 }
 
-// Latest upstream commit touching the C2PA trust list path.
-async function c2paListCommit() {
-    const resp = await fetch(GH_COMMITS_URL, {
+// Latest upstream commit touching one trust-list path.
+async function listCommit(path) {
+    const resp = await fetch(`${GH_COMMITS_BASE}&path=${encodeURIComponent(path)}`, {
         headers: { 'User-Agent': 'c2pa-viewer-trust-sync', Accept: 'application/vnd.github+json' },
     });
     if (!resp.ok) throw new Error(`GitHub commits API -> HTTP ${resp.status}`);
@@ -51,14 +56,32 @@ async function c2paListCommit() {
 
 const fetchedAt = new Date().toISOString();
 
-const [c2paPem, itlPem, storeCfg, c2paCommit] = await Promise.all([
+async function fetchJson(url) {
+    return JSON.parse(await fetchText(url));
+}
+
+function loteMeta(doc) {
+    const info = doc && doc.LoTE && doc.LoTE.ListAndSchemeInformation ? doc.LoTE.ListAndSchemeInformation : {};
+    return {
+        sequence_number: info.LoTESequenceNumber ?? null,
+        issued_at: info.ListIssueDateTime ?? null,
+        next_update: info.NextUpdate ?? null,
+    };
+}
+
+const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, c2paCommit, tsaCommit] = await Promise.all([
     fetchText(C2PA_PEM_URL),
+    fetchText(TSA_PEM_URL),
+    fetchJson(C2PA_LOTE_URL),
+    fetchJson(TSA_LOTE_URL),
     fetchText(ITL_PEM_URL),
     fetchText(STORE_CFG_URL),
-    c2paListCommit(),
+    listCommit('trust-list/C2PA-TRUST-LIST.pem'),
+    listCommit('trust-list/C2PA-TSA-TRUST-LIST.pem'),
 ]);
 
 writeFileSync(join(TRUST_DIR, 'C2PA-TRUST-LIST.pem'), c2paPem);
+writeFileSync(join(TRUST_DIR, 'C2PA-TSA-TRUST-LIST.pem'), tsaPem);
 writeFileSync(join(TRUST_DIR, 'ITL-anchors.pem'), itlPem);
 writeFileSync(join(TRUST_DIR, 'store.cfg'), storeCfg);
 
@@ -72,6 +95,16 @@ const meta = {
             cert_count: certCount(c2paPem),
             commit: c2paCommit.commit,
             commit_date: c2paCommit.commit_date,
+            ...loteMeta(c2paLote),
+        },
+        tsa: {
+            source_url: TSA_PEM_URL,
+            fetched_at: fetchedAt,
+            sha256: sha256(Buffer.from(tsaPem, 'utf8')),
+            cert_count: certCount(tsaPem),
+            commit: tsaCommit.commit,
+            commit_date: tsaCommit.commit_date,
+            ...loteMeta(tsaLote),
         },
         itl: {
             source_url: ITL_PEM_URL,
@@ -91,5 +124,6 @@ writeFileSync(join(TRUST_DIR, 'meta.json'), JSON.stringify(meta, null, 2) + '\n'
 
 console.log(`trust lists refreshed at ${fetchedAt}`);
 console.log(`  c2pa : ${meta.lists.c2pa.cert_count} certs, ${c2paPem.length} bytes, commit ${c2paCommit.commit} (${c2paCommit.commit_date})`);
+console.log(`  tsa  : ${meta.lists.tsa.cert_count} certs, ${tsaPem.length} bytes, commit ${tsaCommit.commit} (${tsaCommit.commit_date})`);
 console.log(`  itl  : ${meta.lists.itl.cert_count} certs, ${itlPem.length} bytes`);
 console.log(`  cfg  : ${storeCfg.length} bytes`);

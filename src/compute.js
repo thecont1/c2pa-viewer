@@ -117,13 +117,14 @@ function getTrustAnchors() {
         // Fail loudly: a missing/corrupt trust list must surface as an init
         // error, never silently degrade to untrusted verification.
         _trustPromise = (async () => {
-            const [c2pa, itl, config, metaText] = await Promise.all([
+            const [c2pa, tsa, itl, config, metaText] = await Promise.all([
                 fetchText('C2PA-TRUST-LIST.pem'),
+                fetchText('C2PA-TSA-TRUST-LIST.pem'),
                 fetchText('ITL-anchors.pem'),
                 fetchText('store.cfg'),
                 fetchText('meta.json'),
             ]);
-            return { c2pa, itl, config, meta: JSON.parse(metaText) };
+            return { c2pa, tsa, itl, config, meta: JSON.parse(metaText) };
         })().catch((err) => {
             _trustPromise = null;
             throw err;
@@ -276,6 +277,7 @@ export async function uploadMetadata(file) {
         linked_resources: c2pa.linked_resources ?? null,
         identity: c2pa.identity ?? null,
         chain: c2pa.chain || [],
+        trust: c2pa.trust ?? null,
         author_info: c2pa.c2pa_data ? c2pa.author_info : {},
         image_data: `data:${imageMime(format)};base64,${bytesToBase64(bytes)}`,
     };

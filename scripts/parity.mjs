@@ -58,7 +58,9 @@ function sortValue(v) {
   return v;
 }
 
-// Replace timezone-formatted provenance date/when strings with a token.
+// Replace timezone-formatted provenance date/when strings with a token, plus
+// trust-list metadata derived from trust/meta.json rather than fixture bytes
+// (the exact derivation is covered by scripts/trust-snapshot-test.mjs).
 // Mutates in place; returns nothing.
 function normalizeVolatile(value) {
   const walk = (node) => {
@@ -71,6 +73,27 @@ function normalizeVolatile(value) {
             if (typeof item[k] === 'string') item[k] = '<volatile-tz>';
           }
         }
+      }
+    }
+    if (node.trust && typeof node.trust === 'object') {
+      const trust = node.trust;
+      for (const key of ['trust_list_snapshot', 'tsa_list_snapshot']) {
+        if (trust[key] !== null && trust[key] !== undefined) trust[key] = '<trust-metadata>';
+      }
+      if (Array.isArray(trust.trust_list_uris)) {
+        for (const entry of trust.trust_list_uris) {
+          if (entry && typeof entry === 'object') {
+            entry.uri = '<trust-metadata>';
+            if (entry.identifier !== null) entry.identifier = '<trust-metadata>';
+          }
+        }
+      }
+      if (trust.lists && typeof trust.lists === 'object') {
+        for (const name of ['c2pa', 'tsa']) {
+          if (!trust.lists[name]) continue;
+          for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) trust.lists[name][key] = '<trust-metadata>';
+        }
+        if (trust.lists.itl) trust.lists.itl.fetched_at = '<trust-metadata>';
       }
     }
     for (const v of Object.values(node)) walk(v);

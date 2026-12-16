@@ -12,9 +12,51 @@
 // VOLATILE: paths that may legitimately differ between runs. Keep this list
 // minimal — every entry must be justified here.
 const VOLATILE = [
-  // (empty — all captured fields are derived from fixture bytes and fixed
-  //  server origin; if a diff shows up here, investigate before adding)
+  '$.trust.lists.c2pa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  '$.trust.lists.tsa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  '$.trust.lists.itl', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  '$.trust.trust_list_snapshot', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  '$.trust.tsa_list_snapshot', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  '$.trust.trust_list_uris', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  // uploadMetadata nests the same trust block under the filename key.
+  '$.C.jpg.trust.lists.c2pa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
+  '$.DSCF9243.jpg.trust.lists.c2pa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
 ];
+
+const TRUST_METADATA_PLACEHOLDER = '<trust-metadata>';
+
+function normalizeTrustBlock(trust) {
+  if (!trust || typeof trust !== 'object') return trust;
+  const out = { ...trust };
+  if (out.lists && typeof out.lists === 'object') {
+    out.lists = { ...out.lists };
+    for (const name of ['c2pa', 'tsa']) {
+      if (!out.lists[name]) continue;
+      out.lists[name] = { ...out.lists[name] };
+      for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) out.lists[name][key] = TRUST_METADATA_PLACEHOLDER;
+    }
+    if (out.lists.itl) out.lists.itl = { ...out.lists.itl, fetched_at: TRUST_METADATA_PLACEHOLDER };
+  }
+  for (const key of ['trust_list_snapshot', 'tsa_list_snapshot']) {
+    if (key in out && out[key] !== null) out[key] = TRUST_METADATA_PLACEHOLDER;
+  }
+  if (Array.isArray(out.trust_list_uris)) {
+    out.trust_list_uris = out.trust_list_uris.map((entry) => entry && typeof entry === 'object'
+      ? { ...entry, uri: TRUST_METADATA_PLACEHOLDER, identifier: entry.identifier === null ? null : TRUST_METADATA_PLACEHOLDER }
+      : entry);
+  }
+  return out;
+}
+
+function normalizeTrustMetadata(value) {
+  if (Array.isArray(value)) return value.map(normalizeTrustMetadata);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, child] of Object.entries(value)) {
+    out[key] = key === 'trust' ? normalizeTrustBlock(child) : normalizeTrustMetadata(child);
+  }
+  return out;
+}
 
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
@@ -190,7 +232,7 @@ async function main() {
       const fileName = key.slice(0, idx);
       const fnName = key.slice(idx + 1);
       const p = goldenPath(fileName, fnName);
-      writeFileSync(p, JSON.stringify(sortValue(value), null, 2) + '\n');
+      writeFileSync(p, JSON.stringify(sortValue(normalizeTrustMetadata(value)), null, 2) + '\n');
       console.log(`wrote ${p}`);
     }
     console.log(`\ncaptured ${entries.length} golden files in fixtures/golden-v2/`);
@@ -209,7 +251,7 @@ async function main() {
       continue;
     }
     const stored = JSON.parse(readFileSync(p, 'utf8'));
-    const diffs = diffTrees(sortValue(stored), sortValue(value));
+    const diffs = diffTrees(sortValue(normalizeTrustMetadata(stored)), sortValue(normalizeTrustMetadata(value)));
     // filter volatile paths
     const real = diffs.filter((d) => !VOLATILE.some((v) => d.startsWith(v)));
     if (real.length) {

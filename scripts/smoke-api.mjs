@@ -641,13 +641,20 @@ async function main() {
                 const lists = r1.json && r1.json.lists ? r1.json.lists : {};
                 const pairs = [
                     ['c2pa', digest('C2PA-TRUST-LIST.pem'), lists.c2pa && lists.c2pa.sha256],
+                    ['tsa', digest('C2PA-TSA-TRUST-LIST.pem'), lists.tsa && lists.tsa.sha256],
                     ['itl', digest('ITL-anchors.pem'), lists.itl && lists.itl.sha256],
                     ['config', digest('store.cfg'), lists.config && lists.config.sha256],
                 ];
                 const mismatches = pairs.filter(([, local, published]) => local !== published);
-                row('/v1/trust-lists digests match the bundled trust files (c2pa, itl, config)',
+                row('/v1/trust-lists digests match the bundled trust files (c2pa, tsa, itl, config)',
                     mismatches.length === 0,
                     mismatches.map(([n, l, p]) => `${n}: local=${String(l).slice(0, 12)} published=${String(p).slice(0, 12)}`).join(' '));
+                row('/v1/trust-lists snapshots use sha256:<pem digest>',
+                    r1.json.snapshots
+                    && r1.json.snapshots.trust_list === `sha256:${digest('C2PA-TRUST-LIST.pem')}`
+                    && r1.json.snapshots.tsa_list === `sha256:${digest('C2PA-TSA-TRUST-LIST.pem')}`
+                    && r1.json.snapshots.itl === `sha256:${digest('ITL-anchors.pem')}`,
+                    `snapshots=${JSON.stringify(r1.json.snapshots)}`);
             }
 
             const r2 = await req('GET', `${BASE_A}/v1/openapi.json`);

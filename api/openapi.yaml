@@ -134,7 +134,7 @@ paths:
                 valid_untrusted:
                   summary: C.jpg — valid signature, signer not on a trust list
                   # Real toApiResult output for fixtures/C.jpg (engine
-                  # c2pa-wasm 0.11.6, trust lists as of 2026-11-24).
+                  # c2pa-wasm 0.11.6, trust lists as of 2026-12-16).
                   value:
                     id: ver_b0bd686b-4bff-4df1-820e-5cf20c11457d
                     engine:
@@ -142,13 +142,31 @@ paths:
                       version: "0.11.6"
                       trust_lists:
                         c2pa:
-                          commit: 285d98e4b575198180c1d6404a7ee1a317e04911
-                          date: "2026-11-20T18:47:23Z"
+                          commit: c68494b5954bcd19ec528d092377665ae9f62879
+                          date: "2026-11-26T01:19:43Z"
+                          sequence_number: 8
+                          issued_at: "2026-11-26T00:12:13Z"
                         itl:
-                          fetched_at: "2026-11-24T21:27:29.826Z"
+                          fetched_at: "2026-12-16T14:22:22.124Z"
+                        tsa:
+                          commit: 64b3f9c8ebb95d2b73557aea25172d694db67c1e
+                          date: "2026-11-04T17:09:28Z"
+                          sequence_number: 5
+                          issued_at: "2026-11-25T22:51:08Z"
                     status: valid_untrusted
                     trust:
                       basis: none
+                      trust_list_snapshot: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                      tsa_list_snapshot: null
+                      tsa_applied: false
+                      trust_list_uris:
+                        - uri: https://raw.githubusercontent.com/c2pa-org/conformance-public/c68494b5954bcd19ec528d092377665ae9f62879/trust-list/C2PA-TRUST-LIST.pem
+                          type: c2pa.trustList
+                          identifier: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                        - uri: https://contentcredentials.org/trust/anchors.pem
+                          type: org.contentauthenticity.interimTrustList
+                          identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
+                      warnings: []
                     validation:
                       state: Valid
                       success:
@@ -290,13 +308,34 @@ paths:
                       version: "0.11.6"
                       trust_lists:
                         c2pa:
-                          commit: 285d98e4b575198180c1d6404a7ee1a317e04911
-                          date: "2026-11-20T18:47:23Z"
+                          commit: c68494b5954bcd19ec528d092377665ae9f62879
+                          date: "2026-11-26T01:19:43Z"
+                          sequence_number: 8
+                          issued_at: "2026-11-26T00:12:13Z"
                         itl:
-                          fetched_at: "2026-11-24T21:27:29.826Z"
+                          fetched_at: "2026-12-16T14:22:22.124Z"
+                        tsa:
+                          commit: 64b3f9c8ebb95d2b73557aea25172d694db67c1e
+                          date: "2026-11-04T17:09:28Z"
+                          sequence_number: 5
+                          issued_at: "2026-11-25T22:51:08Z"
                     status: trusted
                     trust:
                       basis: interim_trust_list
+                      trust_list_snapshot: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                      tsa_list_snapshot: null
+                      tsa_applied: false
+                      trust_list_uris:
+                        - uri: https://raw.githubusercontent.com/c2pa-org/conformance-public/c68494b5954bcd19ec528d092377665ae9f62879/trust-list/C2PA-TRUST-LIST.pem
+                          type: c2pa.trustList
+                          identifier: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                        - uri: https://contentcredentials.org/trust/anchors.pem
+                          type: org.contentauthenticity.interimTrustList
+                          identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
+                      warnings:
+                        - code: creds.itl.post_freeze
+                          signed_at: "2026-01-06T10:48:19+00:00"
+                          message: Signed after the Interim Trust List was frozen on 1 January 2026. Trusted for legacy support only.
                     validation:
                       state: Trusted
                       success:
@@ -685,7 +724,7 @@ paths:
     get:
       tags: [trust]
       summary: Active trust lists and their provenance
-      description: Mirrors `trust/meta.json` — which C2PA Trust List commit and ITL snapshot produced the verdicts.
+      description: Mirrors `trust/meta.json` — which C2PA Trust List, TSA list, and ITL snapshot produced the verdicts.
       operationId: getTrustLists
       security: []
       responses:
@@ -696,24 +735,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/TrustLists'
               example:
-                fetched_at: "2026-11-24T21:27:29.826Z"
+                fetched_at: "2026-12-16T14:22:22.124Z"
                 lists:
                   c2pa:
-                    source_url: https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem
-                    fetched_at: "2026-11-24T21:27:29.826Z"
-                    sha256: 859f422cf4744a45de6f073b258d76381c91a9624c10aaa40543c19c1f124e13
-                    cert_count: 36
-                    commit: 285d98e4b575198180c1d6404a7ee1a317e04911
-                    commit_date: "2026-11-20T18:47:23Z"
+                    source_url: "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
+                    sha256: 62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                    cert_count: 34
+                    commit: c68494b5954bcd19ec528d092377665ae9f62879
+                    commit_date: "2026-11-26T01:19:43Z"
+                    sequence_number: 8
+                    issued_at: "2026-11-26T00:12:13Z"
+                    next_update: "2027-02-24T00:12:13Z"
+                  tsa:
+                    source_url: "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.pem"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
+                    sha256: eca8347ee71e31d226e00c85b15aca356116fefe6c26ed8c0ee1f954115b1990
+                    cert_count: 24
+                    commit: 64b3f9c8ebb95d2b73557aea25172d694db67c1e
+                    commit_date: "2026-11-04T17:09:28Z"
+                    sequence_number: 5
+                    issued_at: "2026-11-25T22:51:08Z"
+                    next_update: "2027-02-23T22:51:08Z"
                   itl:
                     source_url: https://contentcredentials.org/trust/anchors.pem
-                    fetched_at: "2026-11-24T21:27:29.826Z"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
                     sha256: db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
                     cert_count: 27
                   config:
                     source_url: https://contentcredentials.org/trust/store.cfg
-                    fetched_at: "2026-11-24T21:27:29.826Z"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
                     sha256: 1044c30a906b0c9cbe28b4a4c0002ca56a718f0ae22b9af83238543a07d0e718
+                snapshots:
+                  trust_list: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                  tsa_list: sha256:eca8347ee71e31d226e00c85b15aca356116fefe6c26ed8c0ee1f954115b1990
+                  itl: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1280,12 +1336,22 @@ components:
                   properties:
                     commit: { type: [string, 'null'], description: Upstream commit sha of the C2PA Trust List. }
                     date: { type: [string, 'null'], description: Commit date of that revision. }
+                    sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                    issued_at: { type: [string, 'null'], format: date-time, description: ETSI LoTE issue time. }
                 itl:
                   type: object
                   required: [fetched_at]
                   additionalProperties: false
                   properties:
                     fetched_at: { type: [string, 'null'], description: Fetch timestamp of the ITL snapshot. }
+                tsa:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    commit: { type: [string, 'null'], description: Upstream commit sha of the C2PA TSA Trust List. }
+                    date: { type: [string, 'null'], description: Commit date of that revision. }
+                    sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                    issued_at: { type: [string, 'null'], format: date-time, description: ETSI LoTE issue time. }
         status:
           type: string
           enum: [trusted, valid_untrusted, invalid, no_manifest]
@@ -1302,6 +1368,37 @@ components:
               type: [string, 'null']
               enum: [c2pa_trust_list, interim_trust_list, none, null]
               description: Which list produced trust, `none` when valid-but-untrusted, null when not evaluated.
+            trust_list_snapshot:
+              type: [string, 'null']
+              description: C2PA Trust List snapshot identifier, `sha256:<hex of vendored PEM bytes>`.
+            tsa_list_snapshot:
+              type: [string, 'null']
+              description: TSA list snapshot identifier when TSA anchors were applied; otherwise null.
+            tsa_applied:
+              type: boolean
+              description: Whether the vendored TSA trust list was applied to verification.
+            trust_list_uris:
+              type: array
+              description: C2PA trust-list-uri-map entries for lists consulted by this verification.
+              items:
+                type: object
+                required: [uri, type, identifier]
+                additionalProperties: false
+                properties:
+                  uri: { type: [string, 'null'], format: uri }
+                  type: { type: string }
+                  identifier: { type: [string, 'null'] }
+            warnings:
+              type: array
+              description: Non-verdict-changing trust warnings.
+              items:
+                type: object
+                required: [code, signed_at, message]
+                additionalProperties: false
+                properties:
+                  code: { type: string }
+                  signed_at: { type: string }
+                  message: { type: string }
         validation:
           type: object
           required: [state, success, informational, failure]
@@ -1809,6 +1906,22 @@ components:
                 cert_count: { type: integer }
                 commit: { type: string, description: Upstream git commit sha. }
                 commit_date: { type: string, format: date-time }
+                sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                issued_at: { type: [string, 'null'], format: date-time }
+                next_update: { type: [string, 'null'], format: date-time }
+            tsa:
+              type: object
+              additionalProperties: false
+              properties:
+                source_url: { type: string, format: uri }
+                fetched_at: { type: string, format: date-time }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                cert_count: { type: integer }
+                commit: { type: [string, 'null'], description: Upstream git commit sha. }
+                commit_date: { type: [string, 'null'], format: date-time }
+                sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                issued_at: { type: [string, 'null'], format: date-time }
+                next_update: { type: [string, 'null'], format: date-time }
             itl:
               type: object
               required: [source_url, fetched_at, sha256, cert_count]
@@ -1826,6 +1939,14 @@ components:
                 source_url: { type: string, format: uri }
                 fetched_at: { type: string, format: date-time }
                 sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        snapshots:
+          type: object
+          additionalProperties: false
+          description: Snapshot identifiers (`sha256:<hex of vendored PEM bytes>`) for the vendored lists.
+          properties:
+            trust_list: { type: [string, 'null'] }
+            tsa_list: { type: [string, 'null'] }
+            itl: { type: [string, 'null'] }
     Problem:
       type: object
       required: [type, title, status, code]

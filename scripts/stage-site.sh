@@ -36,7 +36,7 @@ cp functions/api/img.js .deploy-stage/functions/api/img.js
 # resolve inside the staged tree (verified with `wrangler pages dev`).
 cp packages/core/src/ssrf.js .deploy-stage/packages/core/src/ssrf.js
 cp vendor/c2pa_bg.wasm .deploy-stage/app/vendor/c2pa_bg.wasm
-cp trust/C2PA-TRUST-LIST.pem trust/ITL-anchors.pem trust/store.cfg trust/meta.json \
+cp trust/C2PA-TRUST-LIST.pem trust/C2PA-TSA-TRUST-LIST.pem trust/ITL-anchors.pem trust/store.cfg trust/meta.json \
    .deploy-stage/app/vendor/trust/
 
 echo "Staged $(find .deploy-stage -type f | wc -l | tr -d ' ') files in .deploy-stage/"
