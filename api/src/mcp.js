@@ -22,6 +22,7 @@ import {
 } from './verify.js';
 import { fetchAsset } from './urlfetch.js';
 import { explainValidationCode } from './validation-codes.js';
+import { explainVerdict } from './verdict-explanation.js';
 import { trustListsPayload } from './trust-info.js';
 import { createJobRecord, getJobRow, jobPayload, ResultExpiredError } from './jobs.js';
 
@@ -336,11 +337,19 @@ function createServer(context) {
         'verify_image_detailed',
         {
             title: 'Verify image provenance (detailed)',
-            description: 'Verify C2PA provenance for one image and return the full VerifyResult object, equivalent to POST /v1/verify on the REST API. Use this only when the compact trust card is insufficient.',
+            description: 'Verify C2PA provenance for one image and return the full VerifyResult object, equivalent to POST /v1/verify on the REST API, plus verdict_explanation: the reasoning path behind the verdict (which signature validated, whether the asset still matches its signed hash, which trust list snapshot matched, which ingredient or revocation check failed, and the AI involvement evidence). Use this only when the compact trust card is insufficient.',
             inputSchema: verifyDetailedInputSchema,
             outputSchema: verifyResultOutputSchema,
         },
-        async (args) => jsonResult(await runMeteredVerification(args, context, args.include)),
+        async (args) => {
+            const result = await runMeteredVerification(args, context, args.include);
+            // Additive MCP-only field: the REST VerifyResult schema is frozen
+            // (additionalProperties: false), but agents consuming the detailed
+            // tool get the interpretation, not just the raw buckets.
+            const explanation = explainVerdict(result);
+            if (explanation) result.verdict_explanation = explanation;
+            return jsonResult(result);
+        },
     );
 
     server.registerTool(
@@ -374,7 +383,7 @@ function createServer(context) {
         'get_verification_job',
         {
             title: 'Get asynchronous verification job status',
-            description: 'Fetch one owned asynchronous verification job by job_id. Succeeded jobs include the full VerifyResult; failed jobs include the terminal problem+json object. Jobs owned by other API keys are indistinguishable from missing jobs.',
+            description: 'Fetch one owned asynchronous verification job by job_id. Succeeded jobs include the full VerifyResult with verdict_explanation (the reasoning path behind the verdict); failed jobs include the terminal problem+json object. Jobs owned by other API keys are indistinguishable from missing jobs.',
             inputSchema: z.strictObject({
                 job_id: z.string().min(1).describe('Job id returned by submit_verification_job or POST /v1/jobs.'),
             }),
@@ -384,7 +393,16 @@ function createServer(context) {
             const row = await getJobRow(context.env.DB, jobId);
             if (!row || row.key_id !== context.keyRow.id) throw toolInputError('Job not found.');
             try {
-                return jsonResult(await jobPayload(context.env, row));
+                const payload = await jobPayload(context.env, row);
+                // Same reasoning-path enrichment as verify_image_detailed.
+                // Only full-format results carry the VerifyResult shape the
+                // explanation derives from; mini/crjson job results pass
+                // through untouched.
+                if (payload && payload.result && typeof payload.result === 'object') {
+                    const explanation = explainVerdict(payload.result);
+                    if (explanation) payload.result.verdict_explanation = explanation;
+                }
+                return jsonResult(payload);
             } catch (e) {
                 if (e instanceof ResultExpiredError) {
                     throw toolInputError('The verification result for this job has expired. Results are retained for 7 days after completion; the job record itself is kept for audit.');

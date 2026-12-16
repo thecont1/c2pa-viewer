@@ -1,0 +1,180 @@
+// verdict-explanation-test.mjs — regression for the MCP reasoning-path builder.
+//
+// Synthetic VerifyResult inputs exercise each branch: the trusted/untrusted/
+// invalid/no_manifest verdicts, the signature-valid-but-binding-broken
+// distinction (the central nuance), chain parents, revocation states and AI
+// evidence. Run directly or through `bun run test`.
+
+import { explainVerdict } from '../api/src/verdict-explanation.js';
+
+let failures = 0;
+function check(name, cond, detail = '') {
+    console.log(`${cond ? 'pass' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`);
+    if (!cond) failures++;
+}
+
+function entry(code, explanation = null, url = null) {
+    return { code, explanation: explanation || code, ...(url ? { url } : {}) };
+}
+
+function baseResult(overrides = {}) {
+    return {
+        id: 'ver_test',
+        status: 'valid_untrusted',
+        trust: { basis: 'none', trust_list_snapshot: 'sha256:abc', tsa_list_snapshot: null, tsa_applied: false, warnings: [] },
+        validation: {
+            state: 'Valid',
+            success: [
+                entry('claimSignature.validated'),
+                entry('claimSignature.insideValidity'),
+                entry('assertion.dataHash.match'),
+                entry('assertion.hashedURI.match'),
+                entry('timeStamp.validated'),
+                entry('timeStamp.trusted'),
+            ],
+            failure: [entry('signingCredential.untrusted')],
+            informational: [],
+        },
+        active_manifest: {
+            label: 'urn:test',
+            signer: { common_name: 'Test Signer', issuer: 'Test CA', signed_at: '2024-01-01T00:00:00Z' },
+            revocation: { status: 'not_checked', detail_codes: [] },
+            ai_disclosure: null,
+            conforming_product: null,
+        },
+        provenance: [],
+        metadata: {},
+        asset: { sha256: 'x', mime: 'image/jpeg', bytes: 1 },
+        ...overrides,
+    };
+}
+
+// — valid untrusted baseline —
+{
+    const ex = explainVerdict(baseResult());
+    check('baseline verdict mirrors status', ex.verdict === 'valid_untrusted');
+    check('baseline claim_signature passes', ex.checks.find((c) => c.check === 'claim_signature').outcome === 'pass');
+    check('baseline asset_binding passes', ex.checks.find((c) => c.check === 'asset_binding').outcome === 'pass');
+    check('baseline signer_trust fails with untrusted cred', ex.checks.find((c) => c.check === 'signer_trust').outcome === 'fail');
+    check('baseline summary explains untrusted', /valid but untrusted/i.test(ex.summary));
+    check('baseline revocation not_checked', ex.checks.find((c) => c.check === 'revocation').outcome === 'not_checked');
+    check('baseline single manifest ingredients not_applicable',
+        ex.checks.find((c) => c.check === 'ingredients').outcome === 'not_applicable'
+            || ex.checks.find((c) => c.check === 'ingredients').outcome === 'not_checked');
+    check('failures carry curated severity', ex.validation_failures[0].severity === 'warning' || ex.validation_failures[0].severity === 'error',
+        `severity=${ex.validation_failures[0].severity}`);
+}
+
+// — trusted —
+{
+    const r = baseResult({
+        status: 'trusted',
+        trust: { basis: 'interim_trust_list', trust_list_snapshot: 'sha256:abc', tsa_list_snapshot: null, tsa_applied: false, warnings: [] },
+    });
+    r.validation.success.push(entry('signingCredential.trusted'));
+    r.validation.failure = [];
+    const ex = explainVerdict(r);
+    const trust = ex.checks.find((c) => c.check === 'signer_trust');
+    check('trusted signer_trust passes', trust.outcome === 'pass');
+    check('trusted matched_list is interim', trust.matched_list === 'interim_trust_list');
+    check('trusted summary says trusted', /^Trusted:/.test(ex.summary));
+}
+
+// — tampered: signature valid but binding broken (the central nuance) —
+{
+    const r = baseResult({ status: 'invalid' });
+    r.validation.success = r.validation.success.filter((e) => e.code !== 'assertion.dataHash.match');
+    r.validation.failure.push(entry('assertion.dataHash.mismatch'));
+    const ex = explainVerdict(r);
+    check('tampered claim_signature still passes', ex.checks.find((c) => c.check === 'claim_signature').outcome === 'pass');
+    check('tampered asset_binding fails', ex.checks.find((c) => c.check === 'asset_binding').outcome === 'fail');
+    check('tampered summary names modification after signing', /modified after signing/.test(ex.summary), ex.summary.slice(0, 80));
+    check('tampered summary does not blame ingredients', !/ingredient/i.test(ex.summary));
+}
+
+// — no manifest —
+{
+    const r = baseResult({ status: 'no_manifest', active_manifest: null, validation: { state: 'Invalid', success: [], failure: [], informational: [] } });
+    const ex = explainVerdict(r);
+    check('no_manifest manifest check fails', ex.checks.find((c) => c.check === 'manifest_present').outcome === 'fail');
+    check('no_manifest other checks not_applicable', ex.checks.find((c) => c.check === 'claim_signature').outcome === 'not_applicable');
+    check('no_manifest summary explains absence', /No signed provenance/.test(ex.summary));
+}
+
+// — chain with invalid parent —
+{
+    const r = baseResult();
+    r.manifests = [
+        { label: 'urn:active', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+        { label: 'urn:parent', signature: 'invalid', signer_trust: 'untrusted', failure_codes: ['claimSignature.mismatch'] },
+    ];
+    r.ingredient_validation = [{ success: [], failure: [entry('ingredient.manifest.invalid')] }];
+    const ex = explainVerdict(r);
+    const ing = ex.checks.find((c) => c.check === 'ingredients');
+    check('chain invalid parent → ingredients fail', ing.outcome === 'fail');
+    check('chain fail detail mentions parent', /parent/i.test(ing.detail));
+}
+
+// — chain all valid —
+{
+    const r = baseResult();
+    r.manifests = [
+        { label: 'urn:active', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+        { label: 'urn:parent', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+    ];
+    r.ingredient_validation = [{ success: [entry('ingredient.manifest.validated')], failure: [] }];
+    const ex = explainVerdict(r);
+    check('chain valid parents → ingredients pass', ex.checks.find((c) => c.check === 'ingredients').outcome === 'pass');
+}
+
+// — revocation states —
+{
+    for (const [status, expected] of [['revoked', 'fail'], ['not_revoked', 'pass'], ['unknown', 'not_checked']]) {
+        const r = baseResult();
+        r.active_manifest.revocation = { status, detail_codes: [] };
+        const ex = explainVerdict(r);
+        check(`revocation ${status} → ${expected}`, ex.checks.find((c) => c.check === 'revocation').outcome === expected);
+    }
+    const r = baseResult();
+    r.active_manifest.revocation = { status: 'revoked', detail_codes: [] };
+    const ex = explainVerdict(r);
+    check('revoked detail says revoked plainly', /REVOKED/.test(ex.checks.find((c) => c.check === 'revocation').detail));
+}
+
+// — AI evidence —
+{
+    const r = baseResult();
+    r.active_manifest.ai_disclosure = {
+        disclosures: [{ label: 'c2pa.ai-disclosure', model_name: 'Firefly v2' }],
+        questions: {
+            original_generated: { answer: 'yes', basis: 'signed_action' },
+            subsequent_ai_edits: { answer: 'no' },
+        },
+    };
+    const ex = explainVerdict(r);
+    check('ai evidence summary names generation', /originally AI-generated/.test(ex.ai_evidence.summary));
+    check('ai evidence names the model', /Firefly v2/.test(ex.ai_evidence.summary));
+    check('ai evidence flagged as declaration not detection', /declaration, not an independent detection/.test(ex.ai_evidence.summary));
+}
+{
+    const r = baseResult();
+    r.active_manifest.ai_disclosure = { disclosures: [], questions: {} };
+    const ex = explainVerdict(r);
+    check('empty disclosure → honest no-evidence line', /no signed AI involvement evidence/.test(ex.ai_evidence.summary));
+}
+
+// — non-verify shapes pass through as null —
+check('null input → null', explainVerdict(null) === null);
+check('mini-shaped input → null', explainVerdict({ status: 'Unverified', trust: {} }) === null);
+check('crjson-shaped input → null', explainVerdict({ '@context': {}, manifests: [] }) === null);
+
+// — conforming product passthrough —
+{
+    const r = baseResult();
+    r.active_manifest.conforming_product = { name: 'Pixel Camera', organization: 'Google LLC', assurance_level: 2 };
+    const ex = explainVerdict(r);
+    check('conforming product passes through', ex.conforming_product && ex.conforming_product.name === 'Pixel Camera');
+}
+
+console.log(failures ? `\nverdict-explanation: ${failures} FAILURES` : '\nverdict-explanation: all pass');
+process.exit(failures ? 1 : 0);

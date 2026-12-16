@@ -323,17 +323,45 @@ async function main() {
         }
 
         // -- detailed output validates against the REST VerifyResult schema --
+        // verdict_explanation is the MCP-only additive reasoning path; the
+        // strict REST schema (additionalProperties: false) is validated on
+        // the object minus that field, and the field itself is checked for
+        // the reasoning-path contract.
         {
             const r = await client.callTool({
                 name: 'verify_image_detailed',
                 arguments: { url: urlFor('C.jpg'), include: ['exif', 'iptc'], strip_gps: true },
             });
             const sc = r.structuredContent;
+            const { verdict_explanation: ve, ...rest } = sc || {};
             row('verify_image_detailed structuredContent validates as VerifyResult',
-                r.isError !== true && !!sc && validateVerifyResult(sc) === true,
-                `status=${sc && sc.status}${sc && !validateVerifyResult(sc) ? ` schema=${schemaErrors(validateVerifyResult)}` : ''}`);
+                r.isError !== true && !!sc && validateVerifyResult(rest) === true,
+                `status=${sc && sc.status}${sc && !validateVerifyResult(rest) ? ` schema=${schemaErrors(validateVerifyResult)}` : ''}`);
             row('verify_image_detailed text mirrors structuredContent JSON',
                 !!sc && JSON.stringify(JSON.parse(textOf(r))) === JSON.stringify(sc));
+            row('verify_image_detailed carries verdict_explanation reasoning path',
+                !!ve && ve.verdict === 'valid_untrusted'
+                    && Array.isArray(ve.checks) && ve.checks.length >= 7
+                    && typeof ve.summary === 'string' && ve.summary.length > 20
+                    && ve.checks.every((c) => c.check && c.outcome && typeof c.detail === 'string'),
+                `verdict=${ve && ve.verdict} checks=${ve && ve.checks && ve.checks.length}`);
+        }
+
+        // -- the reasoning path preserves the signature-valid/binding-broken nuance --
+        {
+            const r = await client.callTool({
+                name: 'verify_image_detailed',
+                arguments: { url: urlFor('tampered.jpg'), include: ['chain'], strip_gps: true },
+            });
+            const ve = r.structuredContent && r.structuredContent.verdict_explanation;
+            const sig = ve && ve.checks.find((c) => c.check === 'claim_signature');
+            const bind = ve && ve.checks.find((c) => c.check === 'asset_binding');
+            row('tampered explanation: signature valid but asset binding broken',
+                !!ve && ve.verdict === 'invalid'
+                    && sig && sig.outcome === 'pass'
+                    && bind && bind.outcome === 'fail'
+                    && /modified after signing/.test(ve.summary),
+                `sig=${sig && sig.outcome} binding=${bind && bind.outcome}`);
         }
 
         // -- Phase 3 job tools through the real MCP client ----------------------
