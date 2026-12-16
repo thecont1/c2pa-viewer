@@ -87,15 +87,11 @@ function actionListFrom(c2paData) {
     return [];
 }
 
+// A DNG/RAW container is not a signed source type. Only a digitalSourceType
+// on the ingredient itself is basis "ingredient".
 function isMetadataAssertion(label) {
     const lower = (label || '').toLowerCase();
     return lower.includes('iptc') || lower.includes('photo-metadata') || (label || '').includes('CreativeWork');
-}
-
-function isCameraRaw(ingredient) {
-    const fmt = ((ingredient && ingredient.format) || '').toLowerCase();
-    const title = ((ingredient && ingredient.title) || '').toLowerCase();
-    return fmt.includes('dng') || fmt.includes('raw') || title.endsWith('.dng') || title.endsWith('.raw');
 }
 
 // "ai" only as a whole token. Substring matching convicts "repaired" and "details".
@@ -189,10 +185,6 @@ export function classifyDigitalSource(c2paData) {
             const declared = sourceTypeResult(ingredient && ingredient.digitalSourceType);
             if (declared) {
                 headline = { ...declared, basis: 'ingredient' };
-                break;
-            }
-            if (isCameraRaw(ingredient)) {
-                headline = { code: 'digitalCapture', label: 'Digital Camera (RAW)', basis: 'ingredient' };
                 break;
             }
         }

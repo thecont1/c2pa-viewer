@@ -22,7 +22,7 @@ import { statusFromTrust } from '../../packages/core/src/api-result.js';
 // @contentauth/c2pa-wasm dependency in package.json (0.11.6).
 const ENGINE_INFO = { name: 'c2pa-wasm', version: '0.11.6' };
 
-const INCLUDE_ALLOWED = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest']);
+const INCLUDE_ALLOWED = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest', 'chain']);
 
 // ---------------------------------------------------------------- options --
 

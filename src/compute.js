@@ -272,6 +272,7 @@ export async function uploadMetadata(file) {
         provenance: c2pa.provenance,
         digital_source_type: c2pa.digital_source_type,
         inferred_hints: c2pa.inferred_hints || [],
+        chain: c2pa.chain || [],
         author_info: c2pa.c2pa_data ? c2pa.author_info : {},
         image_data: `data:${imageMime(format)};base64,${bytesToBase64(bytes)}`,
     };

@@ -107,12 +107,6 @@ fn is_metadata_assertion(label: &str) -> bool {
     lower.contains("iptc") || lower.contains("photo-metadata") || label.contains("CreativeWork")
 }
 
-fn is_camera_raw(ingredient: &Value) -> bool {
-    let fmt = ingredient.get("format").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-    let title = ingredient.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-    fmt.contains("dng") || fmt.contains("raw") || title.ends_with(".dng") || title.ends_with(".raw")
-}
-
 fn has_ai_token(value: &str) -> bool {
     let bytes = value.as_bytes();
     let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
@@ -248,14 +242,6 @@ pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
                         break;
                     }
                 }
-                if is_camera_raw(ingredient) {
-                    found = Some(json!({
-                        "code": "digitalCapture",
-                        "label": "Digital Camera (RAW)",
-                        "basis": "ingredient",
-                    }));
-                    break;
-                }
             }
         }
     }
@@ -329,13 +315,24 @@ mod tests {
     }
 
     #[test]
-    fn dng_ingredient_is_camera_raw() {
+    fn dng_filename_is_not_a_camera() {
         let c = classify(json!({
             "assertions": [],
             "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng"}]
         }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn declared_ingredient_source_type() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"}]
+        }));
         assert_eq!(c.digital_source_type["basis"], "ingredient");
-        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+        assert_eq!(c.digital_source_type["code"], "digitalCapture");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera");
     }
 
     #[test]

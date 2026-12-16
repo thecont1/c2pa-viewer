@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 // Parity test (P0.5): the Cloudflare-Worker engine path must produce the
-// same analysis as the browser path captured in fixtures/golden/.
+// same analysis as the browser path captured in fixtures/golden-v2/.
 //
 // For every fixtures/*.jpg:
 //   POST /verify on `wrangler dev --local` (api/spike) returns
 //   { ...c2paResult, exif } — the same shapes window.C2paApi returns.
-//   - response minus `exif` deep-equals fixtures/golden/<f>.c2paMetadata.json
+//   - response minus `exif` deep-equals fixtures/golden-v2/<f>.c2paMetadata.json
 //   - response.exif deep-equals the entry inside
-//     fixtures/golden/<f>.exifMetadata.json (keyed by filename)
+//     fixtures/golden-v2/<f>.exifMetadata.json (keyed by filename)
 //
 // VOLATILE — paths normalized before diffing, with justification:
 //   c2pa.provenance[*].date / [*].when — formatDatetimeFull(..., true)
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SPIKE = join(ROOT, 'api/spike');
 const FIXTURES = join(ROOT, 'fixtures');
-const GOLDEN = join(FIXTURES, 'golden');
+const GOLDEN = join(FIXTURES, 'golden-v2');
 const PORT = 8797;
 const BASE = `http://localhost:${PORT}`;
 

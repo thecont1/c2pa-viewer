@@ -34,7 +34,7 @@ const SERVER_INSTRUCTIONS = [
 ].join(' ');
 
 const TRUST_PROFILES = ['c2pa', 'c2pa_and_itl'];
-const INCLUDE_VALUES = ['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest'];
+const INCLUDE_VALUES = ['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest', 'chain'];
 
 const verifyInputSchema = z.strictObject({
     url: z.string().url().optional()

@@ -28,7 +28,7 @@ import addFormats from 'ajv-formats';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const API_DIR = join(ROOT, 'api');
 const FIXTURES = join(ROOT, 'fixtures');
-const GOLDEN = join(FIXTURES, 'golden');
+const GOLDEN = join(FIXTURES, 'golden-v2');
 const WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
 
 const PORT_A = 8871;      // api, ALLOW_LOCAL_UPSTREAM=1

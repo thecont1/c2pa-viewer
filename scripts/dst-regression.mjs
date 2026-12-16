@@ -65,7 +65,13 @@ const dng = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng' }],
 });
-check('dng ingredient is camera raw', dng.digital_source_type.basis === 'ingredient' && dng.digital_source_type.label === 'Digital Camera (RAW)');
+check('dng filename is not a camera', dng.digital_source_type.basis === 'none' && dng.digital_source_type.label === 'Not declared');
+
+const declaredIng = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture' }],
+});
+check('declared ingredient source type is ingredient basis', declaredIng.digital_source_type.basis === 'ingredient' && declaredIng.digital_source_type.label === 'Digital Camera');
 
 const iptc = classifyDigitalSource({
     assertions: [

@@ -1,9 +1,9 @@
 // Capture or compare container /verify outputs for the fixture corpus.
 //   bun scripts/parity-container.mjs capture [baseUrl]   — save reference JSON
 //   bun scripts/parity-container.mjs compare [baseUrl]   — diff live vs reference
-// The reference goldens were captured from the original Node container (now
-// removed, TZ=UTC); the compare target is the Rust container. Do not recapture
-// against Rust — the goldens are the frozen behavioral contract.
+// The v2 reference goldens were captured from the Rust container after the
+// Phase 1/2 correctness changes. The v1 golden-container directory is frozen
+// history of the old Node reference and is no longer checked.
 // Field-order-sensitive byte diff after canonical JSON.stringify.
 
 import { readFile, writeFile, readdir } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const GOLDEN = join(ROOT, 'fixtures/golden-container');
+const GOLDEN = join(ROOT, 'fixtures/golden-container-v2');
 const FIXTURES = join(ROOT, 'fixtures');
 
 async function loadSettingsHeader() {
@@ -53,7 +53,7 @@ const settings = await loadSettingsHeader();
 // fail loudly), an empty reference corpus is an error rather than a vacuous
 // pass, and images with no golden still fail as before.
 const goldenFiles = (await readdir(GOLDEN)).filter((f) => f.endsWith('.json'));
-if (!goldenFiles.length) {
+if (!goldenFiles.length && mode !== 'capture') {
     console.error('golden reference corpus is empty — refusing to report success');
     process.exit(1);
 }
@@ -72,7 +72,9 @@ for (const img of imageFiles) {
         console.log(`NO-GOLDEN ${img} — fixture image has no golden reference`);
     }
 }
-const files = referenced.filter((img) => imageFiles.includes(img));
+const files = mode === 'capture' && !goldenFiles.length
+    ? imageFiles
+    : referenced.filter((img) => imageFiles.includes(img));
 
 for (const file of files) {
     const goldenPath = join(GOLDEN, `${file}.json`);

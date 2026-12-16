@@ -5,7 +5,7 @@
 // `more` URL, so it must never change), loads index.html in headless Chromium,
 // and records the raw JSON of window.C2paApi calls for every fixtures/*.jpg.
 //
-//   bun scripts/golden.mjs --update   capture fixtures/golden/*.json
+//   bun scripts/golden.mjs --update   capture fixtures/golden-v2/*.json
 //   bun scripts/golden.mjs --check    re-run and diff against stored golden
 //                                     (exit 1 on any mismatch)
 //
@@ -22,7 +22,7 @@ import { resolve, dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const GOLDEN_DIR = resolve(ROOT, 'fixtures/golden');
+const GOLDEN_DIR = resolve(ROOT, 'fixtures/golden-v2');
 const FIXTURES_DIR = resolve(ROOT, 'fixtures');
 const PORT = 8899; // fixed: c2paMini's `more` field embeds location.origin
 const BASE = `http://localhost:${PORT}`;
@@ -193,7 +193,7 @@ async function main() {
       writeFileSync(p, JSON.stringify(sortValue(value), null, 2) + '\n');
       console.log(`wrote ${p}`);
     }
-    console.log(`\ncaptured ${entries.length} golden files in fixtures/golden/`);
+    console.log(`\ncaptured ${entries.length} golden files in fixtures/golden-v2/`);
     return;
   }
 
@@ -228,7 +228,7 @@ async function main() {
       const idx = base.lastIndexOf('.');
       const key = `${base.slice(0, idx)}.${base.slice(idx + 1)}`;
       if (!results[key]) {
-        console.log(`STALE    fixtures/golden/${f} (no current counterpart)`);
+        console.log(`STALE    fixtures/golden-v2/${f} (no current counterpart)`);
         failures++;
       }
     }

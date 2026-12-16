@@ -37,7 +37,11 @@ These are not in this directory yet. Do not invent them. Each needs a recorded s
 | C2PA 2.4/2.5 `c2pa.ai-disclosure`, `allActionsIncluded` true and false, `c2pa.watermarked.bound` / `unbound` | Modern-credential fixtures | `allActionsIncluded: true` is present on `C_with_CAWG_data.jpg`. The rest are not vendored. |
 | HEIC, MP4, HTML/Markdown, TrustMark (clean, recompressed, resized, cropped, screenshot, negative) | Format expansion and the TM2 false-positive gate | Not vendored. |
 
-The digital-source-type bugs (substring `ai` inside `repaired` and `details`, claim-generator override, PNG/unknown defaulting to Digital Camera) are locked by `bun run test:dst`. Do not treat a passing classifier test as a substitute for the missing signed fixtures above.
+The digital-source-type bugs (substring `ai` inside `repaired` and `details`, claim-generator override, PNG/unknown defaulting to Digital Camera, a DNG filename treated as a camera) are locked by `bun run test:dst`. `bun run test:chain` locks claim-generator v2 display, per-node chain verdicts, and the manifest hop walk. Do not treat a passing classifier test as a substitute for the missing signed fixtures above.
+
+## Golden versions
+
+`golden-v2/` and `golden-container-v2/` are the active golden masters after the Phase 1/2 correctness changes. `golden/` and `golden-container/` are frozen v1 history: they preserve the old reference output, including known defects, and are no longer checked or overwritten.
 
 Regenerate the big fixtures:
 

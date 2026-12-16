@@ -49,10 +49,10 @@
 //                             ingredient_thumbnails:[{mime,data_base64}]
 //   raw_manifest           <- analysis.c2pa.c2pa_data (include: "raw_manifest")
 //
-// include is a subset of ["exif","iptc","gps","thumbnails","raw_manifest"];
+// include is a subset of ["exif","iptc","gps","thumbnails","raw_manifest","chain"];
 // default ["exif","iptc","thumbnails"]. Sections not listed are omitted.
 
-import { emptyC2paResult } from './c2pa.js';
+import { emptyC2paResult, claimGeneratorDisplay } from './c2pa.js';
 
 export async function sha256Hex(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -60,7 +60,7 @@ export async function sha256Hex(bytes) {
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const API_INCLUDE = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest']);
+const API_INCLUDE = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest', 'chain']);
 
 function normalizeInclude(include) {
     const list = Array.isArray(include) && include.length ? include : ['exif', 'iptc', 'thumbnails'];
@@ -155,6 +155,10 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
             failure: (validation && validation.results && validation.results.failure) || [],
         },
         active_manifest: null,
+        ...(inc.has('chain') ? {
+            manifests: c2pa.chain || [],
+            ingredient_validation: (validation && validation.ingredient_deltas) || [],
+        } : {}),
         provenance: c2pa.provenance || [],
         metadata: {},
         asset: {
@@ -182,7 +186,8 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
         const author = nonEmpty(data.author_info) ? data.author_info : null;
         out.active_manifest = {
             label: analysis.manifest ? analysis.manifest.label : null,
-            claim_generator: basic.claim_generator ?? null,
+            claim_generator: basic.claim_generator || claimGeneratorDisplay(basic.claim_generator_info),
+            claim_generator_info: basic.claim_generator_info || [],
             signer: {
                 issuer: sig.issuer ?? null,
                 common_name: sig.common_name ?? null,

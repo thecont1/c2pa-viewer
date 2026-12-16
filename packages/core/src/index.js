@@ -10,6 +10,9 @@ export { bytesDimensions } from './dimensions.js';
 export {
     bytesToBase64,
     activeManifest,
+    manifestChain,
+    normalizeClaimGeneratorInfo,
+    claimGeneratorDisplay,
     emptyC2paResult,
     buildC2paResult,
     isVerifiedState,

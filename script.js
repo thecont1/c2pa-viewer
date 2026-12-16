@@ -711,6 +711,54 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
     provenanceList.innerHTML = html;
 }
 
+function chainVerdictText(node) {
+    if (node.missing) return 'Not verified';
+    if (node.signature === 'invalid') return 'Signature invalid';
+    if (node.signature === 'valid') {
+        if (node.signer_trust === 'trusted') return 'Signature valid · Trusted';
+        if (node.signer_trust === 'untrusted') return 'Signature valid · Untrusted signer';
+        return 'Signature valid';
+    }
+    return 'Not verified';
+}
+
+function renderProvenanceChain(chain) {
+    const section = document.getElementById('chainSection');
+    const list = document.getElementById('chainList');
+    if (!section || !list) return;
+    if (!Array.isArray(chain) || chain.length < 2) {
+        list.innerHTML = '';
+        section.hidden = true;
+        return;
+    }
+
+    let html = '';
+    for (const node of chain) {
+        const depth = Number.isInteger(node.depth) ? Math.max(0, Math.min(node.depth, 16)) : 0;
+        const title = node.title || node.label || 'Untitled manifest';
+        const verdict = chainVerdictText(node);
+        const verdictClass = node.missing || node.signature !== 'valid'
+            ? (node.signature === 'invalid' ? 'invalid' : 'unknown')
+            : 'valid';
+        const indent = depth
+            ? `margin-left: calc(${Array(depth).fill('var(--space-5)').join(' + ')});`
+            : '';
+        html += `
+            <li class="chain-node chain-node-${verdictClass}" style="${indent}">
+                <div class="chain-node-head">
+                    <strong>${escHtml(title)}</strong>
+                    <span class="chain-verdict chain-verdict-${verdictClass}">${escHtml(verdict)}</span>
+                </div>
+                ${node.claim_generator ? `<p>Claim generator: ${escHtml(node.claim_generator)}</p>` : ''}
+                ${depth > 0 ? `<p>via ${escHtml(node.via || 'unknown relationship')}</p>` : ''}
+                ${node.missing ? '<p>Manifest referenced but not in this file</p>' : ''}
+            </li>
+        `;
+    }
+    list.innerHTML = html;
+    section.hidden = false;
+}
+
 function renderAuthorInfo(authorInfo) {
     // Update Artist field with C2PA author name if available
     const artistField = document.getElementById('artist');
@@ -1012,6 +1060,7 @@ function clearAllMetadata() {
     if (provenanceEmpty) {
         provenanceEmpty.style.display = 'flex';
     }
+    renderProvenanceChain(null);
     
     // Clear Description
     const imageDescription = document.getElementById('imageDescription');
@@ -1065,6 +1114,7 @@ async function uploadImageFile(file) {
         } else {
             renderC2PAMetadata(null, false);
         }
+        renderProvenanceChain(metadata.chain);
         
         // Render author info from C2PA data if available
         if (metadata.author_info) {
@@ -1217,6 +1267,7 @@ async function init() {
                 updateC2PAStatus(false, 0);
                 renderC2PAMetadata(null, false);
             }
+            renderProvenanceChain(c2paData && c2paData.chain);
             
             // Render author info from C2PA data if available
             if (c2paData && c2paData.author_info) {

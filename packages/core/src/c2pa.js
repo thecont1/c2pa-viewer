@@ -39,6 +39,168 @@ export function activeManifest(store) {
     return manifests[label];
 }
 
+export function normalizeClaimGeneratorInfo(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+        if (!item || typeof item !== 'object' || typeof item.name !== 'string' || !item.name) continue;
+        out.push({
+            name: item.name,
+            version: typeof item.version === 'string' ? item.version : null,
+            operating_system: item.operating_system
+                ?? item['schema.org.SoftwareApplication.operatingSystem']
+                ?? null,
+            spec_version: item.specVersion ?? item.spec_version ?? null,
+        });
+    }
+    return out;
+}
+
+export function claimGeneratorDisplay(info) {
+    const parts = [];
+    for (const entry of info || []) {
+        if (!entry || !entry.name) continue;
+        parts.push(entry.version ? `${entry.name} ${entry.version}` : entry.name);
+    }
+    return parts.length ? parts.join(', ') : null;
+}
+
+function lookupManifest(manifests, label) {
+    if (!label || !manifests) return null;
+    if (typeof manifests.get === 'function') {
+        const found = manifests.get(label);
+        return found === undefined ? null : found;
+    }
+    if (!(label in manifests)) return null;
+    return manifests[label];
+}
+
+function validationCode(value) {
+    if (typeof value === 'string') return value;
+    if (!value || typeof value.code !== 'string') return null;
+    // c2pa-wasm 0.11.6 reports a CAWG identity credential failure as the
+    // generic signer-trust code; c2pa-rs emits the CAWG-specific code. The
+    // assertion URL is the only remaining discriminator in the legacy shape.
+    if (
+        value.code === 'signingCredential.untrusted'
+        && typeof value.url === 'string'
+        && /\/c2pa\.assertions\/cawg\.identity(?:__\d+)?$/.test(value.url)
+    ) {
+        return 'cawg.x509.credential.untrusted';
+    }
+    return value.code;
+}
+
+function validationCodeList(list) {
+    return (Array.isArray(list) ? list : []).map(validationCode).filter(Boolean);
+}
+
+// The v2 ingredient record carries the same activeManifest buckets as the
+// store. Legacy records carry a flat validation_status list; success-type
+// suffixes are the only entries treated as successes there.
+function chainCodeBuckets(source, legacyStatus) {
+    const active = source && typeof source === 'object' ? source : null;
+    let success = [];
+    let failure = [];
+    if (active) {
+        success = validationCodeList(active.success);
+        failure = validationCodeList(active.failure);
+    } else if (Array.isArray(legacyStatus)) {
+        for (const entry of legacyStatus) {
+            const code = validationCode(entry);
+            if (!code) continue;
+            if (/\.(validated|trusted|match)$/.test(code)) success.push(code);
+            else failure.push(code);
+        }
+    }
+    return { success, failure };
+}
+
+function chainVerdict(buckets) {
+    const success = buckets.success || [];
+    const failure = buckets.failure || [];
+    const failureCodes = [...failure];
+    let signature = 'unknown';
+    if (failure.some((code) => code !== 'signingCredential.untrusted' && !code.startsWith('cawg.'))) signature = 'invalid';
+    else if (success.includes('claimSignature.validated')) signature = 'valid';
+    let signerTrust = 'unknown';
+    if (success.includes('signingCredential.trusted')) signerTrust = 'trusted';
+    else if (failure.includes('signingCredential.untrusted')) signerTrust = 'untrusted';
+    return { signature, signerTrust, failureCodes };
+}
+
+// Active manifest, then each ingredient active_manifest, depth-first.
+// A missing target is recorded once so a broken hop is visible.
+export function manifestChain(store) {
+    if (!store || !store.active_manifest) return [];
+    const nodes = [];
+    const seen = new Set();
+    function walk(label, depth, via, sourceIngredient) {
+        if (!label || seen.has(label) || depth > 16) return;
+        seen.add(label);
+        const manifest = lookupManifest(store.manifests, label);
+        const rawIngredients = (manifest && manifest.ingredients) || [];
+        const ingredients = rawIngredients.map((ing) => ({
+            title: ing.title ?? null,
+            format: ing.format ?? null,
+            relationship: ing.relationship ?? null,
+            active_manifest: ing.active_manifest ?? null,
+        }));
+        const sig = manifest ? (manifest.signature_info || {}) : {};
+        let signer = null;
+        let signature = 'unknown';
+        let signerTrust = 'unknown';
+        let failureCodes = [];
+        if (manifest) {
+            signer = {
+                issuer: sig.issuer ?? null,
+                common_name: sig.common_name ?? null,
+                signed_at: sig.time ?? null,
+            };
+            const source = depth === 0
+                ? store.validation_results && store.validation_results.activeManifest
+                : sourceIngredient && sourceIngredient.validation_results && sourceIngredient.validation_results.activeManifest;
+            const legacy = depth === 0 ? null : sourceIngredient && sourceIngredient.validation_status;
+            const verdict = chainVerdict(chainCodeBuckets(source, legacy));
+            signature = verdict.signature;
+            signerTrust = verdict.signerTrust;
+            failureCodes = verdict.failureCodes;
+        }
+        nodes.push({
+            label,
+            depth,
+            via,
+            title: manifest ? (manifest.title ?? null) : null,
+            claim_generator: manifest ? (manifest.claim_generator ?? null) : null,
+            signer,
+            signature,
+            signer_trust: signerTrust,
+            failure_codes: failureCodes,
+            missing: !manifest,
+            ingredients,
+        });
+        for (const ing of rawIngredients) {
+            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing);
+        }
+    }
+    walk(store.active_manifest, 0, null, null);
+    return nodes;
+}
+
+function ingredientDeltas(store) {
+    const raw = store && store.validation_results && store.validation_results.ingredientDeltas;
+    if (!Array.isArray(raw)) return [];
+    return raw.map((delta) => {
+        const codes = (delta && delta.validationDeltas) || {};
+        return {
+            ingredient_assertion_uri: delta && delta.ingredientAssertionURI != null ? delta.ingredientAssertionURI : null,
+            success: (codes.success || []).map(cleanCode),
+            informational: (codes.informational || []).map(cleanCode),
+            failure: (codes.failure || []).map(cleanCode),
+        };
+    });
+}
+
 // ---------------------------------------------------------------------------
 // ManifestStore -> c2paData (was extractC2paData)
 // ---------------------------------------------------------------------------
@@ -53,6 +215,7 @@ function extractManifestData(store) {
             format: manifest.format ?? null,
             instance_id: manifest.instance_id ?? null,
             claim_generator: manifest.claim_generator ?? null,
+            claim_generator_info: normalizeClaimGeneratorInfo(manifest.claim_generator_info),
         },
         signature_info: manifest.signature_info || {},
         validation_state: store.validation_state ?? null,
@@ -169,7 +332,7 @@ export function emptyC2paResult() {
 // {code, explanation, url?} — url is omitted when absent.
 function cleanCode(entry) {
     const out = {
-        code: entry && entry.code !== undefined ? entry.code : null,
+        code: entry ? validationCode(entry) : null,
         explanation: entry && entry.explanation !== undefined ? entry.explanation : null,
     };
     if (entry && entry.url) out.url = entry.url;
@@ -203,6 +366,7 @@ export function extractValidation(store) {
     return {
         state: store.validation_state ?? null,
         results,
+        ingredient_deltas: ingredientDeltas(store),
     };
 }
 
@@ -263,6 +427,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             digital_source_type: c2paData.digital_source_type,
             inferred_hints: c2paData.inferred_hints || [],
             actions_completeness: c2paData.actions_completeness ?? null,
+            chain: manifestChain(store),
         };
         // The trust key exists only when trust anchors were supplied —
         // without them the result shape is identical to the pre-trust one.
@@ -361,8 +526,11 @@ export function formatProvenanceForWeb(c2paData) {
     if (!c2paData) return provenance;
 
     const basic = c2paData.basic_info || {};
-    if (basic.claim_generator) {
-        provenance.push({ name: 'Claim Generator', generator: formatClaimGenerator(basic.claim_generator) });
+    const generator = basic.claim_generator
+        ? formatClaimGenerator(basic.claim_generator)
+        : claimGeneratorDisplay(basic.claim_generator_info);
+    if (generator) {
+        provenance.push({ name: 'Claim Generator', generator });
     }
 
     const sigInfo = c2paData.signature_info || {};

@@ -185,7 +185,260 @@ pub fn extract_validation(store: &Value) -> Value {
     json!({
         "state": store.get("validation_state").cloned().unwrap_or(Value::Null),
         "results": Value::Object(results),
+        "ingredient_deltas": ingredient_deltas(store),
     })
+}
+
+fn normalize_claim_generator_info(raw: Option<&Value>) -> Value {
+    let Some(Value::Array(items)) = raw else {
+        return json!([]);
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let version = match item.get("version").and_then(|v| v.as_str()) {
+            Some(v) => json!(v),
+            None => Value::Null,
+        };
+        let operating_system = item
+            .get("operating_system")
+            .or_else(|| item.get("schema.org.SoftwareApplication.operatingSystem"))
+            .and_then(|v| v.as_str())
+            .map(|s| json!(s))
+            .unwrap_or(Value::Null);
+        let spec_version = item
+            .get("specVersion")
+            .or_else(|| item.get("spec_version"))
+            .and_then(|v| v.as_str())
+            .map(|s| json!(s))
+            .unwrap_or(Value::Null);
+        out.push(json!({
+            "name": name,
+            "version": version,
+            "operating_system": operating_system,
+            "spec_version": spec_version,
+        }));
+    }
+    Value::Array(out)
+}
+
+fn claim_generator_display(info: &Value) -> Option<String> {
+    let items = info.as_array()?;
+    let parts: Vec<String> = items
+        .iter()
+        .filter_map(|entry| {
+            let name = entry.get("name").and_then(|v| v.as_str())?;
+            if name.is_empty() {
+                return None;
+            }
+            match entry.get("version").and_then(|v| v.as_str()) {
+                Some(version) if !version.is_empty() => Some(format!("{name} {version}")),
+                _ => Some(name.to_string()),
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(", "))
+    }
+}
+
+fn ingredient_row(ing: &Value) -> Value {
+    json!({
+        "title": ing.get("title").cloned().unwrap_or(Value::Null),
+        "format": ing.get("format").cloned().unwrap_or(Value::Null),
+        "relationship": ing.get("relationship").cloned().unwrap_or(Value::Null),
+        "active_manifest": ing.get("active_manifest").cloned().filter(|v| !v.is_null()).unwrap_or(Value::Null),
+    })
+}
+
+fn validation_code(value: &Value) -> Option<String> {
+    if let Some(code) = value.as_str() {
+        return Some(code.to_string());
+    }
+    value.get("code").and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+
+fn validation_code_list(list: Option<&Value>) -> Vec<String> {
+    let Some(Value::Array(items)) = list else {
+        return Vec::new();
+    };
+    items.iter().filter_map(validation_code).collect()
+}
+
+fn chain_code_buckets(source: Option<&Value>, legacy_status: Option<&Value>) -> (Vec<String>, Vec<String>) {
+    let mut success = Vec::new();
+    let mut failure = Vec::new();
+    if let Some(active) = source.filter(|v| v.is_object()) {
+        success = validation_code_list(active.get("success"));
+        failure = validation_code_list(active.get("failure"));
+    } else if let Some(Value::Array(items)) = legacy_status {
+        for entry in items {
+            let Some(code) = validation_code(entry) else {
+                continue;
+            };
+            if code.ends_with(".validated") || code.ends_with(".trusted") || code.ends_with(".match") {
+                success.push(code);
+            } else {
+                failure.push(code);
+            }
+        }
+    }
+    (success, failure)
+}
+
+fn chain_verdict(success: &[String], failure: &[String]) -> (&'static str, &'static str, Vec<String>) {
+    let signature = if failure.iter().any(|code| code != "signingCredential.untrusted" && !code.starts_with("cawg.")) {
+        "invalid"
+    } else if success.iter().any(|code| code == "claimSignature.validated") {
+        "valid"
+    } else {
+        "unknown"
+    };
+    let signer_trust = if success.iter().any(|code| code == "signingCredential.trusted") {
+        "trusted"
+    } else if failure.iter().any(|code| code == "signingCredential.untrusted") {
+        "untrusted"
+    } else {
+        "unknown"
+    };
+    (signature, signer_trust, failure.to_vec())
+}
+
+pub fn manifest_chain(store: &Value) -> Value {
+    let Some(active) = store.get("active_manifest").and_then(|v| v.as_str()) else {
+        return json!([]);
+    };
+    let empty = json!({});
+    let manifests = store.get("manifests").unwrap_or(&empty);
+    let mut nodes = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    fn walk<'a>(
+        label: &str,
+        depth: i64,
+        via: Option<&str>,
+        source_ingredient: Option<&'a Value>,
+        store: &Value,
+        manifests: &'a Value,
+        nodes: &mut Vec<Value>,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        if label.is_empty() || depth > 16 || !seen.insert(label.to_string()) {
+            return;
+        }
+        let manifest = manifests.get(label);
+        let raw_ingredients: Vec<&'a Value> = manifest
+            .and_then(|m| m.get("ingredients"))
+            .and_then(|v| v.as_array())
+            .map(|list| list.iter().collect())
+            .unwrap_or_default();
+        let ingredients: Vec<Value> = raw_ingredients.iter().map(|ing| ingredient_row(ing)).collect();
+        let mut signer = Value::Null;
+        let mut signature = "unknown";
+        let mut signer_trust = "unknown";
+        let mut failure_codes: Vec<String> = Vec::new();
+        if let Some(manifest) = manifest {
+            let sig = manifest.get("signature_info").cloned().unwrap_or(json!({}));
+            signer = json!({
+                "issuer": sig.get("issuer").cloned().unwrap_or(Value::Null),
+                "common_name": sig.get("common_name").cloned().unwrap_or(Value::Null),
+                "signed_at": sig.get("time").cloned().unwrap_or(Value::Null),
+            });
+            let source = if depth == 0 {
+                store.get("validation_results").and_then(|v| v.get("activeManifest"))
+            } else {
+                source_ingredient
+                    .and_then(|ing| ing.get("validation_results"))
+                    .and_then(|v| v.get("activeManifest"))
+            };
+            let legacy = if depth == 0 {
+                None
+            } else {
+                source_ingredient.and_then(|ing| ing.get("validation_status"))
+            };
+            let (success, failure) = chain_code_buckets(source, legacy);
+            let verdict = chain_verdict(&success, &failure);
+            signature = verdict.0;
+            signer_trust = verdict.1;
+            failure_codes = verdict.2;
+        }
+        nodes.push(json!({
+            "label": label,
+            "depth": depth,
+            "via": via,
+            "title": manifest.and_then(|m| m.get("title")).cloned().unwrap_or(Value::Null),
+            "claim_generator": manifest.and_then(|m| m.get("claim_generator")).cloned().unwrap_or(Value::Null),
+            "signer": signer,
+            "signature": signature,
+            "signer_trust": signer_trust,
+            "failure_codes": failure_codes,
+            "missing": manifest.is_none(),
+            "ingredients": ingredients,
+        }));
+        let next: Vec<(String, Option<String>, &'a Value)> = raw_ingredients
+            .iter()
+            .filter_map(|ing| {
+                let hop = ing.get("active_manifest").and_then(|v| v.as_str())?;
+                if hop.is_empty() {
+                    return None;
+                }
+                let rel = ing.get("relationship").and_then(|v| v.as_str()).map(|s| s.to_string());
+                Some((hop.to_string(), rel, *ing))
+            })
+            .collect();
+        for (hop, rel, ingredient) in next {
+            walk(&hop, depth + 1, rel.as_deref(), Some(ingredient), store, manifests, nodes, seen);
+        }
+    }
+    walk(active, 0, None, None, store, manifests, &mut nodes, &mut seen);
+    Value::Array(nodes)
+}
+
+fn ingredient_deltas(store: &Value) -> Value {
+    let Some(Value::Array(raw)) = store
+        .get("validation_results")
+        .and_then(|v| v.get("ingredientDeltas"))
+    else {
+        return json!([]);
+    };
+    let clean = |list: Option<&Value>| -> Vec<Value> {
+        let Some(Value::Array(items)) = list else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .map(|entry| {
+                let mut o = Map::new();
+                o.insert("code".into(), entry.get("code").cloned().unwrap_or(Value::Null));
+                o.insert("explanation".into(), entry.get("explanation").cloned().unwrap_or(Value::Null));
+                if let Some(url) = entry.get("url") {
+                    if !url.is_null() {
+                        o.insert("url".into(), url.clone());
+                    }
+                }
+                Value::Object(o)
+            })
+            .collect()
+    };
+    let out: Vec<Value> = raw
+        .iter()
+        .map(|delta| {
+            let codes = delta.get("validationDeltas").unwrap_or(&Value::Null);
+            json!({
+                "ingredient_assertion_uri": delta.get("ingredientAssertionURI").cloned().unwrap_or(Value::Null),
+                "success": clean(codes.get("success")),
+                "informational": clean(codes.get("informational")),
+                "failure": clean(codes.get("failure")),
+            })
+        })
+        .collect();
+    Value::Array(out)
 }
 
 fn extract_manifest_data(store: &Value) -> Option<Value> {
@@ -195,13 +448,11 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     basic.insert("title".into(), manifest.get("title").cloned().unwrap_or(Value::Null));
     basic.insert("format".into(), manifest.get("format").cloned().unwrap_or(Value::Null));
     basic.insert("instance_id".into(), manifest.get("instance_id").cloned().unwrap_or(Value::Null));
-    // NOTE: v2 claims carry structured claim_generator_info instead of the
-    // v1 claim_generator string. A fallback deriving the string was considered
-    // and rejected: the Node reference reads claim_generator ?? null with no
-    // fallback, and the frozen goldens pin reference behavior including its
-    // gaps — implementing it diverged byte-exactly on the CAWG fixture (a
-    // "Claim Generator" provenance row the reference never emits).
     basic.insert("claim_generator".into(), manifest.get("claim_generator").cloned().unwrap_or(Value::Null));
+    basic.insert(
+        "claim_generator_info".into(),
+        normalize_claim_generator_info(manifest.get("claim_generator_info")),
+    );
 
     let mut result = Map::new();
     result.insert("basic_info".into(), Value::Object(basic));
@@ -406,11 +657,17 @@ fn person_details(person: &Value, social: &Value) -> Value {
 pub fn format_provenance(c2pa_data: &Value) -> Vec<Value> {
     let mut provenance: Vec<Value> = Vec::new();
     let basic = c2pa_data.get("basic_info").cloned().unwrap_or(json!({}));
-    if let Some(gen) = basic.get("claim_generator").and_then(|v| v.as_str()) {
-        if !gen.is_empty() {
+    let generator = basic
+        .get("claim_generator")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|gen| format_claim_generator(gen).to_string())
+        .or_else(|| claim_generator_display(basic.get("claim_generator_info").unwrap_or(&Value::Null)));
+    if let Some(generator) = generator {
+        if !generator.is_empty() {
             provenance.push(json!({
                 "name": "Claim Generator",
-                "generator": format_claim_generator(gen),
+                "generator": generator,
             }));
         }
     }
@@ -591,7 +848,141 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         "digital_source_type": dst,
         "inferred_hints": hints,
         "actions_completeness": completeness,
+        "chain": manifest_chain(&store),
         "trust": trust_info,
     });
     Ok(C2paOutcome { result, validation: Some(validation), manifest_label })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn v2_claim_generator_info_fills_the_row() {
+        let rows = format_provenance(&json!({
+            "basic_info": {
+                "claim_generator": null,
+                "claim_generator_info": [{"name": "c2pa cawg test", "version": "0.58.0", "operating_system": null, "spec_version": null}]
+            },
+            "signature_info": {},
+            "validation_state": "Valid",
+            "actions": []
+        }));
+        let gen = rows.iter().find(|r| r.get("name").and_then(|v| v.as_str()) == Some("Claim Generator"));
+        assert_eq!(gen.and_then(|r| r.get("generator")).and_then(|v| v.as_str()), Some("c2pa cawg test 0.58.0"));
+    }
+
+    #[test]
+    fn chain_walks_parent_and_records_a_missing_hop() {
+        let chain = manifest_chain(&json!({
+            "active_manifest": "outer",
+            "manifests": {
+                "outer": {
+                    "title": "outer.jpg",
+                    "claim_generator": "outer/1",
+                    "ingredients": [{"title": "gone.jpg", "relationship": "parentOf", "active_manifest": "gone"}]
+                }
+            }
+        }));
+        assert_eq!(chain[0]["label"], "outer");
+        assert_eq!(chain[1]["label"], "gone");
+        assert_eq!(chain[1]["missing"], true);
+        assert_eq!(chain[1]["via"], "parentOf");
+        assert_eq!(chain[1]["signer"], Value::Null);
+        assert_eq!(chain[1]["signature"], "unknown");
+        assert_eq!(chain[1]["signer_trust"], "unknown");
+        assert_eq!(chain[1]["failure_codes"], json!([]));
+    }
+
+    #[test]
+    fn chain_node_verdicts_cover_v2_legacy_and_key_order() {
+        let chain = manifest_chain(&json!({
+            "active_manifest": "outer",
+            "validation_results": {
+                "activeManifest": {
+                    "success": [{"code": "claimSignature.validated"}, {"code": "signingCredential.trusted"}],
+                    "informational": [],
+                    "failure": []
+                }
+            },
+            "manifests": {
+                "outer": {
+                    "title": "outer.jpg",
+                    "claim_generator": "outer/1",
+                    "signature_info": {"issuer": "Root CA", "common_name": "Root Signer", "time": "2024-01-02T03:04:05Z"},
+                    "ingredients": [{
+                        "title": "parent.jpg",
+                        "relationship": "parentOf",
+                        "active_manifest": "parent",
+                        "validation_results": {
+                            "activeManifest": {
+                                "success": [{"code": "claimSignature.validated"}],
+                                "informational": [],
+                                "failure": [{"code": "assertion.dataHash.mismatch"}]
+                            }
+                        }
+                    }]
+                },
+                "parent": {
+                    "title": "parent.jpg",
+                    "claim_generator": "parent/1",
+                    "signature_info": {"issuer": "Parent CA", "common_name": "Parent Signer", "time": "2024-01-01T03:04:05Z"},
+                    "ingredients": []
+                }
+            }
+        }));
+        let keys: Vec<&str> = chain[0].as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(keys, vec!["label", "depth", "via", "title", "claim_generator", "signer", "signature", "signer_trust", "failure_codes", "missing", "ingredients"]);
+        assert_eq!(chain[0]["signature"], "valid");
+        assert_eq!(chain[0]["signer_trust"], "trusted");
+        assert_eq!(chain[0]["failure_codes"], json!([]));
+        assert_eq!(chain[0]["signer"]["issuer"], "Root CA");
+        assert_eq!(chain[0]["signer"]["common_name"], "Root Signer");
+        assert_eq!(chain[0]["signer"]["signed_at"], "2024-01-02T03:04:05Z");
+        assert_eq!(chain[1]["signature"], "invalid");
+        assert_eq!(chain[1]["signer_trust"], "unknown");
+        assert_eq!(chain[1]["failure_codes"], json!(["assertion.dataHash.mismatch"]));
+        assert_eq!(chain[1]["signer"]["common_name"], "Parent Signer");
+
+        let legacy = manifest_chain(&json!({
+            "active_manifest": "outer",
+            "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}},
+            "manifests": {
+                "outer": {
+                    "title": "outer.jpg",
+                    "ingredients": [{
+                        "title": "legacy.jpg",
+                        "relationship": "parentOf",
+                        "active_manifest": "legacy",
+                        "validation_status": [{"code": "claimSignature.validated"}, {"code": "signingCredential.untrusted"}]
+                    }]
+                },
+                "legacy": {"title": "legacy.jpg", "ingredients": []}
+            }
+        }));
+        assert_eq!(legacy[1]["signature"], "valid");
+        assert_eq!(legacy[1]["signer_trust"], "untrusted");
+        assert_eq!(legacy[1]["failure_codes"], json!(["signingCredential.untrusted"]));
+    }
+
+    #[test]
+    fn cawg_failures_do_not_invalidate_claim_signature() {
+        let chain = manifest_chain(&json!({
+            "active_manifest": "cawg",
+            "validation_results": {
+                "activeManifest": {
+                    "success": [{"code": "claimSignature.validated"}],
+                    "failure": [{"code": "signingCredential.untrusted"}, {"code": "cawg.x509.credential.untrusted"}]
+                }
+            },
+            "manifests": {
+                "cawg": {"title": "cawg.jpg", "ingredients": []}
+            }
+        }));
+        assert_eq!(chain[0]["signature"], "valid");
+        assert_eq!(chain[0]["signer_trust"], "untrusted");
+        assert_eq!(chain[0]["failure_codes"], json!(["signingCredential.untrusted", "cawg.x509.credential.untrusted"]));
+    }
 }

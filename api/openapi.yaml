@@ -300,9 +300,9 @@ paths:
                         serial_number: "419323736054358557205556576293173262079519360989"
                         signed_at: "2026-01-06T10:48:19+00:00"
                       digital_source_type:
-                        code: digitalCapture
-                        label: Digital Camera (RAW)
-                        basis: ingredient
+                        code: null
+                        label: Not declared
+                        basis: none
                       inferred_hints: []
                       actions_completeness:
                         all_actions_included: null
@@ -451,7 +451,7 @@ paths:
                 $ref: '#/components/schemas/MiniResult'
               examples:
                 verified:
-                  # Shape mirrors fixtures/golden/*.c2paMini.json plus `trust`.
+                  # Shape mirrors fixtures/golden-v2/*.c2paMini.json plus `trust`.
                   value:
                     creator: Adobe make_test
                     digital_source_type: Algorithmic Media
@@ -957,12 +957,13 @@ components:
         default: exif,iptc,thumbnails
       examples:
         default: { value: "exif,iptc,thumbnails" }
-        all: { value: "exif,iptc,gps,thumbnails,raw_manifest" }
+        all: { value: "exif,iptc,gps,thumbnails,raw_manifest,chain" }
       description: |
         Comma-separated result sections: `exif`, `iptc`, `gps`,
-        `thumbnails`, `raw_manifest`. Default `exif,iptc,thumbnails`. Sections not
-        listed are omitted from the response. `gps` is still suppressed when
-        `strip_gps=true`.
+        `thumbnails`, `raw_manifest`, `chain`. Default `exif,iptc,thumbnails`.
+        Sections not listed are omitted from the response. `chain` adds the
+        top-level `manifests` node list and `ingredient_validation` deltas.
+        `gps` is still suppressed when `strip_gps=true`.
     Trust:
       name: trust
       in: query
@@ -1288,7 +1289,23 @@ components:
             label:
               type: [string, 'null']
               description: Manifest store label (e.g. `contentauth:urn:uuid:…`).
-            claim_generator: { type: [string, 'null'], description: Claim generator string. }
+            claim_generator:
+              type: [string, 'null']
+              description: |
+                Claim generator string. When the v1 string is absent, this is the
+                display form of claim_generator_info (name plus version).
+            claim_generator_info:
+              type: array
+              description: Structured C2PA 2.x claim generator records. Empty when the manifest has only the v1 string.
+              items:
+                type: object
+                required: [name, version, operating_system, spec_version]
+                additionalProperties: false
+                properties:
+                  name: { type: string }
+                  version: { type: [string, 'null'] }
+                  operating_system: { type: [string, 'null'] }
+                  spec_version: { type: [string, 'null'] }
             signer:
               type: object
               required: [issuer, common_name, serial_number, signed_at]
@@ -1351,6 +1368,62 @@ components:
               type: array
               items: { type: object }
               description: Manifest ingredients (source assets).
+        manifests:
+          type: array
+          description: |
+            Present only when `include` has `chain`. Active manifest first, then
+            each ingredient `active_manifest`, depth-first. `missing: true` means
+            the hop was named but the manifest is not in the store. A one-element
+            chain is a single manifest, not a recovered parent.
+          items:
+            type: object
+            required: [label, depth, via, title, claim_generator, signer, signature, signer_trust, failure_codes, missing, ingredients]
+            additionalProperties: false
+            properties:
+              label: { type: string }
+              depth: { type: integer, minimum: 0 }
+              via: { type: [string, 'null'] }
+              title: { type: [string, 'null'] }
+              claim_generator: { type: [string, 'null'] }
+              signer:
+                type: [object, 'null']
+                required: [issuer, common_name, signed_at]
+                additionalProperties: false
+                properties:
+                  issuer: { type: [string, 'null'] }
+                  common_name: { type: [string, 'null'] }
+                  signed_at: { type: [string, 'null'], format: date-time }
+              signature:
+                type: string
+                enum: [valid, invalid, unknown]
+                description: Per-node claim-signature verdict; signer or CAWG identity trust failures alone do not make a signature invalid.
+              signer_trust:
+                type: string
+                enum: [trusted, untrusted, unknown]
+              failure_codes:
+                type: array
+                items: { type: string }
+                description: Failure validation codes attributed to this node. Empty for missing hops or when no codes were reported.
+              missing: { type: boolean }
+              ingredients:
+                type: array
+                items: { type: object }
+        ingredient_validation:
+          type: array
+          description: |
+            Present only when `include` has `chain`. Per-ingredient validation
+            deltas from validation_results.ingredientDeltas. An informational code
+            here can show that a parent has no provenance even when the outer
+            signature is valid.
+          items:
+            type: object
+            required: [ingredient_assertion_uri, success, informational, failure]
+            additionalProperties: false
+            properties:
+              ingredient_assertion_uri: { type: [string, 'null'] }
+              success: { type: array, items: { $ref: '#/components/schemas/Code' } }
+              informational: { type: array, items: { $ref: '#/components/schemas/Code' } }
+              failure: { type: array, items: { $ref: '#/components/schemas/Code' } }
         provenance:
           type: array
           items: { type: object }

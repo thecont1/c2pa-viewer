@@ -411,6 +411,36 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
                 r.headers.get('ratelimit-policy') === '60;w=60' && r.headers.get('ratelimit-limit') === '60',
                 `policy=${r.headers.get('ratelimit-policy')} limit=${r.headers.get('ratelimit-limit')}`);
         }
+
+        if (operationId === 'verifyAsset') {
+            row('verifyAsset: default include omits chain sections',
+                r.json && !('manifests' in r.json) && !('ingredient_validation' in r.json)
+                    && !(r.json.active_manifest && 'chain' in r.json.active_manifest)
+                    && !(r.json.validation && 'ingredient_deltas' in r.json.validation),
+                `keys=${r.json ? Object.keys(r.json).join(',') : '<none>'}`);
+
+            const chained = await req('POST', `${base}/v1/verify?include=chain`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const verifyValidator = validatorForSchema({ $ref: '#/components/schemas/VerifyResult' }, 'VerifyResult include=chain');
+            const schemaOk = chained.json && verifyValidator(chained.json) === true;
+            const firstNode = chained.json && Array.isArray(chained.json.manifests) ? chained.json.manifests[0] : null;
+            row('verifyAsset: include=chain adds schema-valid chain sections',
+                chained.status === 200 && schemaOk
+                    && Array.isArray(chained.json.manifests)
+                    && Array.isArray(chained.json.ingredient_validation)
+                    && !(chained.json.active_manifest && 'chain' in chained.json.active_manifest)
+                    && !(chained.json.validation && 'ingredient_deltas' in chained.json.validation),
+                `status=${chained.status}${!schemaOk ? ` schema=${schemaErrors(verifyValidator)}` : ''}`);
+            row('verifyAsset: chain nodes carry per-node verdict fields',
+                !!firstNode
+                    && 'signer' in firstNode
+                    && ['valid', 'invalid', 'unknown'].includes(firstNode.signature)
+                    && ['trusted', 'untrusted', 'unknown'].includes(firstNode.signer_trust)
+                    && Array.isArray(firstNode.failure_codes),
+                firstNode ? `signature=${firstNode.signature} signer_trust=${firstNode.signer_trust}` : 'no chain node');
+        }
     }
 }
 

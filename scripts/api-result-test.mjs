@@ -55,4 +55,35 @@ for (const [trustState, expected] of [
   assert.equal(toApiResult({ ...analysis, c2pa }, {}).status, expected, `status for trust=${trustState}`);
 }
 
-console.log('api-result: default thumbnails, narrow include, MIME safety, and status mapping pass');
+const chainNodes = [
+  {
+    label: 'root', depth: 0, via: null, title: 'root.jpg', claim_generator: 'root/1',
+    signer: { issuer: 'CA', common_name: 'Signer', signed_at: '2024-01-01T00:00:00Z' },
+    signature: 'valid', signer_trust: 'trusted', failure_codes: [], missing: false, ingredients: [],
+  },
+];
+const deltas = [{ ingredient_assertion_uri: 'self#jumbf=ingredient', success: [], informational: [], failure: [] }];
+const chainAnalysis = {
+  ...analysis,
+  c2pa: {
+    ...analysis.c2pa,
+    c2pa_data: { basic_info: {}, signature_info: {}, author_info: {}, actions: [], ingredients: [] },
+    chain: chainNodes,
+  },
+  validation: {
+    state: 'Valid',
+    results: { success: [], informational: [], failure: [] },
+    ingredient_deltas: deltas,
+  },
+  manifest: { label: 'root' },
+};
+const chainResult = toApiResult(chainAnalysis, { include: ['chain'] });
+assert.deepEqual(chainResult.manifests, chainNodes);
+assert.deepEqual(chainResult.ingredient_validation, deltas);
+assert.equal('chain' in chainResult.active_manifest, false);
+assert.equal('ingredient_deltas' in chainResult.validation, false);
+const chainlessResult = toApiResult(chainAnalysis, { include: ['exif'] });
+assert.equal('manifests' in chainlessResult, false);
+assert.equal('ingredient_validation' in chainlessResult, false);
+
+console.log('api-result: default thumbnails, narrow include, chain gating, MIME safety, and status mapping pass');
