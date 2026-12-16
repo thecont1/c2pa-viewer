@@ -190,6 +190,7 @@ paths:
                           type: org.contentauthenticity.interimTrustList
                           identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
                       warnings: []
+                    durability: null
                     validation:
                       state: Valid
                       success:
@@ -365,6 +366,7 @@ paths:
                         - code: creds.itl.post_freeze
                           signed_at: "2026-01-06T10:48:19+00:00"
                           message: Signed after the Interim Trust List was frozen on 1 January 2026. Trusted for legacy support only.
+                    durability: null
                     validation:
                       state: Trusted
                       success:
@@ -1419,7 +1421,7 @@ components:
         carried_usage: { type: integer, minimum: 0 }
     VerifyResult:
       type: object
-      required: [id, engine, status, trust, validation, active_manifest, provenance, metadata, asset]
+      required: [id, engine, status, trust, validation, durability, active_manifest, provenance, metadata, asset]
       additionalProperties: false
       properties:
         id:
@@ -1516,6 +1518,56 @@ components:
                   code: { type: string }
                   signed_at: { type: string }
                   message: { type: string }
+        durability:
+          type: [object, 'null']
+          description: |
+            TrustMark watermark detection correlated against signed
+            soft-binding declarations (TM3). Null whenever detection did not
+            run — because no trustmark-family binding was declared, or because
+            the engine lane cannot detect (the sync wasm lane never does;
+            detection is a container-only capability). The verdict is always
+            the CORRELATION between declaration and pixels: extraction alone
+            false-positives on ~5% of arbitrary images and is never evidence.
+          additionalProperties: false
+          properties:
+            bindings:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                properties:
+                  alg:
+                    type: string
+                    description: Soft-binding algorithm from the declaration.
+                  detection:
+                    type: string
+                    enum: [matched, not_detected, mismatch, unsupported_variant, decoder_unavailable, undecodable_asset, unverifiable_declaration]
+                    description: |
+                      matched — decoded payload exactly equals a declared block.
+                      not_detected — nothing of this variant decodes (stripped,
+                      damaged, or never embedded). mismatch — a payload decodes
+                      but equals no declared block. unsupported_variant — the
+                      algorithm is listed by C2PA but has no published decoder
+                      models (com.adobe.trustmark.F). decoder_unavailable /
+                      undecodable_asset — degraded infrastructure states.
+                      unverifiable_declaration — decode succeeded but no
+                      declared block value could be parsed for comparison.
+                  payload_bits:
+                    type: integer
+                    description: Length of the decoded payload in bits, when extraction succeeded.
+                  hamming_distance:
+                    type: integer
+                    description: Bit distance to the nearest declared block, present only on mismatch.
+                  detail:
+                    type: string
+                    description: Human-readable evidence narrative.
+            detector:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                version: { type: string }
+                mode: { type: string, description: decode-only — a verifier never encodes. }
         validation:
           type: object
           required: [state, success, informational, failure]

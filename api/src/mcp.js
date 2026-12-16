@@ -110,6 +110,8 @@ const verifyResultOutputSchema = z.looseObject({
         failure: z.array(z.unknown()),
     }),
     active_manifest: z.looseObject({}).nullable(),
+    durability: z.looseObject({}).nullable()
+        .describe('TrustMark watermark detection correlation — present only when the async container detected a declared trustmark-family binding. Null on the sync lane or when nothing decodable was declared. The verdict is always the correlation between declaration and pixels, never raw extraction.'),
     provenance: z.array(z.unknown()),
     metadata: z.looseObject({}),
     asset: z.looseObject({

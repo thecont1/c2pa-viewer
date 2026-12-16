@@ -162,6 +162,13 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
             informational: (validation && validation.results && validation.results.informational) || [],
             failure: (validation && validation.results && validation.results.failure) || [],
         },
+        // TrustMark detection correlation — present only when the async
+        // container ran detection (a trustmark-family soft binding was
+        // declared). The sync wasm lane never detects: 165 MB of ONNX
+        // models are not a browser/workerd workload. null means "no
+        // detection performed", for whatever reason — the engine block
+        // identifies which lane produced the result.
+        durability: analysis.durability ?? null,
         active_manifest: null,
         ...(inc.has('chain') ? {
             manifests: c2pa.chain || [],

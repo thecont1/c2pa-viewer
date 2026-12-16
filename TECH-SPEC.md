@@ -209,6 +209,19 @@ reference value encoding — the container reports `matched`. Recompressing
 the pixels destroys the manifest entirely while the exact payload still
 decodes: the durable layer outlives the metadata layer, which is the point.
 
+**API surface (TM4).** `VerifyResult.durability` is always present in the
+full format: the correlation report when the container detected, `null`
+otherwise — including every sync-lane response, since the wasm engine never
+detects. The MCP tools pass the block through and the verdict explanation
+gains a `durability` reasoning check: matched watermarks are a pass,
+declared-but-absent watermarks are a fail with strip-aware narrative (the
+signer may have embedded honestly and a downstream platform did the
+stripping — the check reports evidence, not culpability). Metering stays
+flat per job: detection is data-dependent and small (~100 ms) relative to
+job cost, so a conditional charge cannot be pre-computed at submission;
+the consumer emits a structured `durability_detection` log per job for
+cost attribution instead.
+
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
 1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`

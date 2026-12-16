@@ -249,6 +249,45 @@ export function explainVerdict(result) {
         evidence: revocation && Array.isArray(revocation.detail_codes) ? revocation.detail_codes.map((code) => ({ code, explanation: null })) : [],
     });
 
+    // -- durability (TrustMark watermark correlation) ------------------------------
+    // Container-lane detection only. The verdict here is the CORRELATION
+    // between the signed declaration and the pixels — extraction alone
+    // false-positives on ~5% of arbitrary content and is never evidence.
+    const durability = result.durability || null;
+    if (durability && Array.isArray(durability.bindings) && durability.bindings.length > 0) {
+        const states = durability.bindings.map((b) => (b && b.detection) || 'unknown');
+        const matched = states.filter((st) => st === 'matched').length;
+        const lost = durability.bindings.filter((b) => b && b.detection === 'not_detected');
+        const mismatched = durability.bindings.filter((b) => b && b.detection === 'mismatch');
+        const degraded = durability.bindings.filter((b) => b && ['decoder_unavailable', 'undecodable_asset', 'unsupported_variant', 'unverifiable_declaration'].includes(b.detection));
+        const outcome = lost.length > 0 || mismatched.length > 0 ? 'fail'
+            : degraded.length > 0 && matched === 0 ? 'not_checked'
+                : 'pass';
+        const parts = [];
+        if (matched > 0) parts.push(`${matched} declared watermark${matched === 1 ? '' : 's'} physically verified in the pixels — the durable provenance layer is intact`);
+        if (lost.length > 0) parts.push(`${lost.length} declared watermark${lost.length === 1 ? ' does' : 's do'} not survive in the pixels — stripped by downstream processing, or never honestly embedded`);
+        if (mismatched.length > 0) parts.push(`${mismatched.length} decode but match no declared block — re-watermarked, damaged, or coincidental extraction`);
+        if (degraded.length > 0) parts.push(`${degraded.length} could not be checked (${degraded.map((b) => b.detection).join(', ')})`);
+        checks.push({
+            check: 'durability',
+            outcome: manifestPresent ? outcome : 'not_applicable',
+            detail: parts.join('; ') + '.',
+            evidence: durability.bindings.map((b) => ({
+                code: `durability.${b.detection || 'unknown'}`,
+                explanation: b.detail ?? null,
+            })),
+        });
+    } else {
+        checks.push({
+            check: 'durability',
+            outcome: 'not_applicable',
+            detail: durability === null
+                ? 'No watermark detection was performed — either the signed record declares no trustmark-family soft binding, or the verifying engine lane cannot detect (the synchronous lane never does).'
+                : 'The signed record declares no watermark bindings to verify.',
+            evidence: [],
+        });
+    }
+
     // -- verdict summary ---------------------------------------------------------
     const failedChecks = checks.filter((chk) => chk.outcome === 'fail').map((chk) => chk.check);
     let summary;

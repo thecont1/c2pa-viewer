@@ -376,6 +376,19 @@ async function processJob(env, jobId, token) {
             }
             result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile: row.trust || 'c2pa_and_itl' }));
         }
+        // TM4 metering observability: watermark detection adds real compute
+        // (~100 ms CPU + ONNX memory) but only fires when declarations exist,
+        // so the flat per-job charge cannot see it. Structured log for cost
+        // attribution — pricing stays flat until volume justifies otherwise.
+        if (result && result.durability && Array.isArray(result.durability.bindings)) {
+            console.log(JSON.stringify({
+                event: 'durability_detection',
+                job_id: row.job_id,
+                key_id: row.key_id,
+                bindings: result.durability.bindings.length,
+                outcomes: result.durability.bindings.map((b) => b && b.detection).filter(Boolean),
+            }));
+        }
         await finishJob(env, row, 'succeeded', result, sizeBytes);
         // Creds keys ('creds:<hash>' job owners) bill through the shared
         // wallet at acceptance — they never touch the c2pa usage ledger.

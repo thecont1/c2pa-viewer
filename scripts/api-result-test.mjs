@@ -104,4 +104,20 @@ const chainlessResult = toApiResult(chainAnalysis, { include: ['exif'] });
 assert.equal('manifests' in chainlessResult, false);
 assert.equal('ingredient_validation' in chainlessResult, false);
 
-console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, and status mapping pass');
+// — durability passthrough (TM4): the container's detection correlation
+// survives the projection; engines that never detect emit null.
+{
+  const withDurability = {
+    ...chainAnalysis,
+    durability: {
+      bindings: [{ alg: 'com.adobe.trustmark.Q', detection: 'matched', payload_bits: 61, detail: 'x' }],
+      detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    },
+  };
+  const r1 = toApiResult(withDurability, { include: ['exif'] });
+  assert.equal(r1.durability.bindings[0].detection, 'matched');
+  const r2 = toApiResult(chainAnalysis, { include: ['exif'] });
+  assert.equal(r2.durability, null);
+}
+
+console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, durability passthrough, and status mapping pass');

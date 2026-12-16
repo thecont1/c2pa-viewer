@@ -199,5 +199,54 @@ check('crjson-shaped input → null', explainVerdict({ '@context': {}, manifests
     check('conforming product passes through', ex.conforming_product && ex.conforming_product.name === 'Pixel Camera');
 }
 
+// — durability correlation reasoning —
+function durabilityCheck(ex) {
+    return ex.checks.find((c) => c.check === 'durability');
+}
+{
+    const r = baseResult();
+    r.durability = {
+        bindings: [{ alg: 'com.adobe.trustmark.Q', detection: 'matched', payload_bits: 61, detail: 'decoded payload exactly matches a declared block in the signed record' }],
+        detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    };
+    const ex = explainVerdict(r);
+    const chk = durabilityCheck(ex);
+    check('matched watermark → pass', chk.outcome === 'pass', chk.detail.slice(0, 60));
+    check('matched detail narrates physical verification', /physically verified in the pixels/.test(chk.detail));
+}
+{
+    const r = baseResult();
+    r.durability = {
+        bindings: [{ alg: 'com.adobe.trustmark.Q', detection: 'not_detected', detail: 'no watermark of this variant survives in the pixels' }],
+        detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    };
+    const chk = durabilityCheck(explainVerdict(r));
+    check('lost watermark → fail with strip-aware narrative', chk.outcome === 'fail' && /stripped by downstream processing, or never honestly embedded/.test(chk.detail), chk.detail.slice(0, 70));
+}
+{
+    const r = baseResult();
+    r.durability = {
+        bindings: [{ alg: 'com.adobe.trustmark.Q', detection: 'mismatch', hamming_distance: 9, payload_bits: 61, detail: 'x' }],
+        detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    };
+    const chk = durabilityCheck(explainVerdict(r));
+    check('mismatch → fail', chk.outcome === 'fail' && /match no declared block/.test(chk.detail));
+}
+{
+    const r = baseResult();
+    r.durability = null;
+    const chk = durabilityCheck(explainVerdict(r));
+    check('null durability → not_applicable, never noise', chk.outcome === 'not_applicable' && /No watermark detection was performed/.test(chk.detail));
+}
+{
+    const r = baseResult();
+    r.durability = {
+        bindings: [{ alg: 'com.adobe.trustmark.F', detection: 'unsupported_variant', detail: 'no published models' }],
+        detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    };
+    const chk = durabilityCheck(explainVerdict(r));
+    check('unsupported variant alone → not_checked not fail', chk.outcome === 'not_checked', chk.detail.slice(0, 60));
+}
+
 console.log(failures ? `\nverdict-explanation: ${failures} FAILURES` : '\nverdict-explanation: all pass');
 process.exit(failures ? 1 : 0);
