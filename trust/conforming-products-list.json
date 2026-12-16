@@ -21398,12 +21398,12 @@
   },
   {
     "recordId": "01a1e550-3e76-709b-bb41-8ebda00db0c4",
-    "applicant": "Magnific AI, S.L.U.",
+    "applicant": "MAGNIFIC AI SL",
     "product": {
       "productType": "generatorProduct",
       "DN": {
         "CN": "Magnific AI Suite",
-        "O": "Magnific AI, S.L.U.",
+        "O": "MAGNIFIC AI SL",
         "C": "ES"
       },
       "minVersion": "1",
@@ -22577,7 +22577,84 @@
       "creation": "2026-12-07",
       "conformance": "2026-12-15",
       "earliestPublicDisclosure": "2026-12-07",
-      "lastModification": "2026-12-15"
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a21604-2533-7038-b1e8-cd683bc25615",
+    "applicant": "Fieldnotes dot Dev Opc",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Lens Proof Sign",
+        "O": "Fieldnotes dot Dev Opc",
+        "C": "PH"
+      },
+      "minVersion": "0.0.2",
+      "infoURL": "https://sign.lensproof.app",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/gif",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/avif"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime"
+        ],
+        "documents": [
+          "application/pdf"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/gif",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/avif"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime"
+        ],
+        "documents": [
+          "application/pdf"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-26",
+      "conformance": "2026-12-01",
+      "earliestPublicDisclosure": "2026-10-08",
+      "lastModification": "2026-12-08"
     }
   }
 ]

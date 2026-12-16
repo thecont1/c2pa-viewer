@@ -293,6 +293,7 @@
         },
         "conforming_product": null,
         "bounded_times": null,
+        "soft_bindings": [],
         "digital_source_type": {
           "code": "trainedAlgorithmicMedia",
           "label": "Generative AI",

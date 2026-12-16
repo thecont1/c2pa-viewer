@@ -203,6 +203,7 @@
         },
         "conforming_product": null,
         "bounded_times": null,
+        "soft_bindings": [],
         "digital_source_type": {
           "code": null,
           "label": "Not declared",

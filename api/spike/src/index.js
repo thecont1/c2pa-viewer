@@ -9,6 +9,7 @@ import itlTrustPem from '../../../trust/ITL-anchors.pem';
 import trustConfig from '../../../trust/store.cfg';
 import trustMeta from '../../../trust/meta.json';
 import cplIndex from '../../../trust/conforming-products.json';
+import softbindingIndex from '../../../trust/softbinding-algorithms.json';
 
 const TRUST_ANCHORS = {
   c2pa: c2paTrustPem,
@@ -17,6 +18,7 @@ const TRUST_ANCHORS = {
   config: trustConfig,
   meta: trustMeta,
   cpl: cplIndex,
+  softbinding: softbindingIndex,
 };
 
 const ENGINE_INFO = { name: 'c2pa-wasm', version: '0.11.6' };

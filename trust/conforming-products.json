@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source_sha256": "cc6e15abfffd8e867df307843ef30af12d47f24f11568ebce5b048647eb150c1",
+  "source_sha256": "99bffff4d14f14a895a208cc9af154a9ebc079b639810977f1d4a32cf0993ee5",
   "products": {
     "addi ai platform": {
       "name": "Addi AI Platform",
@@ -782,6 +782,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "lens proof sign": {
+      "name": "Lens Proof Sign",
+      "organization": "Fieldnotes dot Dev Opc",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "lens proof-of-work": {
       "name": "Lens Proof-of-Work",
       "organization": "Fieldnotes dot Dev Opc",
@@ -844,7 +850,7 @@
     },
     "magnific ai suite": {
       "name": "Magnific AI Suite",
-      "organization": "Magnific AI, S.L.U.",
+      "organization": "MAGNIFIC AI SL",
       "assurance_level": 1,
       "record_count": 1
     },

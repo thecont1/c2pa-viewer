@@ -266,6 +266,7 @@ paths:
                         detail_codes: []
                       conforming_product: null
                       bounded_times: null
+                      soft_bindings: []
                       author:
                         "@context": http://schema.org/
                         "@type": CreativeWork
@@ -419,6 +420,7 @@ paths:
                         detail_codes: []
                       conforming_product: null
                       bounded_times: null
+                      soft_bindings: []
                       author:
                         "@context": https://schema.org
                         "@type": CreativeWork
@@ -1535,7 +1537,7 @@ components:
                 means the algorithm was not checked, not that the bytes were shown to be altered.
         active_manifest:
           type: [object, 'null']
-          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, identity, revocation, conforming_product, bounded_times, author, actions, ingredients]
+          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, identity, revocation, conforming_product, bounded_times, soft_bindings, author, actions, ingredients]
           additionalProperties: false
           properties:
             label:
@@ -1817,6 +1819,49 @@ components:
                       start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
                       end: { type: [string, 'null'] }
                       end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+            soft_bindings:
+              type: array
+              description: |
+                Soft-binding declarations in the signed record (C2PA 2.5 §16.3.7): each
+                `c2pa.soft-binding` assertion in the active manifest, enriched from the
+                vendored C2PA soft binding algorithm list. These are declarations only —
+                detection of the watermark in the pixels is the durability scan (jobs
+                `durability.detect`), and recovery is the resolver's question. An entry
+                with null `alg` and a non-null `watermarked_action` is a malformed
+                manifest declaring watermarking without the required binding assertion;
+                it is surfaced rather than hidden because the declaration is part of
+                the signed record.
+              items:
+                type: object
+                required: [alg, list_id, type, listed, name, block_count, watermarked_action]
+                additionalProperties: false
+                properties:
+                  alg:
+                    type: [string, 'null']
+                    description: Soft binding algorithm identifier (e.g. `com.adobe.trustmark.Q`).
+                  list_id:
+                    type: [integer, 'null']
+                    description: Numeric identifier in the C2PA soft binding algorithm list, null when unlisted.
+                  type:
+                    type: [string, 'null']
+                    description: Algorithm class from the list (`watermark`, `fingerprint`, …), null when unlisted.
+                  listed:
+                    type: boolean
+                    description: Whether the algorithm appears in the vendored C2PA soft binding algorithm list.
+                  name:
+                    type: [string, 'null']
+                    description: Assertion's optional human-readable binding description.
+                  block_count:
+                    type: integer
+                    description: Number of soft-binding value blocks declared. Binding values themselves are never exposed.
+                  watermarked_action:
+                    type: [string, 'null']
+                    enum: [bound, unbound, legacy, 'null']
+                    description: |
+                      The manifest's watermarking action correlation: `bound` means the
+                      watermark was inserted for the purpose of creating a soft binding,
+                      `unbound` means without one, `legacy` is the deprecated unqualified
+                      action. Null when no watermarked action is declared.
             author:
               type: [object, 'null']
               description: CreativeWork assertion data (schema.org), null when absent.
@@ -2134,6 +2179,16 @@ components:
                 sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
                 record_count: { type: integer }
                 conformant_generator_products: { type: integer }
+            softbinding:
+              type: object
+              required: [source_url, fetched_at, sha256, algorithm_count]
+              additionalProperties: false
+              description: Soft binding algorithm list provenance. sha256 covers the full vendored list.
+              properties:
+                source_url: { type: string, format: uri }
+                fetched_at: { type: string, format: date-time }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                algorithm_count: { type: integer }
         snapshots:
           type: object
           additionalProperties: false

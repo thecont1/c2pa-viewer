@@ -12,6 +12,7 @@ pub struct Anchors {
     pub config: String,
     pub meta: serde_json::Value,
     pub cpl: serde_json::Value,
+    pub softbinding: serde_json::Value,
 }
 
 /// scanUrlLiterals — find http(s):// literals in the asset bytes and check
@@ -296,6 +297,7 @@ mod tests {
                 "itl": {"sha256":"cc", "source_url":"https://source/itl"}
             }}),
             cpl: json!({}),
+            softbinding: json!({}),
         };
         let presentation = trust_presentation(&anchors, "c2pa_and_itl");
         assert_eq!(presentation["trust_list_snapshot"], "sha256:aa");

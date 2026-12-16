@@ -38,6 +38,7 @@ const TSA_LOTE_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-pub
 const ITL_PEM_URL = 'https://contentcredentials.org/trust/anchors.pem';
 const STORE_CFG_URL = 'https://contentcredentials.org/trust/store.cfg';
 const CPL_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/conforming-products/conforming-products-list.json';
+const SB_LIST_URL = 'https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json';
 const GH_COMMITS_BASE = 'https://api.github.com/repos/c2pa-org/conformance-public/commits?per_page=1';
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -79,7 +80,7 @@ function loteMeta(doc) {
     };
 }
 
-const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, cplText, c2paCommit, tsaCommit] = await Promise.all([
+const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, cplText, sbListText, c2paCommit, tsaCommit] = await Promise.all([
     fetchText(C2PA_PEM_URL),
     fetchText(TSA_PEM_URL),
     fetchJson(C2PA_LOTE_URL),
@@ -87,6 +88,7 @@ const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, cplText, c2paCommit
     fetchText(ITL_PEM_URL),
     fetchText(STORE_CFG_URL),
     fetchText(CPL_URL),
+    fetchText(SB_LIST_URL),
     listCommit('trust-list/C2PA-TRUST-LIST.pem'),
     listCommit('trust-list/C2PA-TSA-TRUST-LIST.pem'),
 ]);
@@ -148,6 +150,31 @@ const cplRecords = JSON.parse(cplText);
 const index = cplIndex(cplRecords);
 writeFileSync(join(TRUST_DIR, 'conforming-products.json'), JSON.stringify(index, null, 2) + '\n');
 
+// Distill the soft binding algorithm list into the compact lookup the
+// verifiers bundle: alg name -> list identity. The full upstream list stays
+// vendored for provenance; resolver discovery is a Phase 6 concern.
+function sbIndex(records) {
+    const algorithms = {};
+    for (const record of Array.isArray(records) ? records : []) {
+        const alg = record && typeof record.alg === 'string' ? record.alg : null;
+        if (!alg) continue;
+        algorithms[alg] = {
+            id: typeof record.identifier === 'number' ? record.identifier : null,
+            type: typeof record.type === 'string' ? record.type : null,
+            media: Array.isArray(record.decodedMediaTypes) ? record.decodedMediaTypes : [],
+        };
+    }
+    return {
+        version: 1,
+        source_sha256: sha256(Buffer.from(sbListText, 'utf8')),
+        algorithms,
+    };
+}
+
+writeFileSync(join(TRUST_DIR, 'softbinding-algorithm-list.json'), sbListText);
+const sbRecords = JSON.parse(sbListText);
+writeFileSync(join(TRUST_DIR, 'softbinding-algorithms.json'), JSON.stringify(sbIndex(sbRecords), null, 2) + '\n');
+
 const meta = {
     fetched_at: fetchedAt,
     lists: {
@@ -186,6 +213,12 @@ const meta = {
             sha256: sha256(Buffer.from(cplText, 'utf8')),
             record_count: Array.isArray(cplRecords) ? cplRecords.length : 0,
             conformant_generator_products: Object.keys(index.products).length,
+        },
+        softbinding: {
+            source_url: SB_LIST_URL,
+            fetched_at: fetchedAt,
+            sha256: sha256(Buffer.from(sbListText, 'utf8')),
+            algorithm_count: sbRecords.length,
         },
     },
 };

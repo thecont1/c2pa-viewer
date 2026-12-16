@@ -11,6 +11,7 @@ import itlTrustPem from '../../trust/ITL-anchors.pem';
 import trustConfig from '../../trust/store.cfg';
 import trustMeta from '../../trust/meta.json';
 import cplIndex from '../../trust/conforming-products.json';
+import softbindingIndex from '../../trust/softbinding-algorithms.json';
 
 export const TRUST_ANCHORS = {
     c2pa: c2paTrustPem,
@@ -19,6 +20,7 @@ export const TRUST_ANCHORS = {
     config: trustConfig,
     meta: trustMeta,
     cpl: cplIndex,
+    softbinding: softbindingIndex,
 };
 
 let hashesPromise = null;

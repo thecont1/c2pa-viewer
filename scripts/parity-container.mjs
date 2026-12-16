@@ -22,10 +22,12 @@ async function loadSettingsHeader() {
     const config = await readFile(join(ROOT, 'trust/store.cfg'), 'utf8');
     const meta = JSON.parse(await readFile(join(ROOT, 'trust/meta.json'), 'utf8'));
     const cpl = JSON.parse(await readFile(join(ROOT, 'trust/conforming-products.json'), 'utf8'));
+    const softbinding = JSON.parse(await readFile(join(ROOT, 'trust/softbinding-algorithms.json'), 'utf8'));
     return JSON.stringify({
         trust: { c2pa_anchors: c2pa, tsa_anchors: tsa, itl_anchors: itl, trust_config: config },
         trust_meta: meta,
         cpl_index: cpl,
+        softbinding_algorithms: softbinding,
     });
 }
 

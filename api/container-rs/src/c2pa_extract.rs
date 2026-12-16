@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 use std::io::Cursor;
 
 use crate::conformance::{conforming_product, extract_bounded_times, extract_revocation};
+use crate::soft_bindings::extract_soft_bindings;
 use crate::dst::classify_digital_source;
 use crate::format::{format_claim_generator, format_datetime_full};
 use crate::social::extract_social_links;
@@ -994,6 +995,7 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     result.insert("revocation".into(), Value::Null);
     result.insert("conforming_product".into(), Value::Null);
     result.insert("bounded_times".into(), Value::Null);
+    result.insert("soft_bindings".into(), json!([]));
     result.insert("digital_source_type".into(), Value::Null);
 
     let result_value = Value::Object(result);
@@ -1314,6 +1316,14 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     );
     if let Value::Object(obj) = &mut c2pa_data {
         obj.insert("conforming_product".into(), cpl);
+    }
+
+    // Soft-binding declarations are pure signed-record extraction — computed
+    // unconditionally; only the algorithm lookup degrades when the vendored
+    // list is absent.
+    let soft_bindings = extract_soft_bindings(&c2pa_data, &anchors.softbinding);
+    if let Value::Object(obj) = &mut c2pa_data {
+        obj.insert("soft_bindings".into(), json!(soft_bindings));
     }
 
     let warnings = itl_freeze_warnings(

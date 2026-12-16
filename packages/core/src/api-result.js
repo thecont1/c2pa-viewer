@@ -211,6 +211,7 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
             revocation: data.revocation ?? null,
             conforming_product: data.conforming_product ?? null,
             bounded_times: data.bounded_times ?? null,
+            soft_bindings: data.soft_bindings ?? [],
             author,
             actions: data.actions || [],
             ingredients: data.ingredients || [],

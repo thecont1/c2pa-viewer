@@ -17,6 +17,7 @@ import { classifyDigitalSource } from './dst.js';
 import { formatClaimGenerator, formatDatetimeFull } from './format.js';
 import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentation, itlFreezeWarnings } from './trust.js';
 import { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
+import { extractSoftBindings } from './soft-bindings.js';
 
 export function bytesToBase64(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -734,6 +735,12 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             trustInfo && trustInfo.state
         );
 
+        // Soft-binding declarations are pure signed-record extraction — they
+        // exist with or without trust anchors, so unlike the CPL join they
+        // are computed unconditionally and only the algorithm lookup degrades
+        // when the vendored list is absent.
+        c2paData.soft_bindings = extractSoftBindings(c2paData, anchors && anchors.softbinding);
+
         const result = {
             provenance: formatProvenanceForWeb(c2paData),
             c2pa_data: c2paData,
@@ -747,6 +754,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             identity: c2paData.identity ?? [],
             revocation: c2paData.revocation ?? null,
             conforming_product: c2paData.conforming_product ?? null,
+            soft_bindings: c2paData.soft_bindings ?? [],
             bounded_times: c2paData.bounded_times ?? null,
             chain: manifestChain(store),
         };
