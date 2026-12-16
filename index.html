@@ -146,12 +146,13 @@
 
                 <!-- Content Credentials Status - Most Important -->
                 <div class="cc-status-section" id="ccStatusSection">
-                    <div class="cc-status-card cc-status-empty" id="ccStatusCard">
+                    <div class="cc-status-card cc-status-empty" id="ccStatusCard" data-state="empty">
                         <div class="cc-status-header">
-                            <div class="cc-status-icon" id="ccStatusIcon"></div>
+                            <div class="cc-status-icon" id="ccStatusIcon" aria-hidden="true"></div>
                             <div class="cc-status-title">
                                 <span class="cc-status-label" id="ccStatusLabel">Content Credentials</span>
-                                <span class="cc-status-value" id="ccStatusValue"></span>
+                                <span class="cc-status-value" id="ccStatusValue" aria-live="polite"></span>
+                                <span class="cc-status-subline" id="ccStatusSubline"></span>
                             </div>
                         </div>
                     </div>
@@ -174,7 +175,15 @@
                 <!-- AI involvement -->
                 <div class="ai-involvement-section" id="aiInvolvementSection" hidden>
                     <h2 class="section-title">AI involvement</h2>
-                    <dl class="ai-involvement-list" id="aiInvolvementList"></dl>
+                    <button type="button" class="ai-summary" id="aiSummary" aria-expanded="true" aria-controls="aiDetailWrap">
+                        <span class="ai-summary-text" id="aiSummaryText"></span>
+                        <svg class="ai-summary-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <div class="ai-detail-wrap" id="aiDetailWrap">
+                        <div class="ai-detail-inner">
+                            <dl class="ai-involvement-list" id="aiInvolvementList"></dl>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Named actor -->

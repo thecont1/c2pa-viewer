@@ -30,6 +30,16 @@
   --color-focus-ring: oklch(0.55 0.15 255);
   --scrim: oklch(0.18 0.012 260 / 0.58);
 
+  /* Verdict solids — deepened past AA against light text; amber pairs with
+     dark ink the way physical warning signage does. */
+  --verdict-green: oklch(0.42 0.1 155);
+  --verdict-red: oklch(0.44 0.14 25);
+  --verdict-amber: oklch(0.77 0.13 78);
+  --verdict-on-solid: oklch(0.97 0.005 155);
+  --verdict-on-solid-dim: oklch(0.97 0.005 155 / 0.82);
+  --verdict-on-amber: oklch(0.24 0.03 70);
+  --verdict-on-amber-dim: oklch(0.3 0.03 70 / 0.85);
+
   /* Hairline-first surfaces; shadows stay quiet and utilitarian. */
   --shadow-sm: 0 1px 2px oklch(0.21 0.015 260 / 0.06);
   --shadow-md: 0 1px 3px oklch(0.21 0.015 260 / 0.08);
@@ -89,6 +99,14 @@
   --color-accent: oklch(0.75 0.12 250);
   --color-accent-hover: oklch(0.82 0.1 250);
   --color-focus-ring: oklch(0.7 0.13 250);
+
+  --verdict-green: oklch(0.4 0.1 155);
+  --verdict-red: oklch(0.42 0.14 25);
+  --verdict-amber: oklch(0.75 0.12 78);
+  --verdict-on-solid: oklch(0.97 0.005 155);
+  --verdict-on-solid-dim: oklch(0.97 0.005 155 / 0.82);
+  --verdict-on-amber: oklch(0.22 0.03 70);
+  --verdict-on-amber-dim: oklch(0.28 0.03 70 / 0.85);
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.2);
   --shadow-md: 0 1px 3px rgb(0 0 0 / 0.26);
@@ -680,22 +698,81 @@ a.toolbar-btn {
   background: transparent;
 }
 
+/* The verdict is a stamp: solid decisive color, large type, no pastel tint.
+   Color carries trust meaning only — the rest of the panel stays quiet. */
 .cc-status-card {
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
   background: var(--color-bg-card);
   transition: border-color 0.15s ease;
+  position: relative;
+  overflow: hidden;
 }
 
-.cc-status-card.verified {
-  background: var(--color-success-light);
-  border-color: var(--color-success);
+.cc-status-card[data-state="valid_trusted"] {
+  background: var(--verdict-green);
+  border-color: transparent;
+  color: var(--verdict-on-solid);
 }
 
-.cc-status-card.unverified {
-  background: var(--color-warning-light);
-  border-color: var(--color-warning);
+.cc-status-card[data-state="invalid"] {
+  background: var(--verdict-red);
+  border-color: transparent;
+  color: var(--verdict-on-solid);
+}
+
+.cc-status-card[data-state="valid_untrusted"] {
+  background: var(--verdict-amber);
+  border-color: transparent;
+  color: var(--verdict-on-amber);
+}
+
+.cc-status-card[data-state="none"] {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--color-border);
+}
+
+.cc-status-card[data-state="valid_trusted"] .cc-status-label,
+.cc-status-card[data-state="invalid"] .cc-status-label {
+  color: var(--verdict-on-solid-dim);
+}
+
+.cc-status-card[data-state="valid_untrusted"] .cc-status-label {
+  color: var(--verdict-on-amber-dim);
+}
+
+.cc-status-card[data-state="valid_trusted"] .cc-status-value,
+.cc-status-card[data-state="invalid"] .cc-status-value,
+.cc-status-card[data-state="valid_untrusted"] .cc-status-value {
+  color: inherit;
+}
+
+.cc-status-card[data-state="none"] .cc-status-value {
+  color: var(--color-text-secondary);
+}
+
+.cc-status-subline {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  margin-top: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.cc-status-subline:empty {
+  display: none;
+}
+
+.cc-status-card[data-state="valid_trusted"] .cc-status-subline,
+.cc-status-card[data-state="invalid"] .cc-status-subline {
+  color: var(--verdict-on-solid-dim);
+}
+
+.cc-status-card[data-state="valid_untrusted"] .cc-status-subline {
+  color: var(--verdict-on-amber-dim);
 }
 
 .cc-status-header {
@@ -715,40 +792,66 @@ a.toolbar-btn {
   background: var(--color-bg-tertiary);
 }
 
-.cc-status-card.verified .cc-status-icon {
-  background: var(--color-success);
-  color: var(--color-bg-primary);
+.cc-status-card[data-state] .cc-status-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
 }
 
-.cc-status-card.verified .cc-status-icon::after {
+.cc-status-card[data-state="valid_trusted"] .cc-status-icon,
+.cc-status-card[data-state="invalid"] .cc-status-icon {
+  background: var(--verdict-on-solid);
+  color: var(--verdict-green);
+}
+
+.cc-status-card[data-state="invalid"] .cc-status-icon {
+  color: var(--verdict-red);
+}
+
+.cc-status-card[data-state="valid_untrusted"] .cc-status-icon {
+  background: var(--verdict-on-amber);
+  color: var(--verdict-amber);
+}
+
+.cc-status-card[data-state="none"] .cc-status-icon {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-muted);
+}
+
+.cc-status-icon::after {
   content: '';
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   background: currentColor;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
 }
 
-.cc-status-card.unverified .cc-status-icon {
-  color: var(--color-text-tertiary);
+.cc-status-card[data-state="valid_trusted"] .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
 }
 
-.cc-status-card.unverified .cc-status-icon::after {
-  content: '';
-  width: 14px;
-  height: 14px;
-  background: currentColor;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='12' y1='8' x2='12' y2='12'%3E%3C/line%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'%3E%3C/line%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='12' y1='8' x2='12' y2='12'%3E%3C/line%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'%3E%3C/line%3E%3C/svg%3E");
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
+.cc-status-card[data-state="invalid"] .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='6' x2='6' y2='18'%3E%3C/line%3E%3Cline x1='6' y1='6' x2='18' y2='18'%3E%3C/line%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='6' x2='6' y2='18'%3E%3C/line%3E%3Cline x1='6' y1='6' x2='18' y2='18'%3E%3C/line%3E%3C/svg%3E");
 }
+
+.cc-status-card[data-state="valid_untrusted"] .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'%3E%3C/line%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'%3E%3C/line%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'%3E%3C/line%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'%3E%3C/line%3E%3C/svg%3E");
+}
+
+.cc-status-card[data-state="none"] .cc-status-icon::after,
+.cc-status-card[data-state="empty"] .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='4.93' y1='4.93' x2='19.07' y2='19.07'%3E%3C/line%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'%3E%3C/circle%3E%3Cline x1='4.93' y1='4.93' x2='19.07' y2='19.07'%3E%3C/line%3E%3C/svg%3E");
+}
+
 
 .cc-status-title {
   display: flex;
@@ -765,13 +868,17 @@ a.toolbar-btn {
 }
 
 .cc-status-value {
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
   color: var(--color-text-primary);
 }
 
-.cc-status-card.verified .cc-status-value {
-  color: var(--color-success);
+.cc-status-card[data-state="none"] .cc-status-value {
+  font-size: 1.05rem;
+  font-weight: 700;
 }
 
 .cc-status-details {
@@ -793,6 +900,34 @@ a.toolbar-btn {
 
 .digital-source-section {
   margin-bottom: 0;
+}
+
+/* A declared capture type is content fact, not trust state: typographic
+   weight on the quiet canvas. Amber belongs to AI-generated alone. */
+.digital-source-section .cc-status-card.declared .cc-status-value {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--color-text-primary);
+}
+
+.digital-source-section .cc-status-card.declared .cc-status-icon {
+  background: var(--color-text-primary);
+  color: var(--color-bg-primary);
+}
+
+.digital-source-section .cc-status-card.declared .cc-status-icon::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z'/%3E%3Ccircle cx='12' cy='13' r='4'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z'/%3E%3Ccircle cx='12' cy='13' r='4'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 .digital-source-section .cc-status-card.ai-generated {
@@ -1713,6 +1848,87 @@ textarea:focus-visible,
   border-top: 1px solid var(--color-border-light);
 }
 
+.ai-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) 0;
+  margin-top: var(--space-2);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  line-height: 1.4;
+}
+
+.ai-summary:hover {
+  color: var(--color-accent);
+}
+
+.ai-summary:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.ai-summary-chevron {
+  flex-shrink: 0;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  color: var(--color-text-tertiary);
+}
+
+.ai-summary[aria-expanded="true"] .ai-summary-chevron {
+  transform: rotate(180deg);
+}
+
+.ai-detail-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ai-detail-wrap.expanded {
+  grid-template-rows: 1fr;
+}
+
+.ai-detail-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Collapsed content must leave the accessibility tree, not just the visual
+   viewport: visibility hidden removes it for AT, and the delayed transition
+   lets the grid-rows collapse finish before the hide lands. */
+.ai-detail-wrap:not(.expanded) .ai-detail-inner {
+  visibility: hidden;
+  transition: visibility 0s 0.3s;
+}
+
+.ai-detail-wrap.expanded .ai-detail-inner {
+  visibility: visible;
+  transition: visibility 0s 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-detail-wrap:not(.expanded) .ai-detail-inner,
+  .ai-detail-wrap.expanded .ai-detail-inner {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-detail-wrap,
+  .ai-summary-chevron {
+    transition: none;
+  }
+}
+
 .ai-involvement-section .section-title {
   margin-bottom: var(--space-3);
 }
@@ -1814,4 +2030,34 @@ textarea:focus-visible,
     font-size: 13px;
     line-height: 1.4;
     color: #8a5a00;
+}
+
+/* Verdict entrance — a single restrained settle when analysis completes.
+   An instrument does not perform; this only marks that the answer arrived. */
+@keyframes verdict-settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cc-status-card[data-state]:not([data-state="empty"]) {
+  animation: verdict-settle 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.digital-source-section .cc-status-card.declared,
+.digital-source-section .cc-status-card.ai-generated {
+  animation: verdict-settle 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-status-card[data-state]:not([data-state="empty"]),
+  .digital-source-section .cc-status-card.declared,
+  .digital-source-section .cc-status-card.ai-generated {
+    animation: none;
+  }
 }

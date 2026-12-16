@@ -206,35 +206,57 @@ function hideLoading() {
     });
 }
 
-function updateC2PAStatus(hasC2PA, provenanceCount = 0) {
+// The hero badge states the engine's verdict, never mere credential presence:
+// a tampered asset carries credentials and must NOT read as verified. The
+// established trichotomy is computed engine-side in both lanes, so the viewer
+// does not re-litigate validation here. `verdictState` is the established
+// answer ('valid_trusted' | 'valid_untrusted' | 'invalid') or null when the
+// engine could not say — which is shown as caution, never confidence.
+function establishedAnswerOf(aiDisclosure) {
+    const questions = aiDisclosure && aiDisclosure.questions;
+    const established = questions && questions.established;
+    return established && typeof established.answer === 'string' ? established.answer : null;
+}
+
+function updateC2PAStatus(hasC2PA, provenanceCount = 0, verdictState = null) {
     const statusCard = document.getElementById('ccStatusCard');
     const statusValue = document.getElementById('ccStatusValue');
-    const statusLabel = document.getElementById('ccStatusLabel');
-    const statusDetails = document.getElementById('ccStatusDetails');
-    const statusDescription = document.getElementById('ccStatusDescription');
-    
+    const statusSubline = document.getElementById('ccStatusSubline');
+
     if (!statusCard || !statusValue) return;
-    
-    if (hasC2PA) {
-        statusCard.classList.add('verified');
-        statusCard.classList.remove('unverified');
+
+    statusCard.classList.remove('verified', 'unverified', 'invalid', 'empty');
+
+    if (!hasC2PA) {
+        statusCard.dataset.state = 'none';
+        statusValue.textContent = 'No Credentials Found';
+        if (statusSubline) statusSubline.textContent = 'Nothing here vouches for this image.';
+        return;
+    }
+
+    if (verdictState === 'invalid') {
+        statusCard.dataset.state = 'invalid';
+        statusValue.textContent = 'Verification Failed';
+        if (statusSubline) statusSubline.textContent = 'The file does not match its signed record. Treat every claim in it as untrustworthy.';
+        return;
+    }
+
+    if (verdictState === 'valid_trusted') {
+        statusCard.dataset.state = 'valid_trusted';
         statusValue.textContent = 'Authenticity Verified';
-        if (statusDescription) {
-            statusDescription.textContent = `${provenanceCount} provenance entries found`;
-        }
-        if (statusDetails) {
-            statusDetails.style.display = 'block';
-        }
-    } else {
-        statusCard.classList.add('unverified');
-        statusCard.classList.remove('verified');
-        statusValue.textContent = 'Not Found';
-        if (statusDescription) {
-            statusDescription.textContent = 'No Content Credentials detected in this image';
-        }
-        if (statusDetails) {
-            statusDetails.style.display = 'block';
-        }
+        if (statusSubline) statusSubline.textContent = 'Valid signature by a trusted signer.';
+        return;
+    }
+
+    // valid_untrusted, or the engine could not say: the cryptography holds
+    // (or is unknown) but no trust list vouches for the signer — caution,
+    // neither confidence nor alarm.
+    statusCard.dataset.state = 'valid_untrusted';
+    statusValue.textContent = 'Signature Valid';
+    if (statusSubline) {
+        statusSubline.textContent = verdictState === 'valid_untrusted'
+            ? 'The signer is not on a trust list.'
+            : 'Signer trust could not be determined.';
     }
 }
 
@@ -249,7 +271,7 @@ function updateDigitalSourceType(digitalSourceType, hints) {
     if (digitalSourceType && digitalSourceType.label) {
         label.textContent = digitalSourceType.label;
         section.style.display = 'block';
-        card.classList.remove('verified', 'ai-generated', 'undeclared');
+        card.classList.remove('verified', 'declared', 'ai-generated', 'undeclared');
         const code = digitalSourceType.code;
         const basis = digitalSourceType.basis;
         const aiCodes = new Set([
@@ -263,7 +285,10 @@ function updateDigitalSourceType(digitalSourceType, hints) {
         } else if (aiCodes.has(code)) {
             card.classList.add('ai-generated');
         } else {
-            card.classList.add('verified');
+            // A declared capture type is a fact about the content, not a
+            // trust state — it gets typographic weight, not the green that
+            // belongs to verification alone.
+            card.classList.add('declared');
         }
         if (hintEl) {
             const hint = Array.isArray(hints) && hints[0];
@@ -787,9 +812,27 @@ function aiAnswerRows(ai, digitalSourceType) {
     ];
 }
 
+// Progressive disclosure, per the design principle "verdict first, evidence
+// second": when nothing in the signed record indicates AI and the credential
+// is valid, the five negative answers are evidence, not verdict — they
+// collapse behind a single honest summary line. Any affirmative answer, or a
+// broken credential (whose negatives mean nothing), expands the full detail.
+function aiSectionIsAffirmative(aiDisclosure) {
+    const questions = (aiDisclosure && aiDisclosure.questions) || {};
+    const affirmative = (entry) => entry && (entry.answer === 'yes' || entry.answer === 'partial');
+    return affirmative(questions.original_generated)
+        || affirmative(questions.subsequent_ai_edits)
+        || affirmative(questions.ai_ingredients)
+        || affirmative(questions.publisher_disclosure)
+        || (Array.isArray(aiDisclosure.disclosures) && aiDisclosure.disclosures.length > 0);
+}
+
 function renderAiInvolvement(aiDisclosure, digitalSourceType) {
     const section = document.getElementById('aiInvolvementSection');
     const list = document.getElementById('aiInvolvementList');
+    const summary = document.getElementById('aiSummary');
+    const summaryText = document.getElementById('aiSummaryText');
+    const detailWrap = document.getElementById('aiDetailWrap');
     if (!section || !list) return;
     if (!aiDisclosure || !aiDisclosure.questions) {
         list.innerHTML = '';
@@ -813,8 +856,44 @@ function renderAiInvolvement(aiDisclosure, digitalSourceType) {
         html += '</div>';
     }
     list.innerHTML = html;
+
+    const established = establishedAnswerOf(aiDisclosure);
+    const collapsible = !aiSectionIsAffirmative(aiDisclosure)
+        && (established === 'valid_trusted' || established === 'valid_untrusted');
+
+    if (summary && summaryText && detailWrap) {
+        if (collapsible) {
+            summaryText.textContent = 'No AI involvement in the signed record.';
+            setAiDetailExpanded(false);
+            summary.hidden = false;
+        } else {
+            if (aiSectionIsAffirmative(aiDisclosure)) {
+                summaryText.textContent = 'AI involvement declared in the signed record.';
+            } else if (established === 'invalid') {
+                summaryText.textContent = 'AI answers unverified — the credential failed validation.';
+            } else {
+                summaryText.textContent = 'No AI involvement in the signed record.';
+            }
+            setAiDetailExpanded(true);
+            summary.hidden = false;
+        }
+    }
     section.hidden = false;
 }
+
+function setAiDetailExpanded(expanded) {
+    const summary = document.getElementById('aiSummary');
+    const detailWrap = document.getElementById('aiDetailWrap');
+    if (!summary || !detailWrap) return;
+    summary.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    detailWrap.classList.toggle('expanded', expanded);
+}
+
+document.addEventListener('click', (e) => {
+    const summary = e.target.closest('#aiSummary');
+    if (!summary) return;
+    setAiDetailExpanded(summary.getAttribute('aria-expanded') !== 'true');
+});
 
 function revocationStatusText(status) {
     if (status === 'revoked') return 'revoked';
@@ -1279,7 +1358,7 @@ async function uploadImageFile(file) {
         
         // Update Content Credentials status
         const hasProvenance = metadata.provenance && metadata.provenance.length > 0;
-        updateC2PAStatus(hasProvenance, metadata.provenance?.length || 0);
+        updateC2PAStatus(hasProvenance, metadata.provenance?.length || 0, establishedAnswerOf(metadata.ai_disclosure));
         
         // Render C2PA provenance data from upload response
         if (hasProvenance) {
@@ -1436,10 +1515,10 @@ async function init() {
             // Load C2PA metadata (slower, involves cryptographic verification)
             const c2paData = await loadC2PAMetadataFromApi(params.imageUri);
             if (c2paData && c2paData.provenance && c2paData.provenance.length > 0) {
-                updateC2PAStatus(true, c2paData.provenance.length);
+                updateC2PAStatus(true, c2paData.provenance.length, establishedAnswerOf(c2paData.ai_disclosure));
                 renderC2PAMetadata(c2paData.provenance, true, c2paData.trust, { revocation: c2paData.revocation, conforming_product: c2paData.conforming_product });
             } else {
-                updateC2PAStatus(false, 0);
+                updateC2PAStatus(false, 0, null);
                 renderC2PAMetadata(null, false);
             }
             renderProvenanceChain(c2paData && c2paData.chain);
@@ -1521,7 +1600,7 @@ function initResetButton() {
         }
         
         // Reset C2PA status
-        updateC2PAStatus(false, 0);
+        updateC2PAStatus(false, 0, null);
         
         // Reset digital source type
         updateDigitalSourceType(null);
