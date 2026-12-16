@@ -56,6 +56,9 @@
       "ai_disclosure": null,
       "linked_resources": null,
       "identity": null,
+      "revocation": null,
+      "conforming_product": null,
+      "bounded_times": null,
       "trust": {
         "state": null,
         "basis": null,

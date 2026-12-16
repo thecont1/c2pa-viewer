@@ -117,14 +117,15 @@ function getTrustAnchors() {
         // Fail loudly: a missing/corrupt trust list must surface as an init
         // error, never silently degrade to untrusted verification.
         _trustPromise = (async () => {
-            const [c2pa, tsa, itl, config, metaText] = await Promise.all([
+            const [c2pa, tsa, itl, config, metaText, cplText] = await Promise.all([
                 fetchText('C2PA-TRUST-LIST.pem'),
                 fetchText('C2PA-TSA-TRUST-LIST.pem'),
                 fetchText('ITL-anchors.pem'),
                 fetchText('store.cfg'),
                 fetchText('meta.json'),
+                fetchText('conforming-products.json'),
             ]);
-            return { c2pa, tsa, itl, config, meta: JSON.parse(metaText) };
+            return { c2pa, tsa, itl, config, meta: JSON.parse(metaText), cpl: JSON.parse(cplText) };
         })().catch((err) => {
             _trustPromise = null;
             throw err;

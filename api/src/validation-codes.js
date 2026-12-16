@@ -232,6 +232,466 @@ export const VALIDATION_CODES = {
         ]
     ),
 
+    // Malformed-manifest and structural statuses. Most are terminal for the
+    // manifest: malformed CBOR/JSON or missing required members mean the
+    // bytes cannot be the manifest the signer produced.
+    'claim.malformed': entry(
+        'Claim malformed',
+        'error',
+        'The claim does not conform to the required structure.',
+        'The signed manifest header itself is not well-formed, so nothing in it can be relied on. The manifest is invalid.',
+        ['The claim CBOR is missing required fields or carries wrong types.', 'The manifest was corrupted or written by a nonconforming tool.']
+    ),
+    'claim.cbor.invalid': entry(
+        'Claim CBOR invalid',
+        'error',
+        'The claim could not be decoded as valid CBOR.',
+        'The manifest bytes are not even parseable as the signed claim structure. The manifest is invalid.',
+        ['Manifest corruption or truncation.', 'A non-C2PA box was misidentified as a claim.', 'A tool wrote malformed CBOR.']
+    ),
+    'claim.missing': entry(
+        'Claim missing',
+        'error',
+        'A referenced claim could not be found in the manifest store.',
+        'Validation cannot proceed for the missing manifest; any chain depending on it is broken.',
+        ['The manifest store is incomplete or corrupted.', 'A referenced update or ingredient manifest was removed.']
+    ),
+    'claim.multiple': entry(
+        'Multiple claims where one expected',
+        'error',
+        'More than one claim exists in a position where exactly one is required.',
+        'The manifest store is ambiguous, so validation cannot determine which signed claim governs the asset.',
+        ['Two C2PA manifest stores were merged into one asset.', 'A writer appended a second manifest instead of updating the first.']
+    ),
+    'claim.required.missing': entry(
+        'Required claim missing',
+        'error',
+        'A claim required for validation is absent.',
+        'A mandatory part of the signed provenance is not present, so the manifest cannot be validated.',
+        ['The active manifest reference is dangling.', 'Manifest data was stripped or corrupted.']
+    ),
+    'claim.hardBindings.missing': entry(
+        'Hard binding missing',
+        'error',
+        'The claim contains no hard binding to the asset bytes.',
+        'Without a hard binding (such as a data hash over the asset), the manifest does not provably describe this file at all. The manifest cannot be accepted.',
+        ['A nonconforming signing tool omitted the data-hash assertion.', 'The binding assertion was removed after signing.']
+    ),
+    'claimSignature.missing': entry(
+        'Claim signature missing',
+        'error',
+        'The claim signature referenced by the manifest was not found.',
+        'There is no signature to verify, so the manifest cannot be validated.',
+        ['The signature box was stripped from the manifest store.', 'The manifest store is incomplete.']
+    ),
+
+    'assertion.cbor.invalid': entry(
+        'Assertion CBOR invalid',
+        'error',
+        'An assertion could not be decoded as valid CBOR.',
+        'One of the signed metadata blocks is not parseable. Depending on the assertion this can invalidate the whole manifest.',
+        ['Assertion corruption or truncation.', 'A nonconforming tool wrote malformed CBOR.']
+    ),
+    'assertion.json.invalid': entry(
+        'Assertion JSON invalid',
+        'error',
+        'A JSON assertion could not be parsed or does not match its required schema.',
+        'The assertion content is not usable; validation treats the manifest as malformed.',
+        ['The JSON is syntactically invalid.', 'Required members are missing or have wrong types.']
+    ),
+    'assertion.required.missing': entry(
+        'Required assertion missing',
+        'error',
+        'An assertion required by the specification is absent from the claim.',
+        'The manifest lacks mandatory signed metadata and cannot be accepted as conforming.',
+        ['A nonconforming signing tool omitted a mandatory assertion.', 'The assertion was removed after signing without re-signing.']
+    ),
+    'assertion.undeclared': entry(
+        'Undeclared assertion present',
+        'error',
+        'The manifest store contains an assertion that the claim does not reference.',
+        'Unsigned or stray data is present in the manifest store; it must not be trusted as signed content, and its presence marks the manifest malformed.',
+        ['A tool added an assertion without updating the claim.', 'Manifest stores were merged incorrectly.']
+    ),
+    'assertion.accessible': entry(
+        'Assertion accessible',
+        'info',
+        'A referenced assertion is present and readable.',
+        'Normal result confirming the assertion bytes are available for validation.',
+        ['Normal result for an intact manifest.']
+    ),
+    'assertion.inaccessible': entry(
+        'Assertion inaccessible',
+        'error',
+        'A referenced assertion could not be read.',
+        'Signed metadata that validation depends on is unavailable, so the manifest cannot be fully validated.',
+        ['The assertion bytes are missing or corrupted.', 'The manifest store layout is damaged.']
+    ),
+    'assertion.outsideManifest': entry(
+        'Assertion outside manifest',
+        'error',
+        'An assertion was found outside the manifest it is claimed by.',
+        'The manifest store layout violates the specification, so the data cannot be treated as signed content of this manifest.',
+        ['A writer placed assertion boxes in the wrong container.', 'Manifest data was reassembled incorrectly.']
+    ),
+    'assertion.multipleHardBindings': entry(
+        'Multiple hard bindings',
+        'error',
+        'The claim contains more than one hard binding assertion.',
+        'Exactly one hard binding is allowed; ambiguity about which bytes the manifest describes makes the manifest invalid.',
+        ['A nonconforming signer wrote duplicate binding assertions.', 'Two manifests were merged into one claim.']
+    ),
+    'assertion.metadata.disallowed': entry(
+        'Assertion metadata disallowed',
+        'error',
+        'An assertion carries metadata fields the specification does not allow on it.',
+        'The assertion does not conform to its schema, so the manifest is malformed.',
+        ['A writer added assertion metadata to an assertion type that forbids it.']
+    ),
+    'assertion.selfRedacted': entry(
+        'Assertion redacted itself',
+        'error',
+        'An assertion was redacted in a way that removes data the specification requires.',
+        'Redaction must not remove mandatory structure; the manifest is malformed.',
+        ['A redaction tool removed a non-redactable assertion.', 'The redaction was applied to the wrong target.']
+    ),
+    'assertion.notRedacted': entry(
+        'Assertion not redacted as required',
+        'error',
+        'An assertion that should have been redacted is still present.',
+        'The update manifest claims a redaction that was not actually performed, so the manifests disagree.',
+        ['A redaction step failed or was skipped.', 'The redacted assertion was restored by a later writer.']
+    ),
+    'assertion.hardBinding.redacted': entry(
+        'Hard binding redacted',
+        'error',
+        'The hard binding assertion was redacted, which is never permitted.',
+        'Without its hard binding the manifest no longer proves it describes this asset. The manifest is invalid.',
+        ['A redaction tool incorrectly targeted the binding assertion.']
+    ),
+
+    'assertion.action.malformed': entry(
+        'Actions assertion malformed',
+        'error',
+        'A c2pa.actions assertion does not conform to its schema.',
+        'The signed editing history cannot be parsed. The manifest is treated as malformed.',
+        ['Action entries are missing required fields or use wrong types.', 'A relatedAssertions reference is malformed or resolves to a forbidden assertion type.']
+    ),
+    'assertion.action.ingredientMismatch': entry(
+        'Action ingredient mismatch',
+        'error',
+        'An action references ingredients that do not match the ingredients declared in the claim.',
+        'The signed history is internally inconsistent, so it cannot be trusted as an accurate account.',
+        ['Ingredients were added or removed without updating the actions assertion.', 'The manifest was assembled from mismatched parts.']
+    ),
+    'assertion.action.redacted': entry(
+        'Action redacted',
+        'info',
+        'An action was redacted from the actions assertion by a later update manifest.',
+        'Part of the editing history was deliberately removed in a permitted way; the remaining history is still signed but incomplete.',
+        ['A redaction tool removed a sensitive action such as a crop or retouch.']
+    ),
+    'assertion.action.redactionMismatch': entry(
+        'Action redaction mismatch',
+        'error',
+        'A redacted action does not match the action it claims to replace.',
+        'The redaction chain is inconsistent, so the editing history cannot be trusted.',
+        ['The redaction referenced the wrong action instance.', 'Actions were reordered or rewritten after redaction.']
+    ),
+    'assertion.action.softBindingMissing': entry(
+        'Action soft binding missing',
+        'warning',
+        'An action that requires a soft binding reference does not carry one.',
+        'The action cannot be tied to the content it describes as strongly as the specification requires.',
+        ['A nonconforming tool recorded a content-dependent action without its binding.']
+    ),
+
+    'assertion.dataHash.malformed': entry(
+        'Data hash assertion malformed',
+        'error',
+        'The c2pa.hash.data assertion does not conform to its schema.',
+        'The hard binding to the asset bytes cannot be evaluated, so the manifest cannot be validated.',
+        ['The assertion is missing hash values or exclusion ranges.', 'A nonconforming tool wrote the binding incorrectly.']
+    ),
+    'assertion.dataHash.additionalExclusionsPresent': entry(
+        'Unexpected data hash exclusions',
+        'warning',
+        'The data hash assertion excludes byte ranges beyond those the specification allows.',
+        'Parts of the asset are exempted from integrity checking that should be covered, weakening the binding.',
+        ['A writer excluded additional regions of the file from the hash.']
+    ),
+    'assertion.bmffHash.match': entry(
+        'BMFF hash matches',
+        'info',
+        'The hash over the covered BMFF boxes matches the binding assertion.',
+        'The covered media boxes are unchanged since signing.',
+        ['Normal result for an intact BMFF asset.']
+    ),
+    'assertion.bmffHash.mismatch': entry(
+        'BMFF hash mismatch',
+        'error',
+        'The hash over the covered BMFF boxes does not match the binding assertion.',
+        'The media content changed after signing; the manifest no longer describes these bytes.',
+        ['The media was re-encoded or edited after signing.', 'The manifest was copied onto different content.']
+    ),
+    'assertion.bmffHash.malformed': entry(
+        'BMFF hash assertion malformed',
+        'error',
+        'The c2pa.hash.bmff assertion does not conform to its schema.',
+        'The hard binding for this BMFF asset cannot be evaluated.',
+        ['Required exclusion or box specifications are missing or wrong-typed.']
+    ),
+    'assertion.bmffHash.additionalExclusionsPresent': entry(
+        'Unexpected BMFF hash exclusions',
+        'warning',
+        'The BMFF hash assertion excludes boxes beyond those the specification allows.',
+        'Parts of the file escape integrity checking that should be covered.',
+        ['A writer excluded additional boxes from the hash.']
+    ),
+    'assertion.boxesHash.match': entry(
+        'Boxes hash matches',
+        'info',
+        'The general box hash over the covered boxes matches the binding assertion.',
+        'The covered byte ranges are unchanged since signing.',
+        ['Normal result for an intact asset.']
+    ),
+    'assertion.boxesHash.mismatch': entry(
+        'Boxes hash mismatch',
+        'error',
+        'The general box hash does not match the binding assertion.',
+        'Covered content changed after signing; the manifest no longer describes these bytes.',
+        ['The file was edited or rewritten after signing.', 'The manifest was copied onto different content.']
+    ),
+    'assertion.boxesHash.malformed': entry(
+        'Boxes hash assertion malformed',
+        'error',
+        'The c2pa.hash.boxes assertion does not conform to its schema.',
+        'The hard binding cannot be evaluated.',
+        ['Box or range specifications are missing or wrong-typed.']
+    ),
+    'assertion.boxesHash.additionalExclusionsPresent': entry(
+        'Unexpected boxes hash exclusions',
+        'warning',
+        'The boxes hash assertion excludes ranges beyond those the specification allows.',
+        'Parts of the file escape integrity checking that should be covered.',
+        ['A writer excluded additional ranges from the hash.']
+    ),
+    'assertion.boxesHash.unknownBox': entry(
+        'Unknown box in hash coverage',
+        'warning',
+        'The boxes hash covers or references a box type this validator does not know.',
+        'Validation cannot fully confirm the binding layout, though the hash itself may still match.',
+        ['The asset uses a newer or vendor-specific box structure.']
+    ),
+    'assertion.collectionHash.match': entry(
+        'Collection hash matches',
+        'info',
+        'The hash over the asset collection matches the binding assertion.',
+        'All members of the collection are unchanged since signing.',
+        ['Normal result for an intact collection asset.']
+    ),
+    'assertion.collectionHash.mismatch': entry(
+        'Collection hash mismatch',
+        'error',
+        'The hash over the asset collection does not match the binding assertion.',
+        'One or more collection members changed after signing.',
+        ['A member of the collection was edited, added, or removed after signing.']
+    ),
+    'assertion.collectionHash.malformed': entry(
+        'Collection hash assertion malformed',
+        'error',
+        'The c2pa.hash.collection assertion does not conform to its schema.',
+        'The hard binding for the collection cannot be evaluated.',
+        ['Member descriptions are missing or wrong-typed.']
+    ),
+    'assertion.collectionHash.incorrectFileCount': entry(
+        'Collection file count incorrect',
+        'error',
+        'The number of files in the collection does not match the binding assertion.',
+        'The collection changed membership after signing, so the binding cannot hold.',
+        ['Files were added to or removed from the collection.']
+    ),
+    'assertion.collectionHash.invalidURI': entry(
+        'Collection member URI invalid',
+        'error',
+        'A collection member URI in the binding assertion is invalid.',
+        'The binding cannot be evaluated for that member.',
+        ['A writer recorded malformed member references.']
+    ),
+    'assertion.ingredient.malformed': entry(
+        'Ingredient assertion malformed',
+        'error',
+        'An ingredient assertion does not conform to its schema.',
+        'The ingredient reference cannot be parsed, so the provenance chain through it cannot be validated.',
+        ['Required ingredient fields are missing or wrong-typed.', 'A nonconforming tool wrote the ingredient assertion.']
+    ),
+    'assertion.timestamp.malformed': entry(
+        'Assertion time-stamp malformed',
+        'error',
+        'A time-stamp associated with an assertion is malformed.',
+        'The time evidence for that assertion cannot be used.',
+        ['The time-stamp token is corrupted or not a valid RFC 3161 token.']
+    ),
+
+    'hashedURI.mismatch': entry(
+        'Reference hash mismatch',
+        'error',
+        'The hash of a referenced object does not match the declaring hashed URI.',
+        'Referenced signed data changed after signing or the reference points at the wrong bytes.',
+        ['The referenced data was edited or replaced.', 'Manifest data was corrupted.']
+    ),
+    'hashedURI.missing': entry(
+        'Referenced object missing',
+        'error',
+        'An object referenced by a hashed URI could not be found.',
+        'Part of the signed data is absent, so validation cannot complete for it.',
+        ['The manifest store is incomplete.', 'A referenced resource was removed.']
+    ),
+
+    'manifest.inaccessible': entry(
+        'Manifest inaccessible',
+        'error',
+        'The manifest bytes could not be read from the asset.',
+        'Validation cannot start because the manifest store itself is unreadable.',
+        ['The JUMBF structure is corrupted or truncated.', 'The asset container is damaged.']
+    ),
+    'manifest.compressed.invalid': entry(
+        'Compressed manifest invalid',
+        'error',
+        'A compressed manifest could not be decompressed or does not match its declared structure.',
+        'The manifest cannot be read in its compressed form.',
+        ['The compressed bytes are corrupted.', 'The compression parameters are wrong.']
+    ),
+    'manifest.update.invalid': entry(
+        'Update manifest invalid',
+        'error',
+        'An update manifest does not satisfy the rules for update manifests.',
+        'The update cannot be accepted, so the provenance chain it extends is not valid as presented.',
+        ['The update modifies fields updates may not modify.', 'The update structure violates the specification.']
+    ),
+    'manifest.update.wrongParents': entry(
+        'Update manifest wrong parents',
+        'error',
+        'An update manifest declares parent relationships inconsistent with the chain it extends.',
+        'The update does not attach to the provenance chain correctly.',
+        ['The update was written against a different base manifest.', 'Parent references were corrupted.']
+    ),
+    'manifest.timestamp.invalid': entry(
+        'Manifest time-stamp invalid',
+        'error',
+        'The time-stamp on the manifest is not valid.',
+        'The signing-time evidence cannot be relied on; without it, certificate validity at signing time cannot be established.',
+        ['The time-stamp token is corrupted or does not match the claim.', 'The time-stamping authority response was malformed.']
+    ),
+    'manifest.timestamp.wrongParents': entry(
+        'Time-stamp wrong parents',
+        'error',
+        'A manifest time-stamp is inconsistent with the parent chain ordering.',
+        'The time evidence conflicts with the provenance structure, which is a tampering signal.',
+        ['Time-stamps were copied between manifests.', 'The chain was reassembled incorrectly.']
+    ),
+    'manifest.unknownProvenance': entry(
+        'Manifest provenance unknown',
+        'info',
+        'No provenance information is available for this manifest.',
+        'Informational result used where a chain cannot be established.',
+        ['The asset or ingredient never had Content Credentials.']
+    ),
+    'manifest.unreferenced': entry(
+        'Manifest unreferenced',
+        'warning',
+        'A manifest in the store is not referenced by the active provenance chain.',
+        'Extra signed data is present but plays no role in the asset provenance; it should not be treated as describing this asset.',
+        ['An older manifest was left behind after an update.', 'Manifest stores were merged.']
+    ),
+
+    'signingCredential.invalid': entry(
+        'Signing credential invalid',
+        'error',
+        'The signing certificate chain is itself invalid.',
+        'The credential cannot be used for validation at all — independent of trust-list membership. The signature cannot be accepted.',
+        ['The certificate chain is broken, mis-issued, or fails X.509 validation.', 'Required certificate extensions are missing or wrong.']
+    ),
+    'signingCredential.ocsp.skipped': entry(
+        'Revocation check skipped',
+        'info',
+        'No revocation check was performed for the signing credential.',
+        'Nothing is known about revocation either way. This API never performs live OCSP fetching, so this is the expected state; treat revocation as not checked.',
+        ['Normal result when validation runs without live revocation checking.', 'No OCSP staple or certificate-status assertion was embedded in the signature.']
+    ),
+    'signingCredential.ocsp.notRevoked': entry(
+        'Credential not revoked',
+        'info',
+        'Revocation evidence indicates the signing credential was not revoked.',
+        'An embedded OCSP staple or certificate-status assertion attested the credential as good at its time.',
+        ['The signer embedded a positive OCSP response in the signature.']
+    ),
+    'signingCredential.ocsp.revoked': entry(
+        'Credential revoked',
+        'error',
+        'Revocation evidence indicates the signing credential has been revoked.',
+        'The signer\'s credential was withdrawn. Signatures made after revocation cannot be trusted, and the manifest should be treated as invalid.',
+        ['The certificate was revoked by its issuer, for example after key compromise.']
+    ),
+    'signingCredential.ocsp.unknown': entry(
+        'Revocation status unknown',
+        'warning',
+        'Revocation evidence exists but the credential\'s status could not be determined.',
+        'The revocation check was inconclusive; treat the credential as neither confirmed good nor confirmed revoked.',
+        ['The OCSP responder returned an unknown status.', 'The embedded evidence does not cover this certificate.']
+    ),
+    'signingCredential.ocsp.inaccessible': entry(
+        'Revocation information inaccessible',
+        'warning',
+        'Revocation information could not be retrieved or read.',
+        'The revocation check could not complete; treat the credential\'s revocation state as undetermined.',
+        ['The OCSP responder or status source was unreachable or unreadable at validation time.']
+    ),
+
+    'timeStamp.malformed': entry(
+        'Time-stamp malformed',
+        'error',
+        'The time-stamp token is not a well-formed RFC 3161 token.',
+        'No signing-time evidence can be derived from it.',
+        ['The token is corrupted or truncated.', 'A non-time-stamp payload was embedded in the time-stamp position.']
+    ),
+    'timeStamp.outsideValidity': entry(
+        'Time-stamp outside credential validity',
+        'error',
+        'The time-stamp time falls outside the validity period of the signing credential.',
+        'The signed time evidence conflicts with the certificate validity window, so the signature cannot be relied on as a normal valid signature.',
+        ['The certificate was expired or not yet valid at the time-stamped time.', 'The time-stamp or certificate is inconsistent with the real signing time.']
+    ),
+    'timeStamp.untrusted': entry(
+        'Time-stamp not trusted',
+        'warning',
+        'The time-stamping authority is not on the validator\'s time-stamp trust list.',
+        'The time-stamp may be cryptographically valid, but the validator cannot confirm the authority is a recognized trusted time source.',
+        ['The signer used a test or private time-stamping authority.', 'The time-stamp trust list is narrower than the signer ecosystem.']
+    ),
+    'timeOfSigning.insideValidity': entry(
+        'Signing time inside validity',
+        'info',
+        'The signing time evidence falls inside the signing credential\'s validity period.',
+        'The signature was created while the certificate was supposed to be valid.',
+        ['Normal result for a correctly time-stamped signature.']
+    ),
+
+    'algorithm.deprecated': entry(
+        'Deprecated algorithm',
+        'warning',
+        'The signature uses an algorithm the specification has deprecated.',
+        'The signature can still verify, but the algorithm is no longer recommended and may become unsupported.',
+        ['The asset was signed before the algorithm was deprecated.']
+    ),
+    'general.error': entry(
+        'General validation error',
+        'error',
+        'Validation failed with an error that has no more specific status code.',
+        'The manifest could not be validated; inspect the raw validator explanation for details.',
+        ['An internal validation failure or an unexpected manifest structure.']
+    ),
+
     // CAWG identity assertion statuses emitted by c2pa-rs 0.92.2.
     'cawg.identity.cbor.invalid': entry(
         'CAWG identity CBOR invalid',

@@ -5,6 +5,7 @@
 
 mod analyze;
 mod c2pa_extract;
+mod conformance;
 mod detect;
 mod dimensions;
 mod dst;
@@ -81,6 +82,7 @@ fn parse_anchors(raw: &str) -> Result<Option<Anchors>, String> {
         itl: trust.get("itl_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         config: trust.get("trust_config").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         meta: transfer.get("trust_meta").cloned().unwrap_or(json!({})),
+        cpl: transfer.get("cpl_index").cloned().unwrap_or(json!({})),
     }))
 }
 

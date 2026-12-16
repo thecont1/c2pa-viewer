@@ -76,6 +76,9 @@ const chainAnalysis = {
       ai_disclosure: { disclosures: [], questions: { publisher_disclosure: { answer: 'not_declared', count: 0 } } },
       linked_resources: { all_uris_included: true, check: 'not_performed', resources: [] },
       identity: [{ label: 'cawg.identity', sig_type: 'cawg.x509.cose', kind: 'x509', referenced_assertions: [], named_actor: null, outcome: 'untrusted', codes: ['cawg.x509.credential.untrusted'] }],
+      revocation: { status: 'not_checked', detail_codes: [] },
+      conforming_product: { name: 'Pixel Camera', organization: 'Google LLC', assurance_level: 2, record_count: 3, matched_by: 'signer_common_name' },
+      bounded_times: { ranges: [{ label: 'c2pa.actions.v2', start: '2026-03-03T14:00:00Z', start_type: 'lowerBound', end: null, end_type: null }] },
     },
     chain: chainNodes,
   },
@@ -94,6 +97,9 @@ assert.equal('ingredient_deltas' in chainResult.validation, false);
 assert.equal(chainResult.active_manifest.ai_disclosure.questions.publisher_disclosure.answer, 'not_declared');
 assert.equal(chainResult.active_manifest.linked_resources.check, 'not_performed');
 assert.equal(chainResult.active_manifest.identity[0].outcome, 'untrusted');
+assert.equal(chainResult.active_manifest.revocation.status, 'not_checked');
+assert.equal(chainResult.active_manifest.conforming_product.name, 'Pixel Camera');
+assert.equal(chainResult.active_manifest.bounded_times.ranges[0].start_type, 'lowerBound');
 const chainlessResult = toApiResult(chainAnalysis, { include: ['exif'] });
 assert.equal('manifests' in chainlessResult, false);
 assert.equal('ingredient_validation' in chainlessResult, false);

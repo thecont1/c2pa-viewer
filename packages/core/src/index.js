@@ -7,6 +7,7 @@ export { analyzeBytes, buildExifEntry } from './analyze.js';
 export { toApiResult, sha256Hex } from './api-result.js';
 export { detectFormat, imageMime } from './detect.js';
 export { bytesDimensions } from './dimensions.js';
+export { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
 export {
     bytesToBase64,
     activeManifest,

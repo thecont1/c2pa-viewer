@@ -10,6 +10,7 @@ import tsaTrustPem from '../../trust/C2PA-TSA-TRUST-LIST.pem';
 import itlTrustPem from '../../trust/ITL-anchors.pem';
 import trustConfig from '../../trust/store.cfg';
 import trustMeta from '../../trust/meta.json';
+import cplIndex from '../../trust/conforming-products.json';
 
 export const TRUST_ANCHORS = {
     c2pa: c2paTrustPem,
@@ -17,6 +18,7 @@ export const TRUST_ANCHORS = {
     itl: itlTrustPem,
     config: trustConfig,
     meta: trustMeta,
+    cpl: cplIndex,
 };
 
 let hashesPromise = null;

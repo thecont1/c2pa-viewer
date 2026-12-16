@@ -12,6 +12,15 @@
 // sequence/issue/next-update metadata from the companion JSON documents (the
 // JSON itself is not vendored).
 //
+// The Conforming Products List is vendored in full for provenance
+// (trust/conforming-products-list.json) and distilled into a compact lookup
+// (trust/conforming-products.json) that the viewer, worker, and container
+// bundle: conformant generator products keyed by lowercase certificate
+// subject common name. Collisions keep the highest assurance level (ties:
+// latest conformance date) and record the group size. Revoked/eol products
+// are excluded — the lookup answers "is this a conforming product", not
+// "was it ever".
+//
 // Usage: bun scripts/update-trust-lists.mjs
 
 import { createHash } from 'node:crypto';
@@ -28,6 +37,7 @@ const C2PA_LOTE_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-pu
 const TSA_LOTE_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.json';
 const ITL_PEM_URL = 'https://contentcredentials.org/trust/anchors.pem';
 const STORE_CFG_URL = 'https://contentcredentials.org/trust/store.cfg';
+const CPL_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/main/conforming-products/conforming-products-list.json';
 const GH_COMMITS_BASE = 'https://api.github.com/repos/c2pa-org/conformance-public/commits?per_page=1';
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -69,13 +79,14 @@ function loteMeta(doc) {
     };
 }
 
-const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, c2paCommit, tsaCommit] = await Promise.all([
+const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, cplText, c2paCommit, tsaCommit] = await Promise.all([
     fetchText(C2PA_PEM_URL),
     fetchText(TSA_PEM_URL),
     fetchJson(C2PA_LOTE_URL),
     fetchJson(TSA_LOTE_URL),
     fetchText(ITL_PEM_URL),
     fetchText(STORE_CFG_URL),
+    fetchText(CPL_URL),
     listCommit('trust-list/C2PA-TRUST-LIST.pem'),
     listCommit('trust-list/C2PA-TSA-TRUST-LIST.pem'),
 ]);
@@ -84,6 +95,58 @@ writeFileSync(join(TRUST_DIR, 'C2PA-TRUST-LIST.pem'), c2paPem);
 writeFileSync(join(TRUST_DIR, 'C2PA-TSA-TRUST-LIST.pem'), tsaPem);
 writeFileSync(join(TRUST_DIR, 'ITL-anchors.pem'), itlPem);
 writeFileSync(join(TRUST_DIR, 'store.cfg'), storeCfg);
+writeFileSync(join(TRUST_DIR, 'conforming-products-list.json'), cplText);
+
+// Distill the full CPL into the compact lookup the verifiers bundle.
+function cplIndex(records) {
+    const groups = new Map();
+    for (const record of Array.isArray(records) ? records : []) {
+        const product = record && record.product;
+        if (!product || product.productType !== 'generatorProduct') continue;
+        if (record.status !== 'conformant') continue;
+        const dn = product.DN || {};
+        const cn = typeof dn.CN === 'string' ? dn.CN.trim() : '';
+        if (!cn) continue;
+        const entry = {
+            name: cn,
+            organization: typeof dn.O === 'string' && dn.O.trim() ? dn.O.trim() : null,
+            assurance_level: product.assurance && typeof product.assurance.maxAssuranceLevel === 'number'
+                ? product.assurance.maxAssuranceLevel
+                : null,
+            conformance_date: record.dates && typeof record.dates.conformance === 'string' ? record.dates.conformance : null,
+        };
+        const key = cn.toLowerCase();
+        const existing = groups.get(key);
+        if (!existing) {
+            groups.set(key, { best: entry, count: 1 });
+            continue;
+        }
+        existing.count += 1;
+        const cur = existing.best;
+        const betterAssurance = (entry.assurance_level ?? -1) > (cur.assurance_level ?? -1);
+        const tieNewer = entry.assurance_level === cur.assurance_level
+            && String(entry.conformance_date || '') > String(cur.conformance_date || '');
+        if (betterAssurance || tieNewer) existing.best = entry;
+    }
+    const products = {};
+    for (const [key, group] of [...groups.entries()].sort()) {
+        products[key] = {
+            name: group.best.name,
+            organization: group.best.organization,
+            assurance_level: group.best.assurance_level,
+            record_count: group.count,
+        };
+    }
+    return {
+        version: 1,
+        source_sha256: sha256(Buffer.from(cplText, 'utf8')),
+        products,
+    };
+}
+
+const cplRecords = JSON.parse(cplText);
+const index = cplIndex(cplRecords);
+writeFileSync(join(TRUST_DIR, 'conforming-products.json'), JSON.stringify(index, null, 2) + '\n');
 
 const meta = {
     fetched_at: fetchedAt,
@@ -117,6 +180,13 @@ const meta = {
             fetched_at: fetchedAt,
             sha256: sha256(Buffer.from(storeCfg, 'utf8')),
         },
+        cpl: {
+            source_url: CPL_URL,
+            fetched_at: fetchedAt,
+            sha256: sha256(Buffer.from(cplText, 'utf8')),
+            record_count: Array.isArray(cplRecords) ? cplRecords.length : 0,
+            conformant_generator_products: Object.keys(index.products).length,
+        },
     },
 };
 
@@ -127,3 +197,4 @@ console.log(`  c2pa : ${meta.lists.c2pa.cert_count} certs, ${c2paPem.length} byt
 console.log(`  tsa  : ${meta.lists.tsa.cert_count} certs, ${tsaPem.length} bytes, commit ${tsaCommit.commit} (${tsaCommit.commit_date})`);
 console.log(`  itl  : ${meta.lists.itl.cert_count} certs, ${itlPem.length} bytes`);
 console.log(`  cfg  : ${storeCfg.length} bytes`);
+console.log(`  cpl  : ${Array.isArray(cplRecords) ? cplRecords.length : 0} records, ${Object.keys(index.products).length} conformant generator products`);

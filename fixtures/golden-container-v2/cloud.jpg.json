@@ -118,6 +118,12 @@
         },
         "linked_resources": null,
         "identity": [],
+        "revocation": {
+          "status": "not_checked",
+          "detail_codes": []
+        },
+        "conforming_product": null,
+        "bounded_times": null,
         "digital_source_type": {
           "code": null,
           "label": "Not declared",
@@ -164,6 +170,12 @@
       },
       "linked_resources": null,
       "identity": [],
+      "revocation": {
+        "status": "not_checked",
+        "detail_codes": []
+      },
+      "conforming_product": null,
+      "bounded_times": null,
       "chain": [
         {
           "label": "adobe:urn:uuid:5f37e182-3687-462e-a7fb-573462780391",

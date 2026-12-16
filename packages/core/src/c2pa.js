@@ -16,6 +16,7 @@ import { extractSocialLinks } from './social.js';
 import { classifyDigitalSource } from './dst.js';
 import { formatClaimGenerator, formatDatetimeFull } from './format.js';
 import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentation, itlFreezeWarnings } from './trust.js';
+import { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
 
 export function bytesToBase64(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -493,6 +494,9 @@ function extractManifestData(store) {
         ai_disclosure: null,
         linked_resources: null,
         identity: null,
+        revocation: null,
+        conforming_product: null,
+        bounded_times: null,
         digital_source_type: null,
     };
 
@@ -553,6 +557,8 @@ function extractManifestData(store) {
     result.ai_disclosure = extractAiDisclosure(store, result);
     result.linked_resources = extractLinkedResources(store);
     result.identity = extractIdentity(store) ?? [];
+    result.revocation = extractRevocation(store);
+    result.bounded_times = extractBoundedTimes(store);
     return result;
 }
 
@@ -607,6 +613,9 @@ export function emptyC2paResult() {
         ai_disclosure: null,
         linked_resources: null,
         identity: null,
+        revocation: null,
+        conforming_product: null,
+        bounded_times: null,
     };
 }
 
@@ -708,6 +717,15 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
 
         const thumbnails = await extractThumbnails(manifest, resourceToBytes);
 
+        // The CPL join needs the trust verdict, which only exists on the
+        // trust-profile read; without anchors there is nothing to join
+        // against and the field stays null.
+        c2paData.conforming_product = conformingProduct(
+            anchors && anchors.cpl,
+            c2paData.signature_info,
+            trustInfo && trustInfo.state
+        );
+
         const result = {
             provenance: formatProvenanceForWeb(c2paData),
             c2pa_data: c2paData,
@@ -719,6 +737,9 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             ai_disclosure: c2paData.ai_disclosure ?? null,
             linked_resources: c2paData.linked_resources ?? null,
             identity: c2paData.identity ?? [],
+            revocation: c2paData.revocation ?? null,
+            conforming_product: c2paData.conforming_product ?? null,
+            bounded_times: c2paData.bounded_times ?? null,
             chain: manifestChain(store),
         };
         // The trust key exists only when trust anchors were supplied —

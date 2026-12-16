@@ -206,6 +206,7 @@ function trustTransferJson() {
             trust_config: TRUST_ANCHORS.config,
         },
         trust_meta: TRUST_ANCHORS.meta,
+        cpl_index: TRUST_ANCHORS.cpl,
     });
 }
 

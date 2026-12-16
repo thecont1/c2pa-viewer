@@ -1,11 +1,14 @@
 {
   "ai_disclosure": null,
   "author_info": null,
+  "bounded_times": null,
   "c2pa_data": null,
+  "conforming_product": null,
   "digital_source_type": null,
   "identity": null,
   "linked_resources": null,
   "provenance": [],
+  "revocation": null,
   "thumbnails": {},
   "trust": {
     "basis": null,

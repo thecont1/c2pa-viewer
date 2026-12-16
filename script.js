@@ -432,6 +432,10 @@ async function loadC2PAMetadataFromApi(uri) {
             inferred_hints: data.inferred_hints || [],
             ai_disclosure: data.ai_disclosure ?? null,
             linked_resources: data.linked_resources ?? null,
+            identity: data.identity ?? null,
+            revocation: data.revocation ?? null,
+            conforming_product: data.conforming_product ?? null,
+            bounded_times: data.bounded_times ?? null,
             chain: data.chain || [],
             trust: data.trust ?? null,
             author_info: data.author_info || null
@@ -535,7 +539,7 @@ function formatActionParameters(parameters) {
     return parts.length > 0 ? parts.join(', ') : null;
 }
 
-function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null) {
+function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null, verificationExtras = null) {
     const provenanceList = document.getElementById('provenanceList');
     const provenanceEmpty = document.getElementById('provenanceEmpty');
     
@@ -606,6 +610,8 @@ function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null) {
                     <p>${escHtml(item.trust)}</p>
                     ${trustInfo && trustInfo.lists && trustInfo.lists.c2pa && trustInfo.lists.c2pa.issued_at ? `<p class="timestamp">Trust list as of ${escHtml(String(trustInfo.lists.c2pa.issued_at).slice(0, 10))}</p>` : ''}
                     ${((trustInfo && trustInfo.warnings) || []).map(w => `<p class="trust-warning">${escHtml(w.message || '')}</p>`).join('')}
+                    ${verificationExtras && verificationExtras.revocation ? `<p class="timestamp">Revocation: ${escHtml(revocationStatusText(verificationExtras.revocation.status))}</p>` : ''}
+                    ${verificationExtras && verificationExtras.conforming_product ? `<p class="timestamp">Conforming product: ${escHtml(conformingProductText(verificationExtras.conforming_product))}</p>` : ''}
                 </li>
             `;
         } else if (item.verification) {
@@ -803,6 +809,22 @@ function renderAiInvolvement(aiDisclosure, digitalSourceType) {
     }
     list.innerHTML = html;
     section.hidden = false;
+}
+
+function revocationStatusText(status) {
+    if (status === 'revoked') return 'revoked';
+    if (status === 'not_revoked') return 'not revoked (embedded status)';
+    if (status === 'unknown') return 'unknown';
+    return 'not checked';
+}
+
+function conformingProductText(product) {
+    const parts = [];
+    if (product.name) parts.push(product.name);
+    if (product.organization) parts.push(product.organization);
+    const assurance = typeof product.assurance_level === 'number' ? `assurance level ${product.assurance_level}` : null;
+    const base = parts.length ? parts.join(' — ') : 'Listed product';
+    return assurance ? `${base} (${assurance})` : base;
 }
 
 function identityOutcomeText(outcome) {
@@ -1256,7 +1278,7 @@ async function uploadImageFile(file) {
         
         // Render C2PA provenance data from upload response
         if (hasProvenance) {
-            renderC2PAMetadata(metadata.provenance, true, metadata.trust);
+            renderC2PAMetadata(metadata.provenance, true, metadata.trust, { revocation: metadata.revocation, conforming_product: metadata.conforming_product });
         } else {
             renderC2PAMetadata(null, false);
         }
@@ -1410,7 +1432,7 @@ async function init() {
             const c2paData = await loadC2PAMetadataFromApi(params.imageUri);
             if (c2paData && c2paData.provenance && c2paData.provenance.length > 0) {
                 updateC2PAStatus(true, c2paData.provenance.length);
-                renderC2PAMetadata(c2paData.provenance, true, c2paData.trust);
+                renderC2PAMetadata(c2paData.provenance, true, c2paData.trust, { revocation: c2paData.revocation, conforming_product: c2paData.conforming_product });
             } else {
                 updateC2PAStatus(false, 0);
                 renderC2PAMetadata(null, false);

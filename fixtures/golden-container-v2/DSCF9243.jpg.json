@@ -808,6 +808,12 @@
         },
         "linked_resources": null,
         "identity": [],
+        "revocation": {
+          "status": "not_checked",
+          "detail_codes": []
+        },
+        "conforming_product": null,
+        "bounded_times": null,
         "digital_source_type": {
           "code": null,
           "label": "Not declared",
@@ -886,6 +892,12 @@
       },
       "linked_resources": null,
       "identity": [],
+      "revocation": {
+        "status": "not_checked",
+        "detail_codes": []
+      },
+      "conforming_product": null,
+      "bounded_times": null,
       "chain": [
         {
           "label": "urn:uuid:f922a70f-13ad-4707-bbd9-b6c56adbfca8",

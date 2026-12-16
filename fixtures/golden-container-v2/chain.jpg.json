@@ -197,6 +197,12 @@
         },
         "linked_resources": null,
         "identity": [],
+        "revocation": {
+          "status": "not_checked",
+          "detail_codes": []
+        },
+        "conforming_product": null,
+        "bounded_times": null,
         "digital_source_type": {
           "code": null,
           "label": "Not declared",
@@ -246,6 +252,12 @@
       },
       "linked_resources": null,
       "identity": [],
+      "revocation": {
+        "status": "not_checked",
+        "detail_codes": []
+      },
+      "conforming_product": null,
+      "bounded_times": null,
       "chain": [
         {
           "label": "urn:c2pa:dee1484a-38e0-47b1-b3ab-17174858da75:c2pa-viewer-test",

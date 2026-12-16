@@ -260,6 +260,12 @@
             ]
           }
         ],
+        "revocation": {
+          "status": "not_checked",
+          "detail_codes": []
+        },
+        "conforming_product": null,
+        "bounded_times": null,
         "digital_source_type": {
           "code": "digitalCapture",
           "label": "Digital Camera",
@@ -324,6 +330,12 @@
           ]
         }
       ],
+      "revocation": {
+        "status": "not_checked",
+        "detail_codes": []
+      },
+      "conforming_product": null,
+      "bounded_times": null,
       "chain": [
         {
           "label": "urn:c2pa:822f2ec0-ef27-4d95-88b4-74586c12873d",

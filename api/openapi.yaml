@@ -238,6 +238,11 @@ paths:
                             answer: not_declared
                       linked_resources: null
                       identity: []
+                      revocation:
+                        status: not_checked
+                        detail_codes: []
+                      conforming_product: null
+                      bounded_times: null
                       author:
                         "@context": http://schema.org/
                         "@type": CreativeWork
@@ -386,6 +391,11 @@ paths:
                             answer: not_declared
                       linked_resources: null
                       identity: []
+                      revocation:
+                        status: not_checked
+                        detail_codes: []
+                      conforming_product: null
+                      bounded_times: null
                       author:
                         "@context": https://schema.org
                         "@type": CreativeWork
@@ -1420,7 +1430,7 @@ components:
                 means the algorithm was not checked, not that the bytes were shown to be altered.
         active_manifest:
           type: [object, 'null']
-          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, identity, author, actions, ingredients]
+          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, identity, revocation, conforming_product, bounded_times, author, actions, ingredients]
           additionalProperties: false
           properties:
             label:
@@ -1648,6 +1658,60 @@ components:
                     type: array
                     description: CAWG validation codes scoped to this assertion instance.
                     items: { type: string }
+            revocation:
+              type: [object, 'null']
+              description: |
+                Revocation diagnostic for the signing certificate chain. This API never
+                performs live OCSP fetching, so status is not_checked unless the engines
+                report definitive embedded-staple or certificate-status evidence.
+              required: [status, detail_codes]
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum: [not_checked, unknown, revoked, not_revoked]
+                detail_codes:
+                  type: array
+                  description: signingCredential.ocsp.* validation codes observed, deduplicated.
+                  items: { type: string }
+            conforming_product:
+              type: [object, 'null']
+              description: |
+                Conforming Products List join on the signing certificate's subject common
+                name. Null unless the signer chain is Trusted and the common name matches
+                a conformant generator product. Display aid only, never a validation input.
+              required: [name, organization, assurance_level, record_count, matched_by]
+              additionalProperties: false
+              properties:
+                name: { type: [string, 'null'] }
+                organization: { type: [string, 'null'] }
+                assurance_level: { type: [integer, 'null'] }
+                record_count:
+                  type: [integer, 'null']
+                  description: Number of CPL records sharing this common name.
+                matched_by:
+                  type: string
+                  enum: [signer_common_name]
+            bounded_times:
+              type: [object, 'null']
+              description: |
+                C2PA 2.5 bounded process timestamps (processStart/processEnd) found in
+                assertion metadata of the active manifest. Extraction only.
+              required: [ranges]
+              additionalProperties: false
+              properties:
+                ranges:
+                  type: array
+                  items:
+                    type: object
+                    required: [label, start, start_type, end, end_type]
+                    additionalProperties: false
+                    properties:
+                      label: { type: [string, 'null'] }
+                      start: { type: [string, 'null'] }
+                      start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+                      end: { type: [string, 'null'] }
+                      end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
             author:
               type: [object, 'null']
               description: CreativeWork assertion data (schema.org), null when absent.
@@ -1939,6 +2003,17 @@ components:
                 source_url: { type: string, format: uri }
                 fetched_at: { type: string, format: date-time }
                 sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            cpl:
+              type: object
+              required: [source_url, fetched_at, sha256, record_count, conformant_generator_products]
+              additionalProperties: false
+              description: Conforming Products List provenance. sha256 covers the full vendored list.
+              properties:
+                source_url: { type: string, format: uri }
+                fetched_at: { type: string, format: date-time }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                record_count: { type: integer }
+                conformant_generator_products: { type: integer }
         snapshots:
           type: object
           additionalProperties: false

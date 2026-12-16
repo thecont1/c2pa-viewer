@@ -5,6 +5,7 @@ use c2pa::{Context, Reader};
 use serde_json::{json, Map, Value};
 use std::io::Cursor;
 
+use crate::conformance::{conforming_product, extract_bounded_times, extract_revocation};
 use crate::dst::classify_digital_source;
 use crate::format::{format_claim_generator, format_datetime_full};
 use crate::social::extract_social_links;
@@ -990,6 +991,9 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     result.insert("ai_disclosure".into(), Value::Null);
     result.insert("linked_resources".into(), Value::Null);
     result.insert("identity".into(), Value::Null);
+    result.insert("revocation".into(), Value::Null);
+    result.insert("conforming_product".into(), Value::Null);
+    result.insert("bounded_times".into(), Value::Null);
     result.insert("digital_source_type".into(), Value::Null);
 
     let result_value = Value::Object(result);
@@ -1001,10 +1005,14 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         let ai_disclosure = extract_ai_disclosure(store, &partial);
         let linked_resources = extract_linked_resources(store);
         let identity = extract_identity(store);
+        let revocation = extract_revocation(store);
+        let bounded_times = extract_bounded_times(store);
         if let Value::Object(mut final_obj) = partial {
             final_obj.insert("ai_disclosure".into(), ai_disclosure);
             final_obj.insert("linked_resources".into(), linked_resources);
             final_obj.insert("identity".into(), identity);
+            final_obj.insert("revocation".into(), revocation);
+            final_obj.insert("bounded_times".into(), bounded_times);
             return Some(Value::Object(final_obj));
         }
         return None;
@@ -1226,6 +1234,9 @@ pub fn empty_c2pa_result() -> Value {
         "ai_disclosure": null,
         "linked_resources": null,
         "identity": null,
+        "revocation": null,
+        "conforming_product": null,
+        "bounded_times": null,
     })
 }
 
@@ -1272,7 +1283,7 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     }
     let manifest = manifest.unwrap();
 
-    let c2pa_data = match extract_manifest_data(&store) {
+    let mut c2pa_data = match extract_manifest_data(&store) {
         None => {
             let mut empty = empty_c2pa_result();
             empty["trust"] = trust_info;
@@ -1280,6 +1291,19 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         }
         Some(d) => d,
     };
+
+    // The CPL join needs the trust verdict, which only exists on the
+    // trust-profile read; without anchors there is nothing to join against
+    // and the field stays null. The key already exists in c2pa_data, so
+    // replacing it in place preserves the key order.
+    let cpl = conforming_product(
+        &anchors.cpl,
+        c2pa_data.get("signature_info").unwrap_or(&Value::Null),
+        res.state.as_deref(),
+    );
+    if let Value::Object(obj) = &mut c2pa_data {
+        obj.insert("conforming_product".into(), cpl);
+    }
 
     let warnings = itl_freeze_warnings(
         res.basis.as_deref(),
@@ -1306,6 +1330,9 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     let ai_disclosure = c2pa_data.get("ai_disclosure").cloned().unwrap_or(Value::Null);
     let linked_resources = c2pa_data.get("linked_resources").cloned().unwrap_or(Value::Null);
     let identity = c2pa_data.get("identity").cloned().unwrap_or(json!([]));
+    let revocation = c2pa_data.get("revocation").cloned().unwrap_or(Value::Null);
+    let conforming = c2pa_data.get("conforming_product").cloned().unwrap_or(Value::Null);
+    let bounded_times = c2pa_data.get("bounded_times").cloned().unwrap_or(Value::Null);
 
     let result = json!({
         "provenance": provenance,
@@ -1318,6 +1345,9 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         "ai_disclosure": ai_disclosure,
         "linked_resources": linked_resources,
         "identity": identity,
+        "revocation": revocation,
+        "conforming_product": conforming,
+        "bounded_times": bounded_times,
         "chain": manifest_chain(&store),
         "trust": trust_info,
     });
