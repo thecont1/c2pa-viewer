@@ -3,6 +3,31 @@
     "all_actions_included": null,
     "statement": "The completeness of this history is unknown."
   },
+  "ai_disclosure": {
+    "disclosures": [],
+    "questions": {
+      "ai_ingredients": {
+        "answer": "not_declared",
+        "ingredients": []
+      },
+      "established": {
+        "answer": "valid_untrusted"
+      },
+      "original_generated": {
+        "answer": "no",
+        "basis": "signed_action",
+        "code": "algorithmicMedia"
+      },
+      "publisher_disclosure": {
+        "answer": "not_declared",
+        "count": 0
+      },
+      "subsequent_ai_edits": {
+        "actions": [],
+        "answer": "not_declared"
+      }
+    }
+  },
   "author_info": {
     "@context": "http://schema.org/",
     "@type": "CreativeWork",
@@ -29,6 +54,31 @@
     "actions_completeness": {
       "all_actions_included": null,
       "statement": "The completeness of this history is unknown."
+    },
+    "ai_disclosure": {
+      "disclosures": [],
+      "questions": {
+        "ai_ingredients": {
+          "answer": "not_declared",
+          "ingredients": []
+        },
+        "established": {
+          "answer": "valid_untrusted"
+        },
+        "original_generated": {
+          "answer": "no",
+          "basis": "signed_action",
+          "code": "algorithmicMedia"
+        },
+        "publisher_disclosure": {
+          "answer": "not_declared",
+          "count": 0
+        },
+        "subsequent_ai_edits": {
+          "actions": [],
+          "answer": "not_declared"
+        }
+      }
     },
     "assertions": [
       {
@@ -86,6 +136,7 @@
     },
     "inferred_hints": [],
     "ingredients": [],
+    "linked_resources": null,
     "signature_info": {
       "alg": "Ps256",
       "cert_serial_number": "720724073027128164015125666832722375746636448153",
@@ -122,6 +173,7 @@
     "label": "Algorithmic Media"
   },
   "inferred_hints": [],
+  "linked_resources": null,
   "provenance": [
     {
       "generator": "Make Test Images 0.26.0 c2pa-rs",

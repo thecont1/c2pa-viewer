@@ -781,6 +781,32 @@
           "all_actions_included": null,
           "statement": "The completeness of this history is unknown."
         },
+        "ai_disclosure": {
+          "disclosures": [],
+          "questions": {
+            "original_generated": {
+              "answer": "not_declared",
+              "basis": "none",
+              "code": null
+            },
+            "subsequent_ai_edits": {
+              "answer": "not_declared",
+              "actions": []
+            },
+            "ai_ingredients": {
+              "answer": "not_declared",
+              "ingredients": []
+            },
+            "publisher_disclosure": {
+              "answer": "not_declared",
+              "count": 0
+            },
+            "established": {
+              "answer": "valid_trusted"
+            }
+          }
+        },
+        "linked_resources": null,
         "digital_source_type": {
           "code": null,
           "label": "Not declared",
@@ -832,6 +858,32 @@
         "all_actions_included": null,
         "statement": "The completeness of this history is unknown."
       },
+      "ai_disclosure": {
+        "disclosures": [],
+        "questions": {
+          "original_generated": {
+            "answer": "not_declared",
+            "basis": "none",
+            "code": null
+          },
+          "subsequent_ai_edits": {
+            "answer": "not_declared",
+            "actions": []
+          },
+          "ai_ingredients": {
+            "answer": "not_declared",
+            "ingredients": []
+          },
+          "publisher_disclosure": {
+            "answer": "not_declared",
+            "count": 0
+          },
+          "established": {
+            "answer": "valid_trusted"
+          }
+        }
+      },
+      "linked_resources": null,
       "chain": [
         {
           "label": "urn:uuid:f922a70f-13ad-4707-bbd9-b6c56adbfca8",

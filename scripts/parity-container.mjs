@@ -72,7 +72,7 @@ for (const img of imageFiles) {
         console.log(`NO-GOLDEN ${img} — fixture image has no golden reference`);
     }
 }
-const files = mode === 'capture' && !goldenFiles.length
+const files = mode === 'capture'
     ? imageFiles
     : referenced.filter((img) => imageFiles.includes(img));
 

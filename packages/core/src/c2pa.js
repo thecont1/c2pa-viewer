@@ -183,8 +183,172 @@ export function manifestChain(store) {
             if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing);
         }
     }
+
     walk(store.active_manifest, 0, null, null);
     return nodes;
+}
+
+// ---------------------------------------------------------------------------
+// AI disclosure + linked resource integrity
+// ---------------------------------------------------------------------------
+
+const AI_SOURCE_TYPE_CODES = new Set([
+    'trainedAlgorithmicMedia',
+    'compositeWithTrainedAlgorithmicMedia',
+    'compositeSynthetic',
+]);
+
+function baseAssertionLabel(label) {
+    return String(label || '').replace(/__\d+$/, '');
+}
+
+function displayAssertionLabel(assertion) {
+    const label = assertion && assertion.label ? String(assertion.label) : '';
+    if (/__\d+$/.test(label)) return label;
+    const instance = assertion && assertion.instance;
+    return Number.isInteger(instance) ? `${label}__${instance}` : label;
+}
+
+function assertionLabelFromUrl(url) {
+    if (typeof url !== 'string') return null;
+    const clean = url;
+    const marker = 'c2pa.assertions/';
+    const at = clean.lastIndexOf(marker);
+    const label = at >= 0 ? clean.slice(at + marker.length) : clean;
+    return label ? label.replace(/\/+$/, '') : null;
+}
+
+function relatedAssertionRefs(owner, nestedParameters) {
+    const source = nestedParameters ? owner && owner.parameters : owner;
+    const refs = source && Array.isArray(source.relatedAssertions) ? source.relatedAssertions : [];
+    return refs.map((ref) => assertionLabelFromUrl(ref && ref.url)).filter(Boolean);
+}
+
+function sourceTypeCode(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    return trimmed.split('/').pop().trim() || null;
+}
+
+function hasAiSourceType(value) {
+    const code = sourceTypeCode(value);
+    return code !== null && AI_SOURCE_TYPE_CODES.has(code);
+}
+
+function hasAiRelatedAssertion(owner, nestedParameters) {
+    return relatedAssertionRefs(owner, nestedParameters)
+        .some((label) => baseAssertionLabel(label) === 'c2pa.ai-disclosure');
+}
+
+function establishedFromChain(store) {
+    const root = manifestChain(store)[0];
+    if (!root) return 'unknown';
+    if (root.signature === 'invalid') return 'invalid';
+    if (root.signature === 'valid') return root.signer_trust === 'trusted' ? 'valid_trusted' : 'valid_untrusted';
+    return 'unknown';
+}
+
+// Extract every c2pa.ai-disclosure assertion and answer the viewer's AI
+// provenance questions from signed declarations only. `c2paData` is the
+// already-extracted active-manifest view, so action indexes in applies_to
+// match the order of c2paData.actions.
+export function extractAiDisclosure(store, c2paData) {
+    const manifest = activeManifest(store);
+    const assertions = (manifest && manifest.assertions) || [];
+    const disclosureAssertions = assertions.filter(
+        (assertion) => baseAssertionLabel(assertion && assertion.label) === 'c2pa.ai-disclosure'
+    );
+    const actions = (c2paData && c2paData.actions) || [];
+    const ingredients = (manifest && manifest.ingredients) || [];
+
+    const disclosures = disclosureAssertions.map((assertion) => {
+        const data = (assertion && assertion.data) || {};
+        const label = displayAssertionLabel(assertion);
+        const appliesTo = [];
+        for (const [index, action] of actions.entries()) {
+            if (relatedAssertionRefs(action, true).includes(label)) {
+                appliesTo.push({ kind: 'action', action: action.action ?? null, index });
+            }
+        }
+        for (const [index, ingredient] of ingredients.entries()) {
+            if (relatedAssertionRefs(ingredient, false).includes(label)) {
+                appliesTo.push({ kind: 'ingredient', title: ingredient.title ?? null, index });
+            }
+        }
+        return {
+            label,
+            model_type: data.modelType ?? null,
+            model_name: data.modelName ?? null,
+            model_identifier: data.modelIdentifier ?? null,
+            human_oversight_level: (data.contentProfile && data.contentProfile.humanOversightLevel) ?? null,
+            scientific_domain: Array.isArray(data.scientificDomain) ? data.scientificDomain : [],
+            applies_to: appliesTo,
+        };
+    });
+
+    const dst = (c2paData && c2paData.digital_source_type) || {};
+    let originalAnswer = 'not_declared';
+    if (dst.code === 'trainedAlgorithmicMedia') originalAnswer = 'yes';
+    else if (dst.code === 'compositeWithTrainedAlgorithmicMedia' || dst.code === 'compositeSynthetic') originalAnswer = 'partial';
+    else if (dst.code) originalAnswer = 'no';
+
+    const aiEditActions = [];
+    for (const action of actions) {
+        const name = action && action.action;
+        if (name === 'c2pa.created' || name === 'c2pa.opened') continue;
+        if (hasAiSourceType(action && action.digitalSourceType) || hasAiRelatedAssertion(action, true)) {
+            if (name) aiEditActions.push(name);
+        }
+    }
+    const allActionsIncluded = !!(c2paData && c2paData.actions_completeness && c2paData.actions_completeness.all_actions_included === true);
+    const editsAnswer = aiEditActions.length ? 'yes' : (allActionsIncluded ? 'no' : 'not_declared');
+
+    const aiIngredients = [];
+    for (const ingredient of ingredients) {
+        const dstValue = ingredient && (ingredient.digitalSourceType ?? ingredient.digital_source_type);
+        if (hasAiSourceType(dstValue) || hasAiRelatedAssertion(ingredient, false)) {
+            aiIngredients.push(ingredient.title ?? null);
+        }
+    }
+
+    return {
+        disclosures,
+        questions: {
+            original_generated: { answer: originalAnswer, basis: dst.basis ?? null, code: dst.code ?? null },
+            subsequent_ai_edits: { answer: editsAnswer, actions: aiEditActions },
+            ai_ingredients: { answer: aiIngredients.length ? 'yes' : 'not_declared', ingredients: aiIngredients },
+            publisher_disclosure: { answer: disclosures.length ? 'yes' : 'not_declared', count: disclosures.length },
+            established: { answer: establishedFromChain(store) },
+        },
+    };
+}
+
+function linkedResourceRow(kind, resource, inheritedAlg) {
+    return {
+        kind,
+        url: resource && (resource.url ?? resource.uri) != null ? (resource.url ?? resource.uri) : null,
+        alg: resource && resource.alg != null ? resource.alg : (inheritedAlg ?? null),
+        format: resource && resource['dc:format'] != null ? resource['dc:format'] : null,
+    };
+}
+
+export function extractLinkedResources(store) {
+    const manifest = activeManifest(store);
+    const assertion = ((manifest && manifest.assertions) || []).find(
+        (item) => baseAssertionLabel(item && item.label) === 'c2pa.linked-resource-integrity'
+    );
+    if (!assertion) return null;
+    const data = assertion.data || {};
+    const resources = data.resources || {};
+    const rows = [];
+    for (const resource of resources.externalResources || []) rows.push(linkedResourceRow('external', resource, null));
+    for (const resource of resources.relativeResources || []) rows.push(linkedResourceRow('relative', resource, resources.alg ?? null));
+    return {
+        all_uris_included: typeof data.allURIsIncluded === 'boolean' ? data.allURIsIncluded : null,
+        check: 'not_performed',
+        resources: rows,
+    };
 }
 
 function ingredientDeltas(store) {
@@ -223,24 +387,29 @@ function extractManifestData(store) {
         ingredients: [],
         actions: [],
         author_info: {},
+        actions_completeness: null,
+        ai_disclosure: null,
+        linked_resources: null,
         digital_source_type: null,
     };
 
-    // C2PA actions live in either the c2pa.actions.v2 assertion or the
-    // original unversioned c2pa.actions one. v2 supersedes v1, so when both
-    // are present the v2 assertion wins; otherwise accept whichever exists.
-    const actionAssertions = (manifest.assertions || []).filter(
-        (a) => a && (a.label === 'c2pa.actions.v2' || a.label === 'c2pa.actions')
-    );
-    const v2 = actionAssertions.find((a) => a.label === 'c2pa.actions.v2');
-    const actionsSource = v2 || actionAssertions[0] || null;
+    // C2PA actions live in either c2pa.actions.v2 assertions or the original
+    // unversioned c2pa.actions ones. Multiple instances of the selected version
+    // all contribute actions; v2 supersedes v1 when both exist.
+    const actionAssertionsAll = (manifest.assertions || []).filter((a) => {
+        const base = baseAssertionLabel(a && a.label);
+        return base === 'c2pa.actions.v2' || base === 'c2pa.actions';
+    });
+    const v2Assertions = actionAssertionsAll.filter((a) => baseAssertionLabel(a && a.label) === 'c2pa.actions.v2');
+    const actionsSources = v2Assertions.length ? v2Assertions : actionAssertionsAll;
+    const actionsSourceSet = new Set(actionsSources);
 
     for (const assertion of manifest.assertions || []) {
         const label = assertion.label || 'Unknown';
         const assertionData = assertion.data || {};
         result.assertions.push({ label, data: assertionData });
 
-        if (actionsSource && assertion === actionsSource) {
+        if (actionsSourceSet.has(assertion)) {
             for (const action of assertionData.actions || []) {
                 result.actions.push({
                     action: action.action ?? null,
@@ -251,7 +420,11 @@ function extractManifestData(store) {
                 });
             }
             const included = assertionData.allActionsIncluded;
-            result.actions_completeness = actionsCompleteness(included);
+            if (result.actions_completeness === null || included !== undefined) {
+                if (result.actions_completeness === null || result.actions_completeness.all_actions_included === null) {
+                    result.actions_completeness = actionsCompleteness(included);
+                }
+            }
         } else if (label === 'stds.schema-org.CreativeWork') {
             result.author_info = assertionData;
             result.author_info.social_links = extractSocialLinks(assertionData);
@@ -274,6 +447,8 @@ function extractManifestData(store) {
     const classified = classifyDigitalSource(result);
     result.digital_source_type = classified.digital_source_type;
     result.inferred_hints = classified.inferred_hints;
+    result.ai_disclosure = extractAiDisclosure(store, result);
+    result.linked_resources = extractLinkedResources(store);
     return result;
 }
 
@@ -325,6 +500,8 @@ export function emptyC2paResult() {
         author_info: null,
         thumbnails: {},
         digital_source_type: null,
+        ai_disclosure: null,
+        linked_resources: null,
     };
 }
 
@@ -427,6 +604,8 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             digital_source_type: c2paData.digital_source_type,
             inferred_hints: c2paData.inferred_hints || [],
             actions_completeness: c2paData.actions_completeness ?? null,
+            ai_disclosure: c2paData.ai_disclosure ?? null,
+            linked_resources: c2paData.linked_resources ?? null,
             chain: manifestChain(store),
         };
         // The trust key exists only when trust anchors were supplied —

@@ -217,6 +217,32 @@
           "all_actions_included": true,
           "statement": "The signing software declares that all actions were recorded."
         },
+        "ai_disclosure": {
+          "disclosures": [],
+          "questions": {
+            "original_generated": {
+              "answer": "no",
+              "basis": "signed_action",
+              "code": "digitalCapture"
+            },
+            "subsequent_ai_edits": {
+              "answer": "no",
+              "actions": []
+            },
+            "ai_ingredients": {
+              "answer": "not_declared",
+              "ingredients": []
+            },
+            "publisher_disclosure": {
+              "answer": "not_declared",
+              "count": 0
+            },
+            "established": {
+              "answer": "valid_untrusted"
+            }
+          }
+        },
+        "linked_resources": null,
         "digital_source_type": {
           "code": "digitalCapture",
           "label": "Digital Camera",
@@ -238,6 +264,32 @@
         "all_actions_included": true,
         "statement": "The signing software declares that all actions were recorded."
       },
+      "ai_disclosure": {
+        "disclosures": [],
+        "questions": {
+          "original_generated": {
+            "answer": "no",
+            "basis": "signed_action",
+            "code": "digitalCapture"
+          },
+          "subsequent_ai_edits": {
+            "answer": "no",
+            "actions": []
+          },
+          "ai_ingredients": {
+            "answer": "not_declared",
+            "ingredients": []
+          },
+          "publisher_disclosure": {
+            "answer": "not_declared",
+            "count": 0
+          },
+          "established": {
+            "answer": "valid_untrusted"
+          }
+        }
+      },
+      "linked_resources": null,
       "chain": [
         {
           "label": "urn:c2pa:822f2ec0-ef27-4d95-88b4-74586c12873d",

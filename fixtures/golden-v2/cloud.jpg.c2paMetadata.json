@@ -1,9 +1,59 @@
 {
   "actions_completeness": null,
+  "ai_disclosure": {
+    "disclosures": [],
+    "questions": {
+      "ai_ingredients": {
+        "answer": "not_declared",
+        "ingredients": []
+      },
+      "established": {
+        "answer": "valid_trusted"
+      },
+      "original_generated": {
+        "answer": "not_declared",
+        "basis": "none",
+        "code": null
+      },
+      "publisher_disclosure": {
+        "answer": "not_declared",
+        "count": 0
+      },
+      "subsequent_ai_edits": {
+        "actions": [],
+        "answer": "not_declared"
+      }
+    }
+  },
   "author_info": {},
   "c2pa_data": {
     "actions": [],
     "actions_completeness": null,
+    "ai_disclosure": {
+      "disclosures": [],
+      "questions": {
+        "ai_ingredients": {
+          "answer": "not_declared",
+          "ingredients": []
+        },
+        "established": {
+          "answer": "valid_trusted"
+        },
+        "original_generated": {
+          "answer": "not_declared",
+          "basis": "none",
+          "code": null
+        },
+        "publisher_disclosure": {
+          "answer": "not_declared",
+          "count": 0
+        },
+        "subsequent_ai_edits": {
+          "actions": [],
+          "answer": "not_declared"
+        }
+      }
+    },
     "assertions": [],
     "author_info": {},
     "basic_info": {
@@ -33,6 +83,7 @@
         "title": "libpng-test.png"
       }
     ],
+    "linked_resources": null,
     "signature_info": {
       "alg": "Ps256",
       "cert_serial_number": "117468664790937121336398959340346743515",
@@ -80,6 +131,7 @@
     "label": "Not declared"
   },
   "inferred_hints": [],
+  "linked_resources": null,
   "provenance": [
     {
       "generator": "Cai-Helper-Test Cai-Helper 0.4.8 c2pa-rs",

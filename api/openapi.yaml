@@ -200,6 +200,25 @@ paths:
                       actions_completeness:
                         all_actions_included: null
                         statement: The completeness of this history is unknown.
+                      ai_disclosure:
+                        disclosures: []
+                        questions:
+                          ai_ingredients:
+                            answer: not_declared
+                            ingredients: []
+                          established:
+                            answer: valid_untrusted
+                          original_generated:
+                            answer: 'no'
+                            basis: signed_action
+                            code: algorithmicMedia
+                          publisher_disclosure:
+                            answer: not_declared
+                            count: 0
+                          subsequent_ai_edits:
+                            actions: []
+                            answer: not_declared
+                      linked_resources: null
                       author:
                         "@context": http://schema.org/
                         "@type": CreativeWork
@@ -307,6 +326,25 @@ paths:
                       actions_completeness:
                         all_actions_included: null
                         statement: The completeness of this history is unknown.
+                      ai_disclosure:
+                        disclosures: []
+                        questions:
+                          ai_ingredients:
+                            answer: not_declared
+                            ingredients: []
+                          established:
+                            answer: valid_trusted
+                          original_generated:
+                            answer: not_declared
+                            basis: none
+                            code: null
+                          publisher_disclosure:
+                            answer: not_declared
+                            count: 0
+                          subsequent_ai_edits:
+                            actions: []
+                            answer: not_declared
+                      linked_resources: null
                       author:
                         "@context": https://schema.org
                         "@type": CreativeWork
@@ -1283,7 +1321,7 @@ components:
                 means the algorithm was not checked, not that the bytes were shown to be altered.
         active_manifest:
           type: [object, 'null']
-          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, author, actions, ingredients]
+          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, author, actions, ingredients]
           additionalProperties: false
           properties:
             label:
@@ -1357,6 +1395,108 @@ components:
               properties:
                 all_actions_included: { type: [boolean, 'null'] }
                 statement: { type: string }
+            ai_disclosure:
+              type: object
+              description: |
+                Signed AI-generation disclosure facts and derived answers. Presence
+                of a c2pa.ai-disclosure assertion is reported separately from the
+                digital-source-type answers; claim-generator names are never used here.
+              required: [disclosures, questions]
+              additionalProperties: false
+              properties:
+                disclosures:
+                  type: array
+                  items:
+                    type: object
+                    required: [label, model_type, model_name, model_identifier, human_oversight_level, scientific_domain, applies_to]
+                    additionalProperties: false
+                    properties:
+                      label: { type: string, description: Assertion label including any instance suffix. }
+                      model_type: { type: [string, 'null'] }
+                      model_name: { type: [string, 'null'] }
+                      model_identifier: { type: [string, 'null'] }
+                      human_oversight_level:
+                        type: [string, 'null']
+                        enum: [fully_autonomous, prompt_guided, human_validated, null]
+                      scientific_domain:
+                        type: array
+                        items: { type: string }
+                      applies_to:
+                        type: array
+                        description: Actions or ingredients whose relatedAssertions reference this disclosure. Empty when nothing references it.
+                        items:
+                          type: object
+                          required: [kind]
+                          properties:
+                            kind: { type: string, enum: [action, ingredient] }
+                            action: { type: [string, 'null'] }
+                            title: { type: [string, 'null'] }
+                            index: { type: integer, minimum: 0 }
+                questions:
+                  type: object
+                  required: [original_generated, subsequent_ai_edits, ai_ingredients, publisher_disclosure, established]
+                  additionalProperties: false
+                  properties:
+                    original_generated:
+                      type: object
+                      required: [answer, basis, code]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, partial, no, not_declared] }
+                        basis: { type: [string, 'null'], enum: [signed_action, signed_metadata, ingredient, none, null] }
+                        code: { type: [string, 'null'] }
+                    subsequent_ai_edits:
+                      type: object
+                      required: [answer, actions]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, no, not_declared] }
+                        actions:
+                          type: array
+                          items: { type: string }
+                    ai_ingredients:
+                      type: object
+                      required: [answer, ingredients]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, not_declared] }
+                        ingredients:
+                          type: array
+                          items: { type: [string, 'null'] }
+                    publisher_disclosure:
+                      type: object
+                      required: [answer, count]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, not_declared] }
+                        count: { type: integer, minimum: 0 }
+                    established:
+                      type: object
+                      required: [answer]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [valid_trusted, valid_untrusted, invalid, unknown] }
+            linked_resources:
+              type: [object, 'null']
+              description: |
+                c2pa.linked-resource-integrity assertion summary. Resources are not
+                fetched or hash-checked by this API, so check is always not_performed.
+              required: [all_uris_included, check, resources]
+              additionalProperties: false
+              properties:
+                all_uris_included: { type: [boolean, 'null'] }
+                check: { type: string, enum: [not_performed] }
+                resources:
+                  type: array
+                  items:
+                    type: object
+                    required: [kind, url, alg, format]
+                    additionalProperties: false
+                    properties:
+                      kind: { type: string, enum: [external, relative] }
+                      url: { type: [string, 'null'] }
+                      alg: { type: [string, 'null'] }
+                      format: { type: [string, 'null'] }
             author:
               type: [object, 'null']
               description: CreativeWork assertion data (schema.org), null when absent.

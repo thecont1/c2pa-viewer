@@ -83,17 +83,42 @@ fn agent_name(software_agent: &Value) -> String {
     String::new()
 }
 
+fn base_assertion_label(label: &str) -> String {
+    if let Some((base, suffix)) = label.rsplit_once("__") {
+        if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) {
+            return base.to_string();
+        }
+    }
+    label.to_string()
+}
+
 fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
     if let Some(Value::Array(assertions)) = c2pa_data.get("assertions") {
-        let selected = assertions.iter().find(|a| {
-            a.get("label").and_then(|v| v.as_str()) == Some("c2pa.actions.v2")
-        }).or_else(|| {
-            assertions.iter().find(|a| a.get("label").and_then(|v| v.as_str()) == Some("c2pa.actions"))
-        });
-        if let Some(assertion) = selected {
-            if let Some(Value::Array(actions)) = assertion.get("data").and_then(|d| d.get("actions")) {
-                return actions.clone();
-            }
+        let matching: Vec<&Value> = assertions
+            .iter()
+            .filter(|a| {
+                let base = base_assertion_label(a.get("label").and_then(|v| v.as_str()).unwrap_or(""));
+                base == "c2pa.actions.v2" || base == "c2pa.actions"
+            })
+            .collect();
+        let v2: Vec<&Value> = matching
+            .iter()
+            .copied()
+            .filter(|a| base_assertion_label(a.get("label").and_then(|v| v.as_str()).unwrap_or("")) == "c2pa.actions.v2")
+            .collect();
+        let selected = if !v2.is_empty() { v2 } else { matching };
+        if !selected.is_empty() {
+            return selected
+                .into_iter()
+                .flat_map(|assertion| {
+                    assertion
+                        .get("data")
+                        .and_then(|d| d.get("actions"))
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default()
+                })
+                .collect();
         }
     }
     if let Some(Value::Array(actions)) = c2pa_data.get("actions") {

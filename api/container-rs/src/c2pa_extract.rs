@@ -400,6 +400,259 @@ pub fn manifest_chain(store: &Value) -> Value {
     Value::Array(nodes)
 }
 
+// ------------------------------------------------------- AI + resources ---
+
+fn base_assertion_label(label: &str) -> String {
+    if let Some((base, suffix)) = label.rsplit_once("__") {
+        if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) {
+            return base.to_string();
+        }
+    }
+    label.to_string()
+}
+
+fn display_assertion_label(assertion: &Value) -> String {
+    let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
+    if base_assertion_label(label) != label {
+        return label.to_string();
+    }
+    match assertion.get("instance").and_then(|v| v.as_i64()) {
+        Some(instance) => format!("{label}__{instance}"),
+        None => label.to_string(),
+    }
+}
+
+fn assertion_label_from_url(url: Option<&str>) -> Option<String> {
+    let url = url?;
+    let clean = url;
+    let marker = "c2pa.assertions/";
+    let label = clean
+        .rfind(marker)
+        .map(|at| &clean[at + marker.len()..])
+        .unwrap_or(clean)
+        .trim_end_matches('/');
+    if label.is_empty() { None } else { Some(label.to_string()) }
+}
+
+fn related_assertion_refs(owner: &Value, nested_parameters: bool) -> Vec<String> {
+    let source = if nested_parameters {
+        owner.get("parameters").unwrap_or(&Value::Null)
+    } else {
+        owner
+    };
+    source
+        .get("relatedAssertions")
+        .and_then(|v| v.as_array())
+        .map(|refs| {
+            refs.iter()
+                .filter_map(|r| assertion_label_from_url(r.get("url").and_then(|v| v.as_str())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn simple_source_type_code(value: Option<&Value>) -> Option<String> {
+    let raw = value?.as_str()?.trim().to_string();
+    if raw.is_empty() {
+        return None;
+    }
+    raw.split('/')
+        .last()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+fn ai_source_type(value: Option<&Value>) -> bool {
+    matches!(
+        simple_source_type_code(value).as_deref(),
+        Some("trainedAlgorithmicMedia") | Some("compositeWithTrainedAlgorithmicMedia") | Some("compositeSynthetic")
+    )
+}
+
+fn has_ai_related_assertion(owner: &Value, nested_parameters: bool) -> bool {
+    related_assertion_refs(owner, nested_parameters)
+        .iter()
+        .any(|label| base_assertion_label(label) == "c2pa.ai-disclosure")
+}
+
+fn established_from_chain(store: &Value) -> &'static str {
+    let chain = manifest_chain(store);
+    let Some(root) = chain.as_array().and_then(|rows| rows.first()) else {
+        return "unknown";
+    };
+    match root.get("signature").and_then(|v| v.as_str()) {
+        Some("invalid") => "invalid",
+        Some("valid") => {
+            if root.get("signer_trust").and_then(|v| v.as_str()) == Some("trusted") {
+                "valid_trusted"
+            } else {
+                "valid_untrusted"
+            }
+        }
+        _ => "unknown",
+    }
+}
+
+fn extract_ai_disclosure(store: &Value, c2pa_data: &Value) -> Value {
+    let empty = json!({});
+    let manifest = active_manifest(store).unwrap_or_else(|| empty.clone());
+    let assertions = manifest.get("assertions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let disclosure_assertions: Vec<&Value> = assertions
+        .iter()
+        .filter(|assertion| {
+            base_assertion_label(assertion.get("label").and_then(|v| v.as_str()).unwrap_or("")) == "c2pa.ai-disclosure"
+        })
+        .collect();
+    let actions = c2pa_data.get("actions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let ingredients = manifest.get("ingredients").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+
+    let mut disclosures = Vec::new();
+    for assertion in disclosure_assertions {
+        let data = assertion.get("data").cloned().unwrap_or(json!({}));
+        let label = display_assertion_label(assertion);
+        let mut applies_to = Vec::new();
+        for (index, action) in actions.iter().enumerate() {
+            if related_assertion_refs(action, true).iter().any(|candidate| candidate == &label) {
+                applies_to.push(json!({
+                    "kind": "action",
+                    "action": action.get("action").cloned().unwrap_or(Value::Null),
+                    "index": index,
+                }));
+            }
+        }
+        for (index, ingredient) in ingredients.iter().enumerate() {
+            if related_assertion_refs(ingredient, false).iter().any(|candidate| candidate == &label) {
+                applies_to.push(json!({
+                    "kind": "ingredient",
+                    "title": ingredient.get("title").cloned().unwrap_or(Value::Null),
+                    "index": index,
+                }));
+            }
+        }
+        let scientific_domain = data.get("scientificDomain").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        disclosures.push(json!({
+            "label": label,
+            "model_type": data.get("modelType").cloned().unwrap_or(Value::Null),
+            "model_name": data.get("modelName").cloned().unwrap_or(Value::Null),
+            "model_identifier": data.get("modelIdentifier").cloned().unwrap_or(Value::Null),
+            "human_oversight_level": data.get("contentProfile").and_then(|v| v.get("humanOversightLevel")).cloned().unwrap_or(Value::Null),
+            "scientific_domain": scientific_domain,
+            "applies_to": applies_to,
+        }));
+    }
+
+    let dst = c2pa_data.get("digital_source_type").cloned().unwrap_or(json!({}));
+    let dst_code = dst.get("code").and_then(|v| v.as_str());
+    let original_answer = match dst_code {
+        Some("trainedAlgorithmicMedia") => "yes",
+        Some("compositeWithTrainedAlgorithmicMedia") | Some("compositeSynthetic") => "partial",
+        Some(_) => "no",
+        None => "not_declared",
+    };
+
+    let mut ai_edit_actions: Vec<Value> = Vec::new();
+    for action in &actions {
+        let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("");
+        if name == "c2pa.created" || name == "c2pa.opened" {
+            continue;
+        }
+        if ai_source_type(action.get("digitalSourceType")) || has_ai_related_assertion(action, true) {
+            if !name.is_empty() {
+                ai_edit_actions.push(json!(name));
+            }
+        }
+    }
+    let all_actions_included = c2pa_data
+        .get("actions_completeness")
+        .and_then(|v| v.get("all_actions_included"))
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    let edits_answer = if !ai_edit_actions.is_empty() {
+        "yes"
+    } else if all_actions_included {
+        "no"
+    } else {
+        "not_declared"
+    };
+
+    let mut ai_ingredients: Vec<Value> = Vec::new();
+    for ingredient in &ingredients {
+        let dst_value = ingredient
+            .get("digitalSourceType")
+            .or_else(|| ingredient.get("digital_source_type"));
+        if ai_source_type(dst_value) || has_ai_related_assertion(ingredient, false) {
+            ai_ingredients.push(ingredient.get("title").cloned().unwrap_or(Value::Null));
+        }
+    }
+    let disclosure_count = disclosures.len();
+
+    json!({
+        "disclosures": disclosures,
+        "questions": {
+            "original_generated": {
+                "answer": original_answer,
+                "basis": dst.get("basis").cloned().unwrap_or(Value::Null),
+                "code": dst.get("code").cloned().unwrap_or(Value::Null),
+            },
+            "subsequent_ai_edits": {
+                "answer": edits_answer,
+                "actions": ai_edit_actions,
+            },
+            "ai_ingredients": {
+                "answer": if ai_ingredients.is_empty() { "not_declared" } else { "yes" },
+                "ingredients": ai_ingredients,
+            },
+            "publisher_disclosure": {
+                "answer": if disclosure_count > 0 { "yes" } else { "not_declared" },
+                "count": disclosure_count,
+            },
+            "established": {
+                "answer": established_from_chain(store),
+            },
+        },
+    })
+}
+
+fn linked_resource_row(kind: &str, resource: &Value, inherited_alg: Option<&Value>) -> Value {
+    json!({
+        "kind": kind,
+        "url": resource.get("url").or_else(|| resource.get("uri")).cloned().unwrap_or(Value::Null),
+        "alg": resource.get("alg").cloned().or_else(|| inherited_alg.cloned()).unwrap_or(Value::Null),
+        "format": resource.get("dc:format").cloned().unwrap_or(Value::Null),
+    })
+}
+
+fn extract_linked_resources(store: &Value) -> Value {
+    let Some(manifest) = active_manifest(store) else {
+        return Value::Null;
+    };
+    let assertions = manifest.get("assertions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let Some(assertion) = assertions.iter().find(|assertion| {
+        base_assertion_label(assertion.get("label").and_then(|v| v.as_str()).unwrap_or("")) == "c2pa.linked-resource-integrity"
+    }) else {
+        return Value::Null;
+    };
+    let data = assertion.get("data").cloned().unwrap_or(json!({}));
+    let resources = data.get("resources").cloned().unwrap_or(json!({}));
+    let mut rows = Vec::new();
+    if let Some(external) = resources.get("externalResources").and_then(|v| v.as_array()) {
+        for resource in external {
+            rows.push(linked_resource_row("external", resource, None));
+        }
+    }
+    if let Some(relative) = resources.get("relativeResources").and_then(|v| v.as_array()) {
+        for resource in relative {
+            rows.push(linked_resource_row("relative", resource, resources.get("alg")));
+        }
+    }
+    json!({
+        "all_uris_included": data.get("allURIsIncluded").filter(|v| v.is_boolean()).cloned().unwrap_or(Value::Null),
+        "check": "not_performed",
+        "resources": rows,
+    })
+}
+
 fn ingredient_deltas(store: &Value) -> Value {
     let Some(Value::Array(raw)) = store
         .get("validation_results")
@@ -476,15 +729,20 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         .iter()
         .enumerate()
         .filter(|(_, a)| {
-            let l = a.get("label").and_then(|v| v.as_str()).unwrap_or("");
+            let l = base_assertion_label(a.get("label").and_then(|v| v.as_str()).unwrap_or(""));
             l == "c2pa.actions.v2" || l == "c2pa.actions"
         })
         .map(|(i, _)| i)
         .collect();
-    let v2_idx = action_idxs.iter().copied().find(|&i| {
-        assertions[i].get("label").and_then(|v| v.as_str()) == Some("c2pa.actions.v2")
-    });
-    let actions_source = v2_idx.or_else(|| action_idxs.first().copied());
+    let v2_idxs: Vec<usize> = action_idxs
+        .iter()
+        .copied()
+        .filter(|&i| {
+            base_assertion_label(assertions[i].get("label").and_then(|v| v.as_str()).unwrap_or("")) == "c2pa.actions.v2"
+        })
+        .collect();
+    let selected_idxs = if !v2_idxs.is_empty() { v2_idxs } else { action_idxs };
+    let actions_sources: std::collections::HashSet<usize> = selected_idxs.into_iter().collect();
 
     for (i, assertion) in assertions.iter().enumerate() {
         let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("Unknown");
@@ -493,7 +751,7 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         // (adding social_links) and shares that reference between
         // result.assertions and result.author_info — replicate by mutating
         // BEFORE pushing to the assertions list.
-        if label == "stds.schema-org.CreativeWork" && Some(i) != actions_source {
+        if label == "stds.schema-org.CreativeWork" && !actions_sources.contains(&i) {
             let links = extract_social_links(&data);
             if let Value::Object(ref mut obj) = data {
                 obj.insert("social_links".into(), Value::Object(links));
@@ -502,7 +760,7 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         }
         assertions_out.push(json!({"label": label, "data": data}));
 
-        if Some(i) == actions_source {
+        if actions_sources.contains(&i) {
             if let Some(Value::Array(actions)) = data.get("actions") {
                 for action in actions {
                     let mut row = json!({
@@ -522,7 +780,13 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
                 }
             }
             let included = data.get("allActionsIncluded").cloned();
-            actions_completeness = Some(actions_completeness_value(included.as_ref()));
+            let should_set = actions_completeness
+                .as_ref()
+                .map(|v| v.get("all_actions_included").map(|x| x.is_null()).unwrap_or(true))
+                .unwrap_or(true);
+            if should_set {
+                actions_completeness = Some(actions_completeness_value(included.as_ref()));
+            }
         }
     }
 
@@ -554,6 +818,8 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
         "actions_completeness".into(),
         actions_completeness.clone().unwrap_or(Value::Null),
     );
+    result.insert("ai_disclosure".into(), Value::Null);
+    result.insert("linked_resources".into(), Value::Null);
     result.insert("digital_source_type".into(), Value::Null);
 
     let result_value = Value::Object(result);
@@ -561,7 +827,15 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     if let Value::Object(mut obj) = result_value {
         obj.insert("digital_source_type".into(), class.digital_source_type);
         obj.insert("inferred_hints".into(), class.inferred_hints);
-        return Some(Value::Object(obj));
+        let partial = Value::Object(obj);
+        let ai_disclosure = extract_ai_disclosure(store, &partial);
+        let linked_resources = extract_linked_resources(store);
+        if let Value::Object(mut final_obj) = partial {
+            final_obj.insert("ai_disclosure".into(), ai_disclosure);
+            final_obj.insert("linked_resources".into(), linked_resources);
+            return Some(Value::Object(final_obj));
+        }
+        return None;
     }
     None
 }
@@ -777,6 +1051,8 @@ pub fn empty_c2pa_result() -> Value {
         "author_info": null,
         "thumbnails": {},
         "digital_source_type": null,
+        "ai_disclosure": null,
+        "linked_resources": null,
     })
 }
 
@@ -839,6 +1115,8 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     let dst = c2pa_data.get("digital_source_type").cloned().unwrap_or(Value::Null);
     let hints = c2pa_data.get("inferred_hints").cloned().unwrap_or(json!([]));
     let completeness = c2pa_data.get("actions_completeness").cloned().unwrap_or(Value::Null);
+    let ai_disclosure = c2pa_data.get("ai_disclosure").cloned().unwrap_or(Value::Null);
+    let linked_resources = c2pa_data.get("linked_resources").cloned().unwrap_or(Value::Null);
 
     let result = json!({
         "provenance": provenance,
@@ -848,6 +1126,8 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         "digital_source_type": dst,
         "inferred_hints": hints,
         "actions_completeness": completeness,
+        "ai_disclosure": ai_disclosure,
+        "linked_resources": linked_resources,
         "chain": manifest_chain(&store),
         "trust": trust_info,
     });
@@ -984,5 +1264,153 @@ mod tests {
         assert_eq!(chain[0]["signature"], "valid");
         assert_eq!(chain[0]["signer_trust"], "untrusted");
         assert_eq!(chain[0]["failure_codes"], json!(["signingCredential.untrusted", "cawg.x509.credential.untrusted"]));
+    }
+
+    fn ai_test_store(manifest: Value) -> Value {
+        let mut m = manifest.as_object().cloned().unwrap_or_default();
+        m.insert("title".into(), json!("m.jpg"));
+        json!({
+            "active_manifest": "m",
+            "validation_results": {
+                "activeManifest": {
+                    "success": [{"code": "claimSignature.validated"}],
+                    "failure": [{"code": "signingCredential.untrusted"}]
+                }
+            },
+            "manifests": {"m": Value::Object(m)}
+        })
+    }
+
+    fn ai_test_data(overrides: Value) -> Value {
+        let mut base = json!({
+            "digital_source_type": {"code": null, "label": "Not declared", "basis": "none"},
+            "actions_completeness": {"all_actions_included": null, "statement": "unknown"},
+            "actions": []
+        });
+        if let (Value::Object(dst), Value::Object(src)) = (&mut base, overrides) {
+            for (k, v) in src {
+                dst.insert(k, v);
+            }
+        }
+        base
+    }
+
+    fn disclosure_json() -> Value {
+        json!({
+            "modelType": "c2pa.types.model",
+            "modelName": "Test Diffusion 1",
+            "modelIdentifier": "pkg:generic/test-diffusion@1",
+            "contentProfile": {"humanOversightLevel": "human_validated"},
+            "scientificDomain": ["cs.CV"]
+        })
+    }
+
+    #[test]
+    fn ai_disclosure_answers_links_and_key_order() {
+        let reference = json!({"url": "self#jumbf=c2pa.assertions/c2pa.ai-disclosure", "hash": [1], "alg": "sha256"});
+        let store = ai_test_store(json!({
+            "assertions": [{"label": "c2pa.ai-disclosure", "data": disclosure_json()}],
+            "ingredients": []
+        }));
+        let out = extract_ai_disclosure(&store, &ai_test_data(json!({
+            "digital_source_type": {"code": "trainedAlgorithmicMedia", "label": "Generative AI", "basis": "signed_action"},
+            "actions_completeness": {"all_actions_included": false, "statement": "omitted"},
+            "actions": [
+                {"action": "c2pa.created", "parameters": {"relatedAssertions": [reference]}, "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"},
+                {"action": "c2pa.reviewed", "parameters": {}}
+            ]
+        })));
+        assert_eq!(out["disclosures"][0]["model_name"], "Test Diffusion 1");
+        assert_eq!(out["disclosures"][0]["applies_to"], json!([{"kind": "action", "action": "c2pa.created", "index": 0}]));
+        assert_eq!(out["questions"]["original_generated"]["answer"], "yes");
+        assert_eq!(out["questions"]["subsequent_ai_edits"]["answer"], "not_declared");
+        assert_eq!(out["questions"]["publisher_disclosure"], json!({"answer": "yes", "count": 1}));
+        assert_eq!(out["questions"]["established"]["answer"], "valid_untrusted");
+        let keys: Vec<&str> = out.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(keys, vec!["disclosures", "questions"]);
+        let disclosure_keys: Vec<&str> = out["disclosures"][0].as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(disclosure_keys, vec!["label", "model_type", "model_name", "model_identifier", "human_oversight_level", "scientific_domain", "applies_to"]);
+        let question_keys: Vec<&str> = out["questions"].as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(question_keys, vec!["original_generated", "subsequent_ai_edits", "ai_ingredients", "publisher_disclosure", "established"]);
+    }
+
+    #[test]
+    fn ai_disclosure_answer_branches() {
+        let store = ai_test_store(json!({"assertions": [], "ingredients": []}));
+        let complete = extract_ai_disclosure(&store, &ai_test_data(json!({
+            "actions_completeness": {"all_actions_included": true},
+            "actions": [{"action": "c2pa.color_adjustments", "parameters": {}}]
+        })));
+        assert_eq!(complete["questions"]["subsequent_ai_edits"]["answer"], "no");
+        let incomplete = extract_ai_disclosure(&store, &ai_test_data(json!({
+            "actions_completeness": {"all_actions_included": false},
+            "actions": [{"action": "c2pa.color_adjustments", "parameters": {}}]
+        })));
+        assert_eq!(incomplete["questions"]["subsequent_ai_edits"]["answer"], "not_declared");
+        let edit = extract_ai_disclosure(&store, &ai_test_data(json!({
+            "actions": [
+                {"action": "c2pa.opened", "parameters": {}},
+                {"action": "c2pa.edited", "parameters": {}, "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/compositeSynthetic"}
+            ]
+        })));
+        assert_eq!(edit["questions"]["subsequent_ai_edits"]["answer"], "yes");
+        assert_eq!(edit["questions"]["subsequent_ai_edits"]["actions"], json!(["c2pa.edited"]));
+        for (code, answer) in [
+            ("compositeWithTrainedAlgorithmicMedia", "partial"),
+            ("compositeSynthetic", "partial"),
+            ("algorithmicMedia", "no"),
+            ("digitalCapture", "no"),
+        ] {
+            let out = extract_ai_disclosure(&store, &ai_test_data(json!({
+                "digital_source_type": {"code": code, "label": code, "basis": "signed_action"}
+            })));
+            assert_eq!(out["questions"]["original_generated"]["answer"], answer);
+        }
+    }
+
+    #[test]
+    fn ai_disclosure_ingredient_instance_and_unreferenced_cases() {
+        let reference = json!({"url": "self#jumbf=c2pa.assertions/c2pa.ai-disclosure__1", "hash": [1]});
+        let store = ai_test_store(json!({
+            "assertions": [{"label": "c2pa.ai-disclosure", "instance": 1, "data": disclosure_json()}],
+            "ingredients": [{"title": "ai-layer.png", "relatedAssertions": [reference]}]
+        }));
+        let out = extract_ai_disclosure(&store, &ai_test_data(json!({})));
+        assert_eq!(out["disclosures"][0]["label"], "c2pa.ai-disclosure__1");
+        assert_eq!(out["disclosures"][0]["applies_to"], json!([{"kind": "ingredient", "title": "ai-layer.png", "index": 0}]));
+        assert_eq!(out["questions"]["ai_ingredients"], json!({"answer": "yes", "ingredients": ["ai-layer.png"]}));
+
+        let unreferenced_store = ai_test_store(json!({
+            "assertions": [{"label": "c2pa.ai-disclosure", "data": disclosure_json()}],
+            "ingredients": []
+        }));
+        let unreferenced = extract_ai_disclosure(&unreferenced_store, &ai_test_data(json!({})));
+        assert_eq!(unreferenced["disclosures"][0]["applies_to"], json!([]));
+    }
+
+    #[test]
+    fn linked_resources_rows_inherited_alg_and_key_order() {
+        let store = ai_test_store(json!({
+            "assertions": [{
+                "label": "c2pa.linked-resource-integrity",
+                "data": {
+                    "allURIsIncluded": false,
+                    "resources": {
+                        "externalResources": [{"url": "https://example.com/a.bin", "alg": "sha256", "hash": [1], "dc:format": "application/octet-stream"}],
+                        "relativeResources": [{"uri": "file:///part.tif", "hash": [2], "dc:format": "image/tiff"}],
+                        "alg": "sha512"
+                    }
+                }
+            }],
+            "ingredients": []
+        }));
+        let out = extract_linked_resources(&store);
+        assert_eq!(out["all_uris_included"], false);
+        assert_eq!(out["check"], "not_performed");
+        assert_eq!(out["resources"][0], json!({"kind": "external", "url": "https://example.com/a.bin", "alg": "sha256", "format": "application/octet-stream"}));
+        assert_eq!(out["resources"][1], json!({"kind": "relative", "url": "file:///part.tif", "alg": "sha512", "format": "image/tiff"}));
+        let keys: Vec<&str> = out.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(keys, vec!["all_uris_included", "check", "resources"]);
+        assert!(extract_linked_resources(&ai_test_store(json!({"assertions": [], "ingredients": []}))).is_null());
     }
 }

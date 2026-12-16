@@ -73,16 +73,26 @@ function agentName(softwareAgent) {
     return '';
 }
 
-function selectedActionsAssertion(assertions) {
-    const list = assertions || [];
-    return list.find((a) => a && a.label === 'c2pa.actions.v2')
-        || list.find((a) => a && a.label === 'c2pa.actions')
-        || null;
+function baseAssertionLabel(label) {
+    return String(label || '').replace(/__\d+$/, '');
+}
+
+function selectedActionsAssertions(assertions) {
+    const list = (assertions || []).filter((a) => {
+        const base = baseAssertionLabel(a && a.label);
+        return base === 'c2pa.actions.v2' || base === 'c2pa.actions';
+    });
+    const v2 = list.filter((a) => baseAssertionLabel(a && a.label) === 'c2pa.actions.v2');
+    return v2.length ? v2 : list;
 }
 
 function actionListFrom(c2paData) {
-    const selected = selectedActionsAssertion(c2paData && c2paData.assertions);
-    if (selected && selected.data && Array.isArray(selected.data.actions)) return selected.data.actions;
+    const selected = selectedActionsAssertions(c2paData && c2paData.assertions);
+    if (selected.length) {
+        return selected.flatMap((assertion) => (
+            assertion && assertion.data && Array.isArray(assertion.data.actions) ? assertion.data.actions : []
+        ));
+    }
     if (Array.isArray(c2paData && c2paData.actions)) return c2paData.actions;
     return [];
 }

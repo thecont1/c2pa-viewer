@@ -1,5 +1,30 @@
 {
   "DSCF9243.jpg": {
+    "ai_disclosure": {
+      "disclosures": [],
+      "questions": {
+        "ai_ingredients": {
+          "answer": "not_declared",
+          "ingredients": []
+        },
+        "established": {
+          "answer": "valid_trusted"
+        },
+        "original_generated": {
+          "answer": "not_declared",
+          "basis": "none",
+          "code": null
+        },
+        "publisher_disclosure": {
+          "answer": "not_declared",
+          "count": 0
+        },
+        "subsequent_ai_edits": {
+          "actions": [],
+          "answer": "not_declared"
+        }
+      }
+    },
     "author_info": {
       "@context": "https://schema.org",
       "@type": "CreativeWork",
@@ -95,6 +120,7 @@
     "iptc": {
       "author": "MAHESH SHANTARAM"
     },
+    "linked_resources": null,
     "photography": {
       "aperture": "f/11",
       "artist": "MAHESH SHANTARAM",
