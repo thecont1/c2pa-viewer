@@ -125,6 +125,30 @@ analysis (`include.crjson`), the async lane passes `x-c2pa-include: crjson`
 to the container, and the default response shapes carry no crJSON key at all
 — so browser and container goldens never depend on it.
 
+### Signed verification receipts
+`POST /v1/verify` and `POST /v1/jobs` accept `receipt=true` (full format only):
+the service attaches a compact JWS (ES256) to the result, attesting
+`{verified_at, asset_sha256, verification_engine, trust_list_snapshot,
+tsa_list_snapshot, validation_policy, result}` plus `iss`/`iat` and the
+`verification_id`. Receipts exist so newsrooms and agents can verify
+historical verdicts **independently** — the public half of the signing key is
+published at `GET /v1/jwks.json` (unauthenticated), and `kid` is the RFC 7638
+thumbprint of the public key, so rotation is self-describing.
+
+- Key management: generate with `bun scripts/keygen-receipt.mjs`, set the
+  private JWK as the `RECEIPT_SIGNING_KEY` secret (`wrangler secret put` for
+  production; `api/.dev.vars` locally). Deployments without the key answer
+  `invalid_request` when a receipt is requested and 404 the JWKS route —
+  silent omission is never acceptable for evidence-grade output.
+- `result` inside the receipt is the verdict enum, not the full VerifyResult:
+  a receipt is evidence of the verdict, and a 50 KB JWS payload would be
+  useless. Correlation with the full result happens through
+  `verification_id` + `asset_sha256`.
+- Distinct from C2PA's `c2pa.repository-receipt` (which evidences manifest
+  ingestion by a repository): here the verifier attests its own verdict.
+- Jobs persist the receipt request (migration 0010) and sign at completion
+  over exactly the result being stored; webhooks carry the same object.
+
 ### Digital Source Type Detection
 The system detects image origin from C2PA data:
 1. Checks `claim_generator` for AI tools (Firefly, DALL-E, Midjourney, etc.)

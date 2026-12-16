@@ -49,6 +49,7 @@ paths:
         - $ref: '#/components/parameters/Trust'
         - $ref: '#/components/parameters/StripGps'
         - $ref: '#/components/parameters/Format'
+        - $ref: '#/components/parameters/Receipt'
       requestBody:
         required: true
         content:
@@ -72,6 +73,8 @@ paths:
                 format:
                   type: string
                   enum: [full, mini, crjson]
+                receipt:
+                  type: boolean
           application/json:
             schema:
               oneOf:
@@ -96,6 +99,8 @@ paths:
                     format:
                       type: string
                       enum: [full, mini, crjson]
+                    receipt:
+                      type: boolean
                   # Exactly one input: any presence of a `url` key — even a
                   # null value — is rejected in the data branch.
                   not:
@@ -125,6 +130,8 @@ paths:
                     format:
                       type: string
                       enum: [full, mini, crjson]
+                    receipt:
+                      type: boolean
                   # Exactly one input: any presence of a `data` key — even a
                   # null value — is rejected in the url branch.
                   not:
@@ -746,6 +753,47 @@ paths:
                 code: result_expired
         '429':
           $ref: '#/components/responses/RateLimited'
+  /jwks.json:
+    get:
+      tags: [verify]
+      summary: Public keys for verification receipts
+      description: |
+        JSON Web Key Set publishing the ES256 public key(s) that sign
+        verification receipts. Agents verify historical verdicts
+        independently: receipt signatures never require trusting this
+        service's availability after issuance. Key rotation is
+        self-describing — `kid` is the RFC 7638 thumbprint of the public key.
+        Public route, no authentication.
+      operationId: getJwks
+      security: []
+      responses:
+        '200':
+          description: The active receipt verification keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      required: [kty, crv, x, y, kid, alg, use]
+                      properties:
+                        kty: { type: string, enum: [EC] }
+                        crv: { type: string, enum: [P-256] }
+                        x: { type: string }
+                        y: { type: string }
+                        kid: { type: string, description: RFC 7638 thumbprint of the public key. }
+                        alg: { type: string, enum: [ES256] }
+                        use: { type: string, enum: [sig] }
+        '404':
+          description: Receipts are not configured on this deployment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /trust-lists:
     get:
       tags: [trust]
@@ -1103,6 +1151,21 @@ components:
         is produced by the verification engine, so exporter details reflect the
         engine version (the sync API and the async container may run different
         c2pa crate versions); unsigned assets yield an empty `manifests` array.
+    Receipt:
+      name: receipt
+      in: query
+      required: false
+      schema:
+        type: boolean
+        default: false
+      description: |
+        When true, the service attaches a signed verification receipt (JWS
+        compact serialization, ES256) attesting `{verified_at, asset_sha256,
+        verification_engine, trust_list_snapshot, tsa_list_snapshot,
+        validation_policy, result}`. Verify signatures independently against
+        the public keys at `GET /v1/jwks.json`. Requires `format=full`; the
+        request fails with `invalid_request` when receipts are not configured
+        on the deployment.
     Trust:
       name: trust
       in: query
@@ -1360,6 +1423,15 @@ components:
         id:
           type: string
           description: Server-assigned result id (`ver_…`).
+        receipt:
+          type: string
+          description: |
+            Signed verification receipt (compact JWS, ES256), present only
+            when the request asked for `receipt=true`. Payload claims:
+            `verified_at`, `asset_sha256`, `verification_engine`,
+            `trust_list_snapshot`, `tsa_list_snapshot`, `validation_policy`,
+            `result` (the verdict enum), `verification_id`, plus standard
+            `iss`/`iat`. Verify against `GET /v1/jwks.json`.
         engine:
           type: object
           required: [name, version, trust_lists]
@@ -1932,6 +2004,10 @@ components:
           enum: [full, mini, crjson]
           default: full
           description: Output format of the job result (same semantics as /verify `format`).
+        receipt:
+          type: boolean
+          default: false
+          description: When true, the finished job result carries a signed verification receipt (see /verify `receipt`). Requires format=full.
       description: Provide `url` to fetch server-side, or omit it to receive an upload URL.
     JobCreated:
       type: object

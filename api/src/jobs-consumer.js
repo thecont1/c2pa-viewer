@@ -6,6 +6,7 @@
 
 import { toApiResult } from '../../packages/core/src/index.js';
 import { resolveMime, buildMiniBody, emptyCrjson, VIEWER_BASE } from './verify.js';
+import { signReceipt, receiptClaims, receiptsAvailable } from './receipts.js';
 import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredError } from './jobs.js';
 import { TRUST_ANCHORS } from './trust-info.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
@@ -362,6 +363,18 @@ async function processJob(env, jobId, token) {
                 include: (row.include || 'exif,iptc').split(',').map((s) => s.trim()).filter(Boolean),
                 strip_gps: row.strip_gps !== 0,
             });
+        }
+        // Receipts are minted at completion, over exactly the result about to
+        // be stored — verified_at is the moment THIS verdict was reached, and
+        // the webhook subsequently carries the same signed object. Creation
+        // validation already restricted receipts to format=full. A deployment
+        // without a configured key fails the job loudly rather than silently
+        // dropping the attestation the caller asked for.
+        if (row.receipt) {
+            if (!(await receiptsAvailable(env))) {
+                throw new TerminalJobError(500, 'internal_error', 'verification receipts are not configured on this deployment');
+            }
+            result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile: row.trust || 'c2pa_and_itl' }));
         }
         await finishJob(env, row, 'succeeded', result, sizeBytes);
         // Creds keys ('creds:<hash>' job owners) bill through the shared

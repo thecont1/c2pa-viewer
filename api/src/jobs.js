@@ -4,7 +4,7 @@
 
 import { AwsClient } from 'aws4fetch';
 import { ApiError, problem, buildProblemPayload } from './errors.js';
-import { parseInclude, parseTrust, parseStripGps, parseFormat, apiErrorResponse, displayNameFromUrl } from './verify.js';
+import { parseInclude, parseTrust, parseStripGps, parseFormat, parseReceipt, apiErrorResponse, displayNameFromUrl } from './verify.js';
 import { validateAssetUrl } from './urlfetch.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 import { chargeQuota, reserveQuota, commitQuota, releaseQuota, quotaLimited } from './quota.js';
@@ -20,7 +20,7 @@ export const MAX_JOB_BYTES = 1024 * 1024 * 1024; // 1 GiB — absolute architect
 export const DEFAULT_JOB_CAP = 20 * 1024 * 1024; // 20 MiB
 export const JOB_BUCKET = 'c2pa-verify-jobs';
 const UPLOAD_EXPIRY_SECONDS = 3600;
-const JOB_CREATE_FIELDS = new Set(['url', 'filename', 'mime', 'size_bytes', 'webhook_url', 'include', 'trust', 'strip_gps', 'format']);
+const JOB_CREATE_FIELDS = new Set(['url', 'filename', 'mime', 'size_bytes', 'webhook_url', 'include', 'trust', 'strip_gps', 'format', 'receipt']);
 
 function nowIso() { return new Date().toISOString(); }
 
@@ -95,6 +95,10 @@ export function validateJobCreate(body, env, capBytes = DEFAULT_JOB_CAP) {
     const trust = parseTrust(body.trust);
     const stripGps = parseStripGps(body.strip_gps);
     const format = parseFormat(body.format);
+    const receipt = parseReceipt(body.receipt);
+    if (receipt && format !== 'full') {
+        throw new ApiError('invalid', 'receipts attest the VerifyResult verdict and require format=full');
+    }
 
     const filename = body.filename || (url ? displayNameFromUrl(url) : 'image');
     return {
@@ -107,6 +111,7 @@ export function validateJobCreate(body, env, capBytes = DEFAULT_JOB_CAP) {
         trust,
         strip_gps: stripGps,
         format,
+        receipt,
         source: {
             ...(url ? { url } : {}),
             filename,
@@ -244,11 +249,11 @@ export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey
     // Bytes are added when the real object size is known; refund-on-failure
     // does not exist yet. Test keys are never charged.
     const insertStmt = env.DB.prepare(
-        `INSERT INTO jobs (job_id,key_id,status,idempotency_key,source,webhook_url,include,trust,strip_gps,format,error,object_key,size_bytes,cap_bytes,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO jobs (job_id,key_id,status,idempotency_key,source,webhook_url,include,trust,strip_gps,format,receipt,error,object_key,size_bytes,cap_bytes,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(
         jobId, keyRow.id, status, idem, JSON.stringify(input.source), input.webhook_url,
-        input.include, input.trust, input.strip_gps ? 1 : 0, input.format, null, objectKey, input.size_bytes, capBytes, now, now
+        input.include, input.trust, input.strip_gps ? 1 : 0, input.format, input.receipt ? 1 : 0, null, objectKey, input.size_bytes, capBytes, now, now
     );
     let row;
     let inserted = false;

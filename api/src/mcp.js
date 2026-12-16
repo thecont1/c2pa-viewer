@@ -61,6 +61,8 @@ const verifyDetailedInputSchema = z.strictObject({
         .describe('Optional detail sections to include. Defaults to exif and iptc, matching the REST API.'),
     strip_gps: z.boolean().optional()
         .describe('When true (default), GPS coordinates are stripped from the result even when gps is included.'),
+    receipt: z.boolean().optional()
+        .describe('When true, attach a signed verification receipt (compact JWS, ES256) attesting the verdict context; verify it against the public keys at GET /v1/jwks.json.'),
 });
 
 const compactOutputSchema = z.strictObject({
@@ -135,6 +137,10 @@ const submitJobInputSchema = z.strictObject({
         .describe('Trust profile; default c2pa_and_itl.'),
     strip_gps: z.boolean().optional()
         .describe('When true (default), GPS coordinates are stripped from the result.'),
+    format: z.enum(['full', 'mini', 'crjson']).optional()
+        .describe('Output format of the job result. full (default) is the interpreted VerifyResult; mini is the compact verdict; crjson is the engine-native manifest-store export.'),
+    receipt: z.boolean().optional()
+        .describe('When true, the finished job result carries a signed verification receipt (requires format=full).'),
     idempotency_key: z.string().min(1).max(255).optional()
         .describe('Optional idempotency key. Reusing it for this API key returns the original job.'),
 });
@@ -257,6 +263,7 @@ async function runMeteredVerification(args, context, resultInclude) {
             trust: args.trust,
             include: resultInclude,
             strip_gps: args.strip_gps,
+            receipt: args.receipt === true,
             keyKind: context.keyKind,
             quotaToken: isCreds ? credsHold : quotaToken,
         });

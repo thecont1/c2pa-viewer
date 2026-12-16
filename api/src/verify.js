@@ -10,6 +10,7 @@ import {
     formatDatetimeFull,
 } from '../../packages/core/src/index.js';
 import { wasmEngine } from './engine-wasm.js';
+import { signReceipt, receiptClaims, receiptsAvailable } from './receipts.js';
 import { problem, ApiError, MAX_SYNC_BYTES, MAX_RAW_BODY_BYTES, payloadTooLarge } from './errors.js';
 import { fetchAsset } from './urlfetch.js';
 import { SANDBOX_SHA256 } from './sandbox-hashes.js';
@@ -59,6 +60,13 @@ export function parseFormat(raw) {
     throw new ApiError('invalid', `unknown format: ${raw}`);
 }
 
+export function parseReceipt(raw) {
+    if (raw === undefined || raw === null || raw === '') return false;
+    if (raw === true || raw === 1 || raw === '1' || raw === 'true') return true;
+    if (raw === false || raw === 0 || raw === '0' || raw === 'false') return false;
+    throw new ApiError('invalid', `invalid receipt value: ${JSON.stringify(raw)}`);
+}
+
 // Options may arrive as query parameters or as body/form fields; query wins.
 function resolveOptions(c, bodyFields) {
     const q = c.req.query();
@@ -68,6 +76,7 @@ function resolveOptions(c, bodyFields) {
         trust: parseTrust(pick('trust')),
         strip_gps: parseStripGps(pick('strip_gps')),
         format: parseFormat(pick('format')),
+        receipt: parseReceipt(pick('receipt')),
     };
 }
 
@@ -236,6 +245,7 @@ async function parseVerifyInput(c) {
                 trust: form.get('trust') ?? undefined,
                 strip_gps: form.get('strip_gps') ?? undefined,
                 format: form.get('format') ?? undefined,
+                receipt: form.get('receipt') ?? undefined,
             },
         };
     }
@@ -396,8 +406,16 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
     const include = parseInclude(opts.include);
     const stripGps = parseStripGps(opts.strip_gps);
     const format = opts.format || 'full';
+    const wantReceipt = opts.receipt === true;
 
     enforceSize(bytes.byteLength);
+
+    if (wantReceipt && format !== 'full') {
+        throw new ApiError('invalid', 'receipts attest the VerifyResult verdict and require format=full');
+    }
+    if (wantReceipt && !(await receiptsAvailable(env))) {
+        throw new ApiError('invalid', 'verification receipts are not configured on this deployment');
+    }
 
     if (keyKind === 'test') {
         const hash = await sha256Hex(bytes);
@@ -459,6 +477,10 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
             include,
             strip_gps: stripGps,
         });
+    }
+
+    if (wantReceipt) {
+        result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile }));
     }
 
     await meterVerification(env, keyRow, keyKind, bytes, opts.meteringReservation || opts.quotaToken);
@@ -541,6 +563,7 @@ export async function verifyHandler(c) {
             include: options.include,
             strip_gps: options.strip_gps,
             format: options.format,
+            receipt: options.receipt,
             sourceUrl: input.sourceUrl || null,
             keyKind: c.get('keyKind'),
             meteringReservation: c.get('meteringReservation'),
@@ -567,6 +590,12 @@ export async function miniHandler(c) {
     } catch (e) {
         if (e instanceof ApiError) return apiErrorResponse(e);
         throw e;
+    }
+    // Receipts attest the VerifyResult verdict enum; the mini card carries a
+    // different status vocabulary, so a receipt request here can never be
+    // honored — reject loudly rather than silently dropping it.
+    if (options.receipt) {
+        return problem(422, 'invalid_request', { detail: 'receipts attest the VerifyResult verdict and require POST /v1/verify with format=full' });
     }
 
     let fetched;

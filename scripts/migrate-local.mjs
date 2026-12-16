@@ -74,4 +74,12 @@ export function applyLocalMigrations(apiDir) {
     if (!jobsCols9.includes('format')) {
         run(['--file', 'migrations/0009_job_format.sql']);
     }
+
+    // 0010 uses ALTER TABLE ADD COLUMN — apply only when its signature
+    // column is absent (same constraint as 0003/0007/0009).
+    const out10 = run(['--command', 'PRAGMA table_info(jobs);', '--json']);
+    const jobsCols10 = ((JSON.parse(out10)[0] && JSON.parse(out10)[0].results) || []).map((r) => r.name);
+    if (!jobsCols10.includes('receipt')) {
+        run(['--file', 'migrations/0010_job_receipt.sql']);
+    }
 }

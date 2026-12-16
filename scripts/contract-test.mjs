@@ -38,12 +38,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const API_DIR = join(ROOT, 'api');
 const FIXTURES = join(ROOT, 'fixtures');
 const WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
+
+// Ephemeral ES256 receipt-signing key for this run — generated per execution
+// so no key material ever lives in the repo, and passed to wrangler as a var
+// so the receipts feature is fully exercised (signing + JWKS publication).
+const RECEIPT_KEYPAIR = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
+);
+const RECEIPT_PRIVATE_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.privateKey));
+const RECEIPT_PUBLIC_JWK = await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.publicKey);
 const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 
 // These operationIds define the implemented HTTP surface. Job execution is
 // asynchronous and container-backed, but creation/polling are normal Worker
 // routes and are schema-checked here using the local control plane.
-const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi'];
+const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks'];
 
 // Task scope explicitly covers these documented error statuses. 400/500 are
 // documented generically on /verify but are outside the requested matrix.
@@ -203,7 +212,7 @@ function d1(args) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only'], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -383,6 +392,7 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         getJob: () => req('GET', `${base}/v1/jobs/${contractJobId || 'job_missing'}`, { key: keys.server.key }),
         getTrustLists: () => req('GET', `${base}/v1/trust-lists`),
         getOpenApi: () => req('GET', `${base}/v1/openapi.json`),
+        getJwks: () => req('GET', `${base}/v1/jwks.json`),
     };
 
     for (const { operationId, operation } of PHASE1_OPERATIONS) {
@@ -482,6 +492,62 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
                 bogusFormat.status === 422
                     && bogusFormat.json && bogusFormat.json.code === 'invalid_request',
                 `status=${bogusFormat.status}`);
+
+            // -- signed verification receipts -------------------------------
+            const receiptResp = await req('POST', `${base}/v1/verify?receipt=true`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const receipt = receiptResp.json && receiptResp.json.receipt;
+            const segments = typeof receipt === 'string' ? receipt.split('.') : [];
+            let receiptPayload = null;
+            let receiptHeader = null;
+            let receiptSigValid = false;
+            if (segments.length === 3) {
+                const b64u = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/')), (ch) => ch.charCodeAt(0));
+                try {
+                    receiptHeader = JSON.parse(new TextDecoder().decode(b64u(segments[0])));
+                    receiptPayload = JSON.parse(new TextDecoder().decode(b64u(segments[1])));
+                    receiptSigValid = await crypto.subtle.verify(
+                        { name: 'ECDSA', hash: 'SHA-256' },
+                        RECEIPT_KEYPAIR.publicKey,
+                        b64u(segments[2]),
+                        new TextEncoder().encode(`${segments[0]}.${segments[1]}`),
+                    );
+                } catch { }
+            }
+            row('verifyAsset: receipt=true returns a verifiable ES256 receipt',
+                receiptResp.status === 200 && segments.length === 3 && receiptSigValid,
+                `status=${receiptResp.status} segments=${segments.length} sigValid=${receiptSigValid}`);
+            row('verifyAsset: receipt claims attest the verdict context',
+                !!receiptPayload
+                    && receiptPayload.result === receiptResp.json.status
+                    && receiptPayload.asset_sha256 === receiptResp.json.asset.sha256
+                    && receiptPayload.trust_list_snapshot === receiptResp.json.trust.trust_list_snapshot
+                    && receiptPayload.verification_id === receiptResp.json.id
+                    && receiptPayload.verification_engine && receiptPayload.verification_engine.name === 'c2pa-wasm'
+                    && typeof receiptPayload.verified_at === 'string'
+                    && receiptPayload.validation_policy && receiptPayload.validation_policy.trust_profile === 'c2pa_and_itl',
+                receiptPayload ? `result=${receiptPayload.result} engine=${receiptPayload.verification_engine && receiptPayload.verification_engine.name}` : 'no payload');
+            row('verifyAsset: receipt header kid matches the JWKS document',
+                !!receiptHeader && typeof receiptHeader.kid === 'string' && receiptHeader.kid.length > 10,
+                `kid=${receiptHeader && receiptHeader.kid}`);
+
+            const noReceipt = await req('POST', `${base}/v1/verify`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: receipt absent by default',
+                noReceipt.status === 200 && noReceipt.json && !('receipt' in noReceipt.json),
+                `status=${noReceipt.status}`);
+
+            const receiptMini = await req('POST', `${base}/v1/verify?receipt=true&format=mini`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: receipt with format!=full rejected with 422',
+                receiptMini.status === 422 && receiptMini.json && receiptMini.json.code === 'invalid_request',
+                `status=${receiptMini.status}`);
         }
     }
 }

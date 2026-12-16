@@ -26,6 +26,13 @@ const API_DIR = join(ROOT, 'api');
 const FIXTURES = join(ROOT, 'fixtures');
 const WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
 
+// Ephemeral ES256 receipt key — generated per run so the receipts pass-through
+// is exercised end-to-end without key material in the repo.
+const RECEIPT_KEYPAIR = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
+);
+const RECEIPT_PRIVATE_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.privateKey));
+
 const PORT_API = 8893;
 const PORT_UPSTREAM = 8894;
 const BASE = `http://localhost:${PORT_API}`;
@@ -86,7 +93,7 @@ async function portFree(port) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:mcp-smoke-test-only', '--var', 'R2_SECRET_ACCESS_KEY:mcp-smoke-test-only'], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:mcp-smoke-test-only', '--var', 'R2_SECRET_ACCESS_KEY:mcp-smoke-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -362,6 +369,35 @@ async function main() {
                     && bind && bind.outcome === 'fail'
                     && /modified after signing/.test(ve.summary),
                 `sig=${sig && sig.outcome} binding=${bind && bind.outcome}`);
+        }
+
+        // -- signed verification receipt through the MCP detailed tool ---------
+        {
+            const r = await client.callTool({
+                name: 'verify_image_detailed',
+                arguments: { url: urlFor('C.jpg'), receipt: true },
+            });
+            const sc = r.structuredContent || {};
+            const receipt = sc.receipt;
+            const segments = typeof receipt === 'string' ? receipt.split('.') : [];
+            let sigValid = false;
+            let payload = null;
+            if (segments.length === 3) {
+                const b64u = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/')), (ch) => ch.charCodeAt(0));
+                try {
+                    payload = JSON.parse(new TextDecoder().decode(b64u(segments[1])));
+                    sigValid = await crypto.subtle.verify(
+                        { name: 'ECDSA', hash: 'SHA-256' },
+                        RECEIPT_KEYPAIR.publicKey,
+                        b64u(segments[2]),
+                        new TextEncoder().encode(`${segments[0]}.${segments[1]}`),
+                    );
+                } catch { }
+            }
+            row('verify_image_detailed receipt=true returns a verifiable signed receipt',
+                r.isError !== true && segments.length === 3 && sigValid
+                    && payload && payload.result === sc.status && payload.asset_sha256 === sc.asset.sha256,
+                `segments=${segments.length} sigValid=${sigValid}`);
         }
 
         // -- Phase 3 job tools through the real MCP client ----------------------
