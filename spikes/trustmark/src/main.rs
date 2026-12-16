@@ -80,6 +80,15 @@ fn center_crop(img: &image::DynamicImage, pct: u32) -> image::DynamicImage {
     img.crop_imm(x, y, w, h)
 }
 
+fn fmt_variant(v: Variant) -> &'static str {
+    match v {
+        Variant::Q => "Q",
+        Variant::P => "P",
+        Variant::C => "C",
+        Variant::B => "B",
+    }
+}
+
 fn report(tm: &Trustmark, label: &str, payload: &str, img: image::DynamicImage) {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tm.decode(img))) {
         Ok(Ok(decoded)) => {
@@ -223,8 +232,98 @@ fn main() {
             let pct = |p: f64| latencies[((latencies.len() as f64 - 1.0) * p) as usize];
             println!("bench-clean {var:?}/{ver}: reject p50 {:.0} ms, p95 {:.0} ms, max {:.0} ms", pct(0.5), pct(0.95), latencies.last().unwrap());
         }
+        "corpus" => {
+            // TM2 benchmark gate: sweep a directory of clean probes with all
+            // four decoders; then watermark positives in-memory, recompress
+            // them to jpeg q85, and confirm detection. Outputs JSON to stdout.
+            let dir = image_path.clone(); // second arg is the corpus dir here
+            let ver = version(args.get(3).map(|s| s.as_str()).unwrap_or("BCH_5"));
+            let mut files: Vec<_> = std::fs::read_dir(&dir).expect("read corpus dir")
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| matches!(p.extension().and_then(|x| x.to_str()), Some("jpg") | Some("jpeg") | Some("png")))
+                .collect();
+            files.sort();
+            println!("corpus: {} probes, version {}", files.len(), ver);
+
+            let variants = [Variant::Q, Variant::P, Variant::C, Variant::B];
+            let mut results = serde_json::Map::new();
+            let mut total_decode_ms = 0.0f64;
+            let mut decode_count = 0usize;
+            let mut false_positives = Vec::new();
+
+            for v in variants {
+                let tm = Trustmark::new("./models", v, ver).expect("variant load");
+                let mut lat = Vec::new();
+                for f in &files {
+                    let img = match image::open(f) {
+                        Ok(i) => i,
+                        Err(_) => continue,
+                    };
+                    let t = Instant::now();
+                    let r = tm.decode(img);
+                    let ms = t.elapsed().as_secs_f64() * 1000.0;
+                    lat.push(ms);
+                    total_decode_ms += ms;
+                    decode_count += 1;
+                    if let Ok(bits_out) = r {
+                        false_positives.push(format!("{} {} bits={}", f.display(), fmt_variant(v), &bits_out[..16.min(bits_out.len())]));
+                    }
+                }
+                lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let pct = |p: f64| lat[((lat.len() as f64 - 1.0) * p) as usize];
+                let mut row = serde_json::Map::new();
+                row.insert("probes".into(), lat.len().into());
+                row.insert("p50_ms".into(), (pct(0.5) * 10.0).round().into());
+                row.insert("p95_ms".into(), (pct(0.95) * 10.0).round().into());
+                row.insert("max_ms".into(), (lat.last().unwrap() * 10.0).round().into());
+                results.insert(fmt_variant(v).into(), serde_json::Value::Object(row));
+                eprintln!("  {} done: p50 {:.0}ms over {} probes", fmt_variant(v), pct(0.5), lat.len());
+            }
+
+            // positive control: watermark 12 probes spread across the corpus,
+            // jpeg q85 roundtrip, confirm 100% detection with Q
+            let tm = Trustmark::new("./models", Variant::Q, ver).expect("Q reload");
+            let step = (files.len() / 12).max(1);
+            let mut detected = 0usize;
+            let mut attempted = 0usize;
+            let mut pos_ms = Vec::new();
+            for f in files.iter().step_by(step).take(12) {
+                let img = match image::open(f) { Ok(i) => i, Err(_) => continue };
+                let payload = bits(ver.data_bits() as usize, 1000 + attempted as u64);
+                let encoded = match tm.encode(payload.clone(), img, 0.95) {
+                    Ok(e) => e,
+                    Err(_) => continue,
+                };
+                let compressed = jpeg_roundtrip(&encoded, 85);
+                attempted += 1;
+                let t = Instant::now();
+                match tm.decode(compressed) {
+                    Ok(d) => {
+                        pos_ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                        if d == payload { detected += 1; }
+                    }
+                    Err(_) => {}
+                }
+            }
+
+            let mut report = serde_json::Map::new();
+            report.insert("corpus_probes".into(), files.len().into());
+            report.insert("version".into(), format!("{ver}").into());
+            report.insert("per_variant".into(), serde_json::Value::Object(results));
+            report.insert("false_positives".into(), false_positives.clone().into());
+            report.insert("false_positive_count".into(), false_positives.len().into());
+            report.insert("positive_control".into(), {
+                let mut pc = serde_json::Map::new();
+                pc.insert("attempted".into(), attempted.into());
+                pc.insert("detected_exact".into(), detected.into());
+                serde_json::Value::Object(pc)
+            });
+            report.insert("peak_rss_mb".into(), (peak_rss_kb() as f64 / 1048576.0).round().into());
+            println!("{}", serde_json::to_string_pretty(&serde_json::Value::Object(report)).unwrap());
+        }
         other => {
-            eprintln!("unknown mode {other} — roundtrip|probe-clean|robust|bench|bench-clean|cross");
+            eprintln!("unknown mode {other} — roundtrip|probe-clean|robust|bench|bench-clean|cross|corpus");
             std::process::exit(2);
         }
     }

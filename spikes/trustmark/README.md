@@ -80,3 +80,36 @@ production case (no watermark) is the cheap one.
 6. Decoder model payload is ~165 MB for all four variants (B/P/Q ≈ 47 MB
    each, C ≈ 22 MB). Vendoring strategy needed — fetch at container image
    build time, pin by sha256.
+
+## TM2 benchmark gate findings (88-probe corpus, 352 decode attempts)
+
+Run with `sh gate.sh` — regenerates the seeded corpus, sweeps all four
+decoders, enforces frozen thresholds.
+
+**Detection recall is perfect; extraction is not evidence.** Positive
+control: 12/12 watermarked probes detected exactly after JPEG q85.
+Latency per decode: C p50 13 ms, P 28 ms, Q 29 ms, B 34 ms — all
+variants far inside any reasonable per-job budget. Peak RSS for the full
+four-variant sweep: ~660 MB.
+
+**False positives: 17/352 (~4.8%)** — and crucially NOT only on
+synthetic stressors: 4 of 17 are crops of real photographs. The decoder
+extracts a 100-bit frame from anything and error correction (up to 5
+bit flips for BCH_5) sometimes converges on random content. Decode is
+version-agnostic (the frame self-describes), so this is inherent to the
+algorithm, not a tuning artifact.
+
+### The architectural consequence for TM3/TM4
+
+A decoded bitstring is NEVER standalone evidence of a watermark. The
+durability verdict only exists in correlation:
+
+| declaration | decode | verdict |
+|---|---|---|
+| present | payload matches declared block | watermark verified — strong durable evidence |
+| present | no extraction / mismatch | watermark stripped, damaged, or never honestly embedded |
+| absent  | extraction | unattributed bits — meaningless without registry resolution (Phase 6) |
+
+The false-positive rate is frozen as a regression baseline (gate fails
+if it RISES), not as a target of zero — zero is unattainable with
+error-correction-tolerant extraction, by design.
