@@ -126,6 +126,37 @@ export function redactGpsDeep(value) {
     return value;
 }
 
+// Project the runner-assembled recovery verdict into the public shape.
+// When a candidate validates, the recovered manifest's analysis is itself
+// projected — recursively, through this same projection, so consumers read
+// recovered provenance in exactly the shape they already parse. Recursion
+// depth is structurally capped at one: a sidecar-driven analysis never
+// emits recovery_decode (the manifest is present), so a recovered result
+// can never itself carry recovery.
+function projectRecovery(recovery, { engine, include, strip_gps } = {}) {
+    if (!recovery || typeof recovery !== 'object' || typeof recovery.status !== 'string') return null;
+    const out = {
+        status: recovery.status,
+        manifest_id: recovery.manifest_id ?? null,
+        alg: recovery.alg ?? null,
+        candidates_tested: recovery.candidates_tested ?? 0,
+        detail: recovery.detail ?? null,
+        validation: recovery.validation ?? null,
+        recovered_result: null,
+    };
+    if (recovery.status === 'recovered' && recovery.analysis) {
+        // Nested results are not independent verifications: no id of their
+        // own, and receipt/metering semantics belong to the outer result.
+        out.recovered_result = toApiResult(recovery.analysis, {
+            id: null,
+            engine,
+            include,
+            strip_gps,
+        });
+    }
+    return out;
+}
+
 export function toApiResult(analysis, { id, engine, include, strip_gps = true } = {}) {
     const c2pa = analysis.c2pa || emptyC2paResult();
     const exifEntry = analysis.exif || null;
@@ -169,6 +200,20 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
         // detection performed", for whatever reason — the engine block
         // identifies which lane produced the result.
         durability: analysis.durability ?? null,
+        // Stripped-manifest recovery (Phase 6) — present only when the async
+        // container lane decoded watermark lookup keys from an unsigned
+        // asset AND the runner resolved them against the registry. The
+        // verdict taxonomy keys on cryptographic soundness alone:
+        //   recovered            — a registry candidate validates; the
+        //                          watermark in the pixels is the binding
+        //   resolved_unvalidated — candidates exist but none validates
+        //                          (noise, collision, or poisoning)
+        //   unresolved           — a payload decoded but no indexed manifest
+        //                          declares it (never seen here, or noise)
+        //   no_lookup_keys       — decodes yielded nothing registry-shaped
+        // null means no recovery was attempted — including every sync-lane
+        // result, since the wasm engine never decodes.
+        recovery: projectRecovery(analysis.recovery, { engine, include, strip_gps }),
         active_manifest: null,
         ...(inc.has('chain') ? {
             manifests: c2pa.chain || [],

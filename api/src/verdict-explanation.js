@@ -288,11 +288,49 @@ export function explainVerdict(result) {
         });
     }
 
+    // -- recovery (stripped-manifest resolution) --------------------------------
+    // Jobs/container lane only. Recovery is the inverse evidence chain of
+    // durability: a decoded payload is never proof — it is a lookup key —
+    // and only cryptographic validation of a registry-resolved manifest
+    // attaches provenance to a stripped asset. None of the non-recovered
+    // outcomes is evidence AGAINST the asset: unresolved means "never seen
+    // here, or noise", not culpability — so they grade not_applicable with
+    // the honest narrative in the detail rather than fail.
+    const recovery = result.recovery || null;
+    if (recovery && typeof recovery === 'object' && recovery.status) {
+        const recOutcome = recovery.status === 'recovered' ? 'pass' : 'not_applicable';
+        const details = {
+            recovered: 'Embedded credentials were stripped downstream, but the watermark in the pixels resolved to a manifest whose claim signature validates — the original provenance is recovered and cryptographically sound. The hard binding mismatch is expected: recompression is what destroys embedded manifests.',
+            resolved_unvalidated: 'A watermark payload decodes and resolves to registered manifests, but none validates cryptographically — the resolution is noise, collision, or a poisoned registry entry. This is not evidence about the asset either way.',
+            unresolved: 'A watermark payload decodes from the pixels — this asset was very likely signed at some point — but no manifest in the resolution registry declares it. The record may never have been verified here, or the decode may be coincidental noise.',
+            no_lookup_keys: 'Watermark decode output was not registry-shaped; nothing could be looked up.',
+        };
+        checks.push({
+            check: 'recovery',
+            outcome: recOutcome,
+            detail: details[recovery.status] || recovery.detail || 'Recovery was not conclusive.',
+            evidence: recovery.manifest_id ? [{ code: 'recovery.manifest', explanation: `recovered manifest ${recovery.manifest_id}` }] : [],
+        });
+    } else {
+        checks.push({
+            check: 'recovery',
+            outcome: 'not_applicable',
+            detail: 'No recovery was attempted — the asset carries embedded credentials, nothing watermark-shaped decoded, or the verifying engine lane cannot decode (the synchronous lane never does).',
+            evidence: [],
+        });
+    }
+
     // -- verdict summary ---------------------------------------------------------
     const failedChecks = checks.filter((chk) => chk.outcome === 'fail').map((chk) => chk.check);
     let summary;
     if (status === 'no_manifest') {
-        summary = 'No signed provenance: the asset embeds no C2PA manifest, so there is nothing to verify — absence of credentials is not evidence of anything.';
+        if (recovery && recovery.status === 'recovered') {
+            summary = 'No embedded credentials — but provenance RECOVERED: the asset was stripped downstream (platform re-save, screenshot, or metadata-dropping pipeline), and the watermark surviving in the pixels resolved to a cryptographically sound signed record. Treat the recovered provenance as the asset\'s history; note that the bytes have been transformed since signing.';
+        } else if (recovery && recovery.status === 'unresolved') {
+            summary = 'No signed provenance embedded — however, a watermark payload decodes from the pixels, so this asset was very likely signed once. The record is not in the resolution registry: it may never have been verified through this service, or the decode is coincidental noise.';
+        } else {
+            summary = 'No signed provenance: the asset embeds no C2PA manifest, so there is nothing to verify — absence of credentials is not evidence of anything.';
+        }
     } else if (status === 'trusted') {
         summary = `Trusted: the claim signature validates, the asset matches its signed hash, and the signer chains to a recognized trust list.${warnings.length ? ` Caveat: ${warnings.map((w) => w.message || w.code).join('; ')}` : ''}`;
     } else if (status === 'valid_untrusted') {

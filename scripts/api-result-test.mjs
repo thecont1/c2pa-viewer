@@ -120,4 +120,38 @@ assert.equal('ingredient_validation' in chainlessResult, false);
   assert.equal(r2.durability, null);
 }
 
-console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, durability passthrough, and status mapping pass');
+// — recovery projection (6.4): the runner-assembled verdict survives, and
+// a recovered analysis projects recursively into the same shape consumers
+// already parse. null when no recovery was attempted (the sync lane always).
+{
+  const recoveredAnalysis = JSON.parse(JSON.stringify(chainAnalysis));
+  const withRecovery = {
+    ...chainAnalysis,
+    recovery: {
+      status: 'recovered',
+      manifest_id: 'a'.repeat(64),
+      alg: 'com.adobe.trustmark.Q',
+      candidates_tested: 1,
+      detail: 'x',
+      validation: { state: 'Invalid', success_codes: ['claimSignature.validated'] },
+      analysis: recoveredAnalysis,
+    },
+  };
+  const r1 = toApiResult(withRecovery, { include: ['exif'] });
+  assert.equal(r1.recovery.status, 'recovered');
+  assert.equal(r1.recovery.manifest_id, 'a'.repeat(64));
+  assert.ok(r1.recovery.recovered_result, 'recovered analysis projects');
+  assert.equal(typeof r1.recovery.recovered_result.status, 'string');
+  assert.equal(r1.recovery.recovered_result.recovery, null, 'recursion structurally capped');
+  assert.equal(r1.recovery.recovered_result.id, null, 'nested results carry no independent id');
+
+  const unresolved = { ...chainAnalysis, recovery: { status: 'unresolved', candidates_tested: 0, detail: 'x' } };
+  const r2 = toApiResult(unresolved, { include: ['exif'] });
+  assert.equal(r2.recovery.status, 'unresolved');
+  assert.equal(r2.recovery.recovered_result, null);
+
+  const r3 = toApiResult(chainAnalysis, { include: ['exif'] });
+  assert.equal(r3.recovery, null, 'no recovery attempted → null');
+}
+
+console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, durability passthrough, recovery projection, and status mapping pass');

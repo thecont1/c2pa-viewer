@@ -396,6 +396,19 @@ async function processJob(env, jobId, token) {
         // (~100 ms CPU + ONNX memory) but only fires when declarations exist,
         // so the flat per-job charge cannot see it. Structured log for cost
         // attribution — pricing stays flat until volume justifies otherwise.
+        // Recovery cost attribution (Phase 6): the sweep itself is small,
+        // but each validated candidate is a full second analysis. The flat
+        // per-job charge cannot see that multiplication — structured log so
+        // real volume, not guesswork, drives any future pricing change.
+        if (result && result.recovery && result.recovery.status) {
+            console.log(JSON.stringify({
+                event: 'recovery_resolution',
+                job_id: row.job_id,
+                key_id: row.key_id,
+                status: result.recovery.status,
+                candidates_tested: result.recovery.candidates_tested || 0,
+            }));
+        }
         if (result && result.durability && Array.isArray(result.durability.bindings)) {
             console.log(JSON.stringify({
                 event: 'durability_detection',

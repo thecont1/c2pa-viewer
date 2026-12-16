@@ -248,5 +248,67 @@ function durabilityCheck(ex) {
     check('unsupported variant alone → not_checked not fail', chk.outcome === 'not_checked', chk.detail.slice(0, 60));
 }
 
+// — recovery resolution reasoning —
+function recoveryCheck(ex) {
+    return ex.checks.find((c) => c.check === 'recovery');
+}
+{
+    const r = baseResult();
+    r.status = 'no_manifest';
+    r.recovery = {
+        status: 'recovered',
+        manifest_id: 'a'.repeat(64),
+        alg: 'com.adobe.trustmark.Q',
+        candidates_tested: 1,
+        detail: 'x',
+        validation: { state: 'Invalid', success_codes: ['claimSignature.validated'] },
+        recovered_result: null,
+    };
+    const ex = explainVerdict(r);
+    const chk = recoveryCheck(ex);
+    check('recovered → pass', chk.outcome === 'pass', chk.detail.slice(0, 60));
+    check('recovered detail names the mechanism', /watermark in the pixels resolved/.test(chk.detail));
+    check('no_manifest + recovered reframes the summary', /provenance RECOVERED/.test(ex.summary), ex.summary.slice(0, 80));
+}
+{
+    const r = baseResult();
+    r.status = 'no_manifest';
+    r.recovery = {
+        status: 'unresolved',
+        manifest_id: null,
+        alg: null,
+        candidates_tested: 0,
+        detail: 'x',
+        validation: null,
+        recovered_result: null,
+    };
+    const ex = explainVerdict(r);
+    const chk = recoveryCheck(ex);
+    check('unresolved → not_applicable, never fail', chk.outcome === 'not_applicable');
+    check('unresolved detail says likely-signed honestly', /very likely signed at some point/.test(chk.detail));
+    check('unresolved summary carries the nuance', /very likely signed once/.test(ex.summary), ex.summary.slice(0, 90));
+}
+{
+    const r = baseResult();
+    r.status = 'no_manifest';
+    r.recovery = {
+        status: 'resolved_unvalidated',
+        manifest_id: null,
+        alg: null,
+        candidates_tested: 2,
+        detail: 'x',
+        validation: null,
+        recovered_result: null,
+    };
+    const chk = recoveryCheck(explainVerdict(r));
+    check('resolved_unvalidated → not_applicable with noise framing', chk.outcome === 'not_applicable' && /noise, collision, or a poisoned registry entry/.test(chk.detail));
+}
+{
+    const r = baseResult();
+    r.recovery = null;
+    const chk = recoveryCheck(explainVerdict(r));
+    check('null recovery → not_applicable', chk.outcome === 'not_applicable' && /No recovery was attempted/.test(chk.detail));
+}
+
 console.log(failures ? `\nverdict-explanation: ${failures} FAILURES` : '\nverdict-explanation: all pass');
 process.exit(failures ? 1 : 0);

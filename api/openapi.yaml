@@ -199,6 +199,7 @@ paths:
                           identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
                       warnings: []
                     durability: null
+                    recovery: null
                     validation:
                       state: Valid
                       success:
@@ -375,6 +376,7 @@ paths:
                           signed_at: "2026-01-06T10:48:19+00:00"
                           message: Signed after the Interim Trust List was frozen on 1 January 2026. Trusted for legacy support only.
                     durability: null
+                    recovery: null
                     validation:
                       state: Trusted
                       success:
@@ -1597,7 +1599,7 @@ components:
         carried_usage: { type: integer, minimum: 0 }
     VerifyResult:
       type: object
-      required: [id, engine, status, trust, validation, durability, active_manifest, provenance, metadata, asset]
+      required: [id, engine, status, trust, validation, durability, recovery, active_manifest, provenance, metadata, asset]
       additionalProperties: false
       properties:
         id:
@@ -1744,6 +1746,71 @@ components:
                 name: { type: string }
                 version: { type: string }
                 mode: { type: string, description: decode-only — a verifier never encodes. }
+        recovery:
+          type: [object, 'null']
+          description: |
+            Stripped-manifest recovery verdict (Phase 6), present only when
+            the async container lane decoded watermark lookup keys from an
+            asset carrying no embedded manifest and resolution against the
+            registry was attempted. Null everywhere else — including every
+            sync-lane result, since the wasm engine never decodes.
+
+            The decoded payload is never evidence on its own (extraction
+            false-positives on ~5% of arbitrary images): it is a lookup key,
+            and only cryptographic validation of a recovered manifest makes
+            provenance attach to the asset.
+          required: [status, manifest_id, alg, candidates_tested, detail, validation, recovered_result]
+          additionalProperties: false
+          properties:
+            status:
+              type: string
+              enum: [recovered, resolved_unvalidated, unresolved, no_lookup_keys]
+              description: |
+                recovered — a registry candidate's claim signature validates;
+                the watermark in the pixels is the binding to this asset.
+                resolved_unvalidated — candidates exist in the registry but
+                none validates (noise, collision, or a poisoned entry).
+                unresolved — a payload decoded but no indexed manifest
+                declares it: likely signed at some point, but the record is
+                not in this registry — or a coincidental extraction.
+                no_lookup_keys — decode output was not registry-shaped.
+            manifest_id:
+              type: [string, 'null']
+              description: Content-addressed id of the recovered manifest store, when recovered.
+            alg:
+              type: [string, 'null']
+              description: Soft-binding algorithm whose declared value keyed the recovery.
+            candidates_tested:
+              type: integer
+              description: How many registry candidates were sidecar-validated.
+            detail:
+              type: [string, 'null']
+              description: Plain-language evidence narrative.
+            validation:
+              type: [object, 'null']
+              additionalProperties: false
+              properties:
+                state:
+                  type: [string, 'null']
+                  description: |
+                    Strict c2pa validation roll-up of the recovered manifest
+                    against the asset. Expect Invalid for transformed media:
+                    the hard binding breaks under exactly the recompression
+                    that destroys embedded manifests. The soundness gate is
+                    the claim signature, not the hard binding.
+                success_codes:
+                  type: array
+                  items: { type: string }
+                  description: Validation success codes; claimSignature.validated is the recovery gate.
+            recovered_result:
+              description: |
+                The recovered manifest's full provenance, projected exactly
+                as a top-level VerifyResult — consumers parse one shape.
+                Null unless status is recovered. Structurally non-recursive
+                in practice: a sidecar-driven analysis never emits recovery.
+              anyOf:
+                - $ref: '#/components/schemas/VerifyResult'
+                - type: 'null'
         validation:
           type: object
           required: [state, success, informational, failure]
