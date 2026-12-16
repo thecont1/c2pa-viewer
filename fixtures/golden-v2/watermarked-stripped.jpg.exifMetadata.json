@@ -1,0 +1,30 @@
+{
+  "watermarked-stripped.jpg": {
+    "exif": {
+      "ColorSpace": 1
+    },
+    "file_size_bytes": 585064,
+    "file_size_mb": 0.56,
+    "filename": "watermarked-stripped.jpg",
+    "format": "JPEG",
+    "gps": {},
+    "height": 1252,
+    "iptc": {},
+    "photography": {
+      "aperture": "Unknown",
+      "artist": "Unknown",
+      "camera_make": "Unknown",
+      "camera_model": "Unknown",
+      "color_profile": "Unknown",
+      "color_space": "sRGB",
+      "date_digitized": "Unknown",
+      "date_original": "Unknown",
+      "description": "No description available",
+      "focal_length": "Unknown",
+      "iso": "Unknown",
+      "lens_model": "Unknown",
+      "shutter_speed": "Unknown"
+    },
+    "width": 1670
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "status": 200,
+  "json": {
+    "exif": {
+      "filename": "watermarked-stripped.jpg",
+      "format": "JPEG",
+      "width": 1670,
+      "height": 1252,
+      "file_size_bytes": 585064,
+      "file_size_mb": 0.56,
+      "photography": {
+        "camera_make": "Unknown",
+        "camera_model": "Unknown",
+        "lens_model": "Unknown",
+        "aperture": "Unknown",
+        "shutter_speed": "Unknown",
+        "iso": "Unknown",
+        "focal_length": "Unknown",
+        "date_original": "Unknown",
+        "date_digitized": "Unknown",
+        "artist": "Unknown",
+        "description": "No description available",
+        "color_space": "sRGB",
+        "color_profile": "Unknown"
+      },
+      "exif": {
+        "ColorSpace": 1
+      },
+      "gps": {},
+      "iptc": {}
+    },
+    "c2pa": {
+      "provenance": [],
+      "c2pa_data": null,
+      "author_info": null,
+      "thumbnails": {},
+      "digital_source_type": null,
+      "ai_disclosure": null,
+      "linked_resources": null,
+      "identity": null,
+      "revocation": null,
+      "conforming_product": null,
+      "bounded_times": null,
+      "trust": {
+        "state": null,
+        "basis": null,
+        "lists": {
+          "c2pa": {
+            "commit": "<trust-metadata>",
+            "date": "<trust-metadata>",
+            "sequence_number": "<trust-metadata>",
+            "issued_at": "<trust-metadata>"
+          },
+          "itl": {
+            "fetched_at": "<trust-metadata>"
+          },
+          "tsa": {
+            "commit": "<trust-metadata>",
+            "date": "<trust-metadata>",
+            "sequence_number": "<trust-metadata>",
+            "issued_at": "<trust-metadata>"
+          }
+        },
+        "trust_list_snapshot": "<trust-metadata>",
+        "tsa_list_snapshot": null,
+        "tsa_applied": false,
+        "trust_list_uris": [
+          {
+            "uri": "<trust-metadata>",
+            "type": "c2pa.trustList",
+            "identifier": "<trust-metadata>"
+          },
+          {
+            "uri": "<trust-metadata>",
+            "type": "org.contentauthenticity.interimTrustList",
+            "identifier": "<trust-metadata>"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "validation": null,
+    "asset": {
+      "sha256": "74f64425fda0f3b134a20bdd04665bc8ec91a8204c57928a7d7267e14be98cc9",
+      "mime": "image/jpeg",
+      "bytes": 585064
+    },
+    "manifest": null,
+    "recovery_decode": {
+      "candidates": [
+        {
+          "variant": "Q",
+          "payload_bits": 61,
+          "version": "BCH_5",
+          "lookup_values_b64": [
+            "QkNIXzUqMTAwMTEwMDAwMDAxMTAxMDEwMDEwMDAwMDExMDAxMTEwMTAxMDAxMTAxMTEwMTAwMDAxMDAxMDAwMTAwMA=="
+          ]
+        }
+      ],
+      "detector": {
+        "name": "trustmark",
+        "version": "0.5.0",
+        "mode": "decode-only",
+        "purpose": "recovery-lookup-only"
+      }
+    }
+  }
+}

@@ -351,6 +351,41 @@ carrying no embedded manifest (exactly the stripping population):
   the noise floor acknowledged in the detail text), `no_lookup_keys`.
   The runner attaches the verdict to the analysis; 6.4 surfaces it.
 
+**6.4 — Surface.** `VerifyResult.recovery` is required-nullable in the
+strict schema, mirroring durability: null whenever recovery was not
+attempted (signed asset, nothing decoded, or the sync lane — which never
+decodes). When a candidate validates, the recovered manifest's analysis is
+projected recursively through the same `toApiResult` — consumers parse
+exactly one shape, and recursion is structurally capped at one because a
+sidecar-driven analysis never emits recovery of its own. The MCP verdict
+explanation gains a `recovery` reasoning check with the evidence framing
+the taxonomy demands: `recovered` is a pass; everything else is
+not_applicable with the honest narrative — `unresolved` means "very likely
+signed once, record unknown to this registry, or noise", never culpability.
+A `no_manifest` verdict with a recovery rewrites the summary itself:
+stripped-but-recovered is a different world from never-signed. The runner
+orchestration logic lives in `api/src/job-runner-recovery.js` as a pure
+module with no workers-runtime imports — testability-driven, since the
+Durable Object class itself is bound to `cloudflare:workers`.
+
+**6.5 — End-to-end proof.** `fixtures/watermarked-stripped.jpg` is the
+fixture watermarked.jpg put through exactly the attack the phase exists
+for: pixel recompression that destroys every metadata byte (no JUMBF, no
+c2pa string anywhere in the file). `scripts/recovery-e2e-test.mjs` (manual
+gate against the live local container, alongside parity-container) drives
+the complete chain through real implementations at every seam — ingestion,
+registry lookup, orchestration, sidecar validation — with only the D1/R2
+platform bindings faked in memory:
+
+1. the original verifies and indexes through the real ingestion logic;
+2. the stripped copy decodes to a lookup key byte-identical to the indexed
+   declaration;
+3. the real orchestration recovers exactly the content-addressed original
+   manifest, claim signature validated, hard-binding mismatch present as
+   expected-transformation detail, full original provenance intact;
+4. negative controls: an unwatermarked unsigned image yields no candidates
+   at all, and an unknown watermark grades honest `unresolved`.
+
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
 1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`

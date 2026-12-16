@@ -1,0 +1,50 @@
+{
+  "ai_disclosure": null,
+  "author_info": null,
+  "bounded_times": null,
+  "c2pa_data": null,
+  "conforming_product": null,
+  "digital_source_type": null,
+  "identity": null,
+  "linked_resources": null,
+  "provenance": [],
+  "revocation": null,
+  "thumbnails": {},
+  "trust": {
+    "basis": null,
+    "lists": {
+      "c2pa": {
+        "commit": "<trust-metadata>",
+        "date": "<trust-metadata>",
+        "issued_at": "<trust-metadata>",
+        "sequence_number": "<trust-metadata>"
+      },
+      "itl": {
+        "fetched_at": "<trust-metadata>"
+      },
+      "tsa": {
+        "commit": "<trust-metadata>",
+        "date": "<trust-metadata>",
+        "issued_at": "<trust-metadata>",
+        "sequence_number": "<trust-metadata>"
+      }
+    },
+    "state": null,
+    "trust_list_snapshot": "<trust-metadata>",
+    "trust_list_uris": [
+      {
+        "identifier": "<trust-metadata>",
+        "type": "c2pa.trustList",
+        "uri": "<trust-metadata>"
+      },
+      {
+        "identifier": "<trust-metadata>",
+        "type": "org.contentauthenticity.interimTrustList",
+        "uri": "<trust-metadata>"
+      }
+    ],
+    "tsa_applied": false,
+    "tsa_list_snapshot": null,
+    "warnings": []
+  }
+}
