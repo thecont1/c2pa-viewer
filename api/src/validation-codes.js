@@ -222,13 +222,14 @@ export const VALIDATION_CODES = {
     ),
 
     'algorithm.unsupported': entry(
-        'Unsupported signature algorithm',
+        'Unsupported algorithm',
         'warning',
-        'The signature uses an algorithm this verifier cannot check, including ML-DSA post-quantum signatures until the engine supports them.',
-        'This is not evidence that the file was tampered with. The verifier refused the algorithm, so the rolled-up status is invalid only because the signature could not be evaluated. Look for validation.unsupported_algorithm.',
+        'A cryptographic algorithm in the manifest is missing or unsupported in this verifier — a signature algorithm such as ML-DSA, or a hash algorithm named by an assertion.',
+        'This is not evidence that the file was tampered with. The affected construction could not be evaluated: when it is the signature algorithm, the signature is neither validated nor refuted; when it is an assertion hash algorithm, that assertion\'s binding cannot be checked. Look for validation.unsupported_algorithm.',
         [
             'The manifest is signed with ML-DSA or another algorithm c2pa-rs does not implement yet.',
             'The COSE algorithm header is missing or not one of the algorithms this build accepts.',
+            'An assertion names a hash algorithm this build does not implement.',
         ]
     ),
 
@@ -349,11 +350,11 @@ export const VALIDATION_CODES = {
         ['A writer added assertion metadata to an assertion type that forbids it.']
     ),
     'assertion.selfRedacted': entry(
-        'Assertion redacted itself',
+        'Claim redacted its own assertion',
         'error',
-        'An assertion was redacted in a way that removes data the specification requires.',
-        'Redaction must not remove mandatory structure; the manifest is malformed.',
-        ['A redaction tool removed a non-redactable assertion.', 'The redaction was applied to the wrong target.']
+        'The claim attempts to redact an assertion within its own manifest, which the specification prohibits — redaction may only target assertions of earlier manifests.',
+        'The prohibited target makes the redaction itself invalid, whatever the assertion contains — even an optional one.',
+        ['A signing or redaction tool targeted an assertion in the same claim instead of one in a parent manifest.']
     ),
     'assertion.notRedacted': entry(
         'Assertion not redacted as required',
@@ -385,11 +386,11 @@ export const VALIDATION_CODES = {
         ['Ingredients were added or removed without updating the actions assertion.', 'The manifest was assembled from mismatched parts.']
     ),
     'assertion.action.redacted': entry(
-        'Action redacted',
-        'info',
-        'An action was redacted from the actions assertion by a later update manifest.',
-        'Part of the editing history was deliberately removed in a permitted way; the remaining history is still signed but incomplete.',
-        ['A redaction tool removed a sensitive action such as a crop or retouch.']
+        'Actions assertion redacted',
+        'error',
+        'The actions assertion itself was redacted, which the C2PA specification prohibits: c2pa.actions and c2pa.actions.v2 assertions shall not be redacted, and the claim is rejected.',
+        'The signed editing history was removed wholesale in a way the specification does not permit — the claim cannot be validated at all.',
+        ['A redaction tool or pipeline stripped the entire actions assertion rather than redacting individual action entries.']
     ),
     'assertion.action.redactionMismatch': entry(
         'Action redaction mismatch',
@@ -414,11 +415,11 @@ export const VALIDATION_CODES = {
         ['The assertion is missing hash values or exclusion ranges.', 'A nonconforming tool wrote the binding incorrectly.']
     ),
     'assertion.dataHash.additionalExclusionsPresent': entry(
-        'Unexpected data hash exclusions',
+        'Data hash coverage is limited',
         'warning',
-        'The data hash assertion excludes byte ranges beyond those the specification allows.',
-        'Parts of the asset are exempted from integrity checking that should be covered, weakening the binding.',
-        ['A writer excluded additional regions of the file from the hash.']
+        'The data hash assertion excludes byte ranges beyond the minimum set — exclusions the specification permits a signer to declare.',
+        'Parts of the asset are outside the signed hash coverage, so changes there would not be detected. The binding still covers everything within its declared ranges.',
+        ['The signer excluded regions of the file that are expected to change, such as metadata sections a camera or editor rewrites.']
     ),
     'assertion.bmffHash.match': entry(
         'BMFF hash matches',
@@ -442,11 +443,11 @@ export const VALIDATION_CODES = {
         ['Required exclusion or box specifications are missing or wrong-typed.']
     ),
     'assertion.bmffHash.additionalExclusionsPresent': entry(
-        'Unexpected BMFF hash exclusions',
+        'BMFF hash coverage is limited',
         'warning',
-        'The BMFF hash assertion excludes boxes beyond those the specification allows.',
-        'Parts of the file escape integrity checking that should be covered.',
-        ['A writer excluded additional boxes from the hash.']
+        'The BMFF hash assertion excludes boxes beyond the minimum set — exclusions the specification permits a signer to declare.',
+        'Some boxes are outside the signed hash coverage, so changes there would not be detected. The binding still covers everything within its declared ranges.',
+        ['The signer excluded boxes that are expected to change in transit.']
     ),
     'assertion.boxesHash.match': entry(
         'Boxes hash matches',
@@ -470,11 +471,11 @@ export const VALIDATION_CODES = {
         ['Box or range specifications are missing or wrong-typed.']
     ),
     'assertion.boxesHash.additionalExclusionsPresent': entry(
-        'Unexpected boxes hash exclusions',
+        'Boxes hash coverage is limited',
         'warning',
-        'The boxes hash assertion excludes ranges beyond those the specification allows.',
-        'Parts of the file escape integrity checking that should be covered.',
-        ['A writer excluded additional ranges from the hash.']
+        'The boxes hash assertion excludes ranges beyond the minimum set — exclusions the specification permits a signer to declare.',
+        'Some byte ranges are outside the signed hash coverage, so changes there would not be detected. The binding still covers everything within its declared ranges.',
+        ['The signer excluded regions that are expected to change in transit.']
     ),
     'assertion.boxesHash.unknownBox': entry(
         'Unknown box in hash coverage',
@@ -656,11 +657,11 @@ export const VALIDATION_CODES = {
         ['The token is corrupted or truncated.', 'A non-time-stamp payload was embedded in the time-stamp position.']
     ),
     'timeStamp.outsideValidity': entry(
-        'Time-stamp outside credential validity',
+        'Time-stamp outside TSA certificate validity',
         'error',
-        'The time-stamp time falls outside the validity period of the signing credential.',
-        'The signed time evidence conflicts with the certificate validity window, so the signature cannot be relied on as a normal valid signature.',
-        ['The certificate was expired or not yet valid at the time-stamped time.', 'The time-stamp or certificate is inconsistent with the real signing time.']
+        'The time-stamp time falls outside the validity period of the time-stamping authority\'s own certificate — a different certificate from the claim signer\'s, which may be entirely valid.',
+        'The verifier cannot use this token as evidence of when signing happened; the time-stamp is discarded as untrustworthy time evidence.',
+        ['The TSA certificate was expired or not yet valid at the stamped time.', 'The token was backdated or the TSA clock is inconsistent with its certificate window.']
     ),
     'timeStamp.untrusted': entry(
         'Time-stamp not trusted',
@@ -742,11 +743,11 @@ export const VALIDATION_CODES = {
         CAWG_IDENTITY_SPEC
     ),
     'cawg.identity.assertion.duplicate': entry(
-        'Duplicate CAWG identity assertions',
+        'Duplicate reference inside a CAWG identity assertion',
         'error',
-        'Multiple identity assertions conflict in a way the CAWG rules do not permit.',
-        'The verifier cannot determine a single unambiguous identity assertion binding.',
-        ['A signing workflow wrote duplicate identity assertions.', 'Identity assertions were merged incorrectly.'],
+        'One identity assertion lists the same assertion reference more than once.',
+        'The identity assertion cannot be evaluated unambiguously while it references the same target twice.',
+        ['The signing tool wrote the same assertion reference twice inside one identity assertion — correct the repeated reference in the signing workflow.'],
         CAWG_IDENTITY_SPEC
     ),
 

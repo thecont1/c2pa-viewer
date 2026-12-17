@@ -707,16 +707,21 @@ function updateC2PAStatus(hasC2PA, provenanceCount = 0, verdictState = null) {
         return;
     }
 
-    // valid_untrusted, or the engine could not say: the cryptography holds
-    // (or is unknown) but no trust list vouches for the signer — caution,
-    // neither confidence nor alarm.
-    statusCard.dataset.state = 'valid_untrusted';
-    statusValue.textContent = 'Signature Valid';
-    if (statusSubline) {
-        statusSubline.textContent = verdictState === 'valid_untrusted'
-            ? 'The signer is not on a trust list.'
-            : 'Signer trust could not be determined.';
+    if (verdictState === 'valid_untrusted') {
+        // The cryptography holds but no trust list vouches for the signer —
+        // caution, neither confidence nor alarm.
+        statusCard.dataset.state = 'valid_untrusted';
+        statusValue.textContent = 'Signature Valid';
+        if (statusSubline) statusSubline.textContent = 'The signer is not on a trust list.';
+        return;
     }
+
+    // Anything else — null, 'unknown', or a value this build does not
+    // recognize — means the engine could not establish a verification
+    // outcome. Unknown is not a passing grade: never present it as one.
+    statusCard.dataset.state = 'unknown';
+    statusValue.textContent = 'Verification status unknown';
+    if (statusSubline) statusSubline.textContent = 'The verification outcome could not be determined — treat every claim as unverified.';
 }
 
 function updateDigitalSourceType(digitalSourceType, hints) {
@@ -1227,10 +1232,10 @@ function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null, verifi
         // Show last item (Verification)
         html += renderItem(filteredProvenance[totalItems - 1], false);
     } else {
-        // Show remaining items (no collapse needed)
-        for (let i = 1; i < totalItems; i++) {
-            html += renderItem(filteredProvenance[i], false);
-        }
+        // No collapse: the first loop already rendered every row except the
+        // last (the i < totalItems - 1 guard), so only the final row remains.
+        // Re-rendering the middle rows here duplicated them.
+        html += renderItem(filteredProvenance[totalItems - 1], false);
     }
     
     provenanceList.innerHTML = html;
@@ -1262,7 +1267,20 @@ function disclosureLine(disclosure) {
 // The flattened action list never reaches the viewer (c2pa_data stays in the
 // worker), but every action is already projected into the provenance rows as
 // { name: 'Action', action, software } — join against those instead.
-function aiEditAgents(editActionNames, provenance) {
+// The producer's agent list is authoritative: it is built from the exact
+// actions that qualified as AI edits. The name-join below is the fallback
+// for data captured before the producer emitted agents, and it can over-
+// credit: a generative c2pa.edited and an ordinary c2pa.edited share the
+// action name, so the join cannot exclude the ordinary editor's software.
+function aiEditAgents(editActionNames, provenance, producerAgents) {
+    if (Array.isArray(producerAgents) && producerAgents.length) {
+        const distinct = [];
+        for (const agent of producerAgents) {
+            const name = typeof agent === 'string' ? agent.trim() : '';
+            if (name && !distinct.includes(name)) distinct.push(name);
+        }
+        return distinct;
+    }
     const names = new Set(editActionNames || []);
     const agents = [];
     for (const row of provenance || []) {
@@ -1304,7 +1322,7 @@ function aiAnswerRows(ai, digitalSourceType, provenance) {
     let editsText = 'No AI edits recorded, but the history may be incomplete.';
     let editsTone = null;
     if (edits.answer === 'yes') {
-        const agents = aiEditAgents(edits.actions, provenance);
+        const agents = aiEditAgents(edits.actions, provenance, edits.agents);
         editsText = agents.length
             ? `Yes — generative AI (${agents.join(', ')}) was used to edit this image.`
             : `Yes — the signed history records generative-AI edits (${(edits.actions || []).join(', ')}).`;
@@ -1394,6 +1412,11 @@ function renderAiInvolvement(aiDisclosure, digitalSourceType, provenance) {
                 summaryText.textContent = 'AI involvement declared in the signed record.';
             } else if (established === 'invalid') {
                 summaryText.textContent = 'AI answers unverified — the credential failed validation.';
+            } else if (established !== 'valid_trusted' && established !== 'valid_untrusted') {
+                // No affirmative answer, but the engine never established a
+                // verification outcome either — a confident negative would
+                // overclaim what the signed record proves.
+                summaryText.textContent = 'AI answers could not be verified.';
             } else {
                 summaryText.textContent = 'No AI involvement in the signed record.';
             }

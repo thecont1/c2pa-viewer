@@ -88,7 +88,7 @@ function baseResult(overrides = {}) {
     const ex = explainVerdict(r);
     check('tampered claim_signature still passes', ex.checks.find((c) => c.check === 'claim_signature').outcome === 'pass');
     check('tampered asset_binding fails', ex.checks.find((c) => c.check === 'asset_binding').outcome === 'fail');
-    check('tampered summary names modification after signing', /modified after signing/.test(ex.summary), ex.summary.slice(0, 80));
+    check('tampered summary names modification after signing', /modification after signing/.test(ex.summary), ex.summary.slice(0, 80));
     check('tampered summary does not blame ingredients', !/ingredient/i.test(ex.summary));
 }
 
@@ -101,7 +101,33 @@ function baseResult(overrides = {}) {
     check('no_manifest summary explains absence', /No signed provenance/.test(ex.summary));
 }
 
-// — chain with invalid parent —
+// — chain with invalid parent — split into single-cause cases so the
+// outcome attribution is precise: a chain-recorded signature failure alone,
+// then a current ingredient-validation failure alone, then both as the
+// combined control.
+{
+    const r = baseResult();
+    r.manifests = [
+        { label: 'urn:active', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+        { label: 'urn:parent', signature: 'invalid', signer_trust: 'untrusted', failure_codes: ['claimSignature.mismatch'] },
+    ];
+    r.ingredient_validation = [{ success: [entry('ingredient.manifest.validated')], failure: [] }];
+    const ex = explainVerdict(r);
+    const ing = ex.checks.find((c) => c.check === 'ingredients');
+    check('invalid parent signature alone → ingredients fail', ing.outcome === 'fail');
+    check('chain fail detail mentions parent', /parent/i.test(ing.detail));
+}
+{
+    const r = baseResult();
+    r.manifests = [
+        { label: 'urn:active', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+        { label: 'urn:parent', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+    ];
+    r.ingredient_validation = [{ success: [], failure: [entry('ingredient.manifest.invalid')] }];
+    const ex = explainVerdict(r);
+    const ing = ex.checks.find((c) => c.check === 'ingredients');
+    check('ingredient validation failure alone → ingredients fail', ing.outcome === 'fail');
+}
 {
     const r = baseResult();
     r.manifests = [
@@ -111,8 +137,7 @@ function baseResult(overrides = {}) {
     r.ingredient_validation = [{ success: [], failure: [entry('ingredient.manifest.invalid')] }];
     const ex = explainVerdict(r);
     const ing = ex.checks.find((c) => c.check === 'ingredients');
-    check('chain invalid parent → ingredients fail', ing.outcome === 'fail');
-    check('chain fail detail mentions parent', /parent/i.test(ing.detail));
+    check('combined parent + ingredient failure → ingredients fail', ing.outcome === 'fail');
 }
 
 // — chain all valid —
@@ -308,6 +333,105 @@ function recoveryCheck(ex) {
     r.recovery = null;
     const chk = recoveryCheck(explainVerdict(r));
     check('null recovery → not_applicable', chk.outcome === 'not_applicable' && /No recovery was attempted/.test(chk.detail));
+}
+
+
+// — review-precision rows: the honesty regressions behind each fix —
+{
+    // A degraded binding alongside a matched one must not grade pass, and
+    // the detail must not claim the layer is intact.
+    const r = baseResult();
+    r.durability = {
+        bindings: [
+            { alg: 'com.adobe.trustmark.Q', detection: 'matched', detail: 'x' },
+            { alg: 'com.adobe.trustmark.B', detection: 'decoder_unavailable', detail: 'y' },
+        ],
+        detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    };
+    const chk = durabilityCheck(explainVerdict(r));
+    check('mixed matched+degraded → not_checked', chk.outcome === 'not_checked', chk.detail.slice(0, 70));
+    check('mixed detail does not claim intact', !/intact/.test(chk.detail));
+}
+{
+    // assertion.missing must fail integrity even when another reference matches.
+    const r = baseResult();
+    r.validation.failure.push(entry('assertion.missing'));
+    const ex = explainVerdict(r);
+    const chk = ex.checks.find((c) => c.check === 'assertion_integrity');
+    check('assertion.missing fails integrity despite matches', chk.outcome === 'fail');
+    check('missing-only failure does not allege tampering', /absent from the store/.test(chk.detail) && !/tampered/.test(chk.detail), chk.detail.slice(0, 90));
+}
+{
+    // bmffHash mismatch must surface in the binding check, not not_checked.
+    const r = baseResult();
+    r.validation.success = r.validation.success.filter((e) => e.code !== 'assertion.dataHash.match');
+    r.validation.failure.push(entry('assertion.bmffHash.mismatch'));
+    const ex = explainVerdict(r);
+    check('bmffHash mismatch fails the binding check', ex.checks.find((c) => c.check === 'asset_binding').outcome === 'fail');
+}
+{
+    // malformed binding: unevaluable, never "modified after signing".
+    const r = baseResult();
+    r.validation.success = r.validation.success.filter((e) => e.code !== 'assertion.dataHash.match');
+    r.validation.failure.push(entry('assertion.dataHash.malformed'));
+    const ex = explainVerdict(r);
+    const chk = ex.checks.find((c) => c.check === 'asset_binding');
+    check('malformed binding fails without claiming modification', chk.outcome === 'fail' && /could not be evaluated/.test(chk.detail), chk.detail.slice(0, 80));
+}
+{
+    // ocsp.revoked alone must not read as a trust-list miss.
+    const r = baseResult();
+    r.validation.failure = [entry('signingCredential.ocsp.revoked')];
+    const ex = explainVerdict(r);
+    const chk = ex.checks.find((c) => c.check === 'signer_trust');
+    check('revoked credential fails trust without trust-list framing', chk.outcome === 'fail' && !/does not match any trust list/.test(chk.detail), chk.detail.slice(0, 90));
+}
+{
+    // a missing parent hop must not pass the chain check.
+    const r = baseResult();
+    r.manifests = [
+        { label: 'urn:active', signature: 'valid', signer_trust: 'untrusted', failure_codes: [] },
+        { label: 'urn:gone', signature: 'unknown', signer_trust: 'unknown', failure_codes: [], missing: true },
+    ];
+    const ex = explainVerdict(r);
+    const chk = ex.checks.find((c) => c.check === 'ingredients');
+    check('missing parent → not_checked, never pass', chk.outcome === 'not_checked', chk.detail.slice(0, 90));
+}
+{
+    // claimSignature.missing must say so, not "bytes altered".
+    const r = baseResult();
+    r.validation.success = r.validation.success.filter((e) => e.code !== 'claimSignature.validated');
+    r.validation.failure.push(entry('claimSignature.missing'));
+    const ex = explainVerdict(r);
+    const chk = ex.checks.find((c) => c.check === 'claim_signature');
+    check('missing signature detail names the absence', /no embedded signature/.test(chk.detail), chk.detail.slice(0, 80));
+}
+{
+    // partial composite + ingredient evidence must reach the summary.
+    const r = baseResult();
+    r.active_manifest.ai_disclosure = {
+        disclosures: [],
+        questions: {
+            original_generated: { answer: 'partial', basis: 'signed_action', code: 'compositeWithTrainedAlgorithmicMedia' },
+            ai_ingredients: { answer: 'yes', ingredients: ['firefly-layer.png'] },
+        },
+    };
+    const ex = explainVerdict(r);
+    check('partial composite is narrated as composite', /composite that includes AI-generated material/.test(ex.ai_evidence.summary), ex.ai_evidence.summary.slice(0, 100));
+    check('ingredient-level AI is narrated', /ingredient level/.test(ex.ai_evidence.summary));
+}
+{
+    // declarations under an invalid credential must be qualified as unverified.
+    const r = baseResult();
+    r.active_manifest.ai_disclosure = {
+        disclosures: [],
+        questions: {
+            original_generated: { answer: 'yes', basis: 'signed_action' },
+            established: { answer: 'invalid' },
+        },
+    };
+    const ex = explainVerdict(r);
+    check('invalid credential qualifies the declarations', /unverified claims, not signed evidence/.test(ex.ai_evidence.summary), ex.ai_evidence.summary.slice(-110));
 }
 
 console.log(failures ? `\nverdict-explanation: ${failures} FAILURES` : '\nverdict-explanation: all pass');
