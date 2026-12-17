@@ -21,6 +21,7 @@
         },
         "subsequent_ai_edits": {
           "actions": [],
+          "agents": [],
           "answer": "not_declared"
         }
       }
@@ -160,11 +161,7 @@
           "jobTitle": null,
           "name": "Mahesh Shantaram",
           "sameAs": [],
-          "social_links": {
-            "instagram": "https://www.instagram.com/thesquarerootofindia",
-            "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A",
-            "twitter": "https://twitter.com/thecontrarian"
-          },
+          "social_links": {},
           "telephone": null,
           "url": null,
           "worksFor": null
@@ -181,9 +178,7 @@
           "name": "thesquarerootofindia",
           "sameAs": [],
           "social_links": {
-            "instagram": "https://www.instagram.com/thesquarerootofindia",
-            "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A",
-            "twitter": "https://twitter.com/thecontrarian"
+            "instagram": "https://www.instagram.com/thesquarerootofindia"
           },
           "telephone": null,
           "url": null,
@@ -201,8 +196,6 @@
           "name": "thecontrarian",
           "sameAs": [],
           "social_links": {
-            "instagram": "https://www.instagram.com/thesquarerootofindia",
-            "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A",
             "twitter": "https://twitter.com/thecontrarian"
           },
           "telephone": null,
@@ -221,9 +214,7 @@
           "name": "Mahesh Shantaram",
           "sameAs": [],
           "social_links": {
-            "instagram": "https://www.instagram.com/thesquarerootofindia",
-            "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A",
-            "twitter": "https://twitter.com/thecontrarian"
+            "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A"
           },
           "telephone": null,
           "url": null,

@@ -24,6 +24,7 @@
       },
       "subsequent_ai_edits": {
         "actions": [],
+        "agents": [],
         "answer": "not_declared"
       }
     }
@@ -77,6 +78,7 @@
         },
         "subsequent_ai_edits": {
           "actions": [],
+          "agents": [],
           "answer": "not_declared"
         }
       }

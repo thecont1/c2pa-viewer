@@ -20,7 +20,8 @@
         "model_type": "c2pa.types.model",
         "scientific_domain": [
           "cs.CV"
-        ]
+        ],
+        "scope": "asset"
       }
     ],
     "questions": {
@@ -42,6 +43,7 @@
       },
       "subsequent_ai_edits": {
         "actions": [],
+        "agents": [],
         "answer": "not_declared"
       }
     }
@@ -126,7 +128,8 @@
           "model_type": "c2pa.types.model",
           "scientific_domain": [
             "cs.CV"
-          ]
+          ],
+          "scope": "asset"
         }
       ],
       "questions": {
@@ -148,6 +151,7 @@
         },
         "subsequent_ai_edits": {
           "actions": [],
+          "agents": [],
           "answer": "not_declared"
         }
       }

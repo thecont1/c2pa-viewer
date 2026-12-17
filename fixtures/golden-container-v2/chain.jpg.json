@@ -180,7 +180,8 @@
             },
             "subsequent_ai_edits": {
               "answer": "no",
-              "actions": []
+              "actions": [],
+              "agents": []
             },
             "ai_ingredients": {
               "answer": "not_declared",
@@ -236,7 +237,8 @@
           },
           "subsequent_ai_edits": {
             "answer": "no",
-            "actions": []
+            "actions": [],
+            "agents": []
           },
           "ai_ingredients": {
             "answer": "not_declared",
