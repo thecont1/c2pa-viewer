@@ -24,7 +24,7 @@
 // Usage: bun scripts/update-trust-lists.mjs
 
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -67,6 +67,21 @@ async function listCommit(path) {
 
 const fetchedAt = new Date().toISOString();
 
+// A refresh whose content and upstream revision are unchanged must be a
+// no-op on disk — including fetched_at. Otherwise every scheduled run
+// rewrites timestamps and the workflow's unchanged-check can never fire.
+let previousMeta = null;
+try {
+    previousMeta = JSON.parse(readFileSync(join(TRUST_DIR, 'meta.json'), 'utf8'));
+} catch { }
+function stableFetchedAt(listKey, sha256Hex, commit) {
+    const prev = previousMeta && previousMeta.lists && previousMeta.lists[listKey];
+    if (prev && prev.sha256 === sha256Hex && (prev.commit ?? null) === (commit ?? null)) {
+        return prev.fetched_at ?? fetchedAt;
+    }
+    return fetchedAt;
+}
+
 async function fetchJson(url) {
     return JSON.parse(await fetchText(url));
 }
@@ -80,17 +95,34 @@ function loteMeta(doc) {
     };
 }
 
-const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, cplText, sbListText, c2paCommit, tsaCommit] = await Promise.all([
-    fetchText(C2PA_PEM_URL),
-    fetchText(TSA_PEM_URL),
-    fetchJson(C2PA_LOTE_URL),
-    fetchJson(TSA_LOTE_URL),
+// Commit lookups run before content fetches, and each document is then
+// fetched AT its commit SHA rather than main: the sha256, the commit, and
+// the content in meta.json must identify one revision. Fetching main while
+// looking the commit up in the same batch races upstream publishes — the
+// hash would describe the old content next to the new commit.
+const [c2paPemCommit, tsaPemCommit, c2paLoteCommit, tsaLoteCommit] = await Promise.all([
+    listCommit('trust-list/C2PA-TRUST-LIST.pem'),
+    listCommit('trust-list/C2PA-TSA-TRUST-LIST.pem'),
+    listCommit('trust-list/C2PA-TRUST-LIST.json'),
+    listCommit('trust-list/C2PA-TSA-TRUST-LIST.json'),
+]);
+
+const atRevision = (commit, path) =>
+    `https://raw.githubusercontent.com/c2pa-org/conformance-public/${commit || 'main'}/${path}`;
+const c2paPemUrl = atRevision(c2paPemCommit.commit, 'trust-list/C2PA-TRUST-LIST.pem');
+const tsaPemUrl = atRevision(tsaPemCommit.commit, 'trust-list/C2PA-TSA-TRUST-LIST.pem');
+const c2paLoteUrl = atRevision(c2paLoteCommit.commit, 'trust-list/C2PA-TRUST-LIST.json');
+const tsaLoteUrl = atRevision(tsaLoteCommit.commit, 'trust-list/C2PA-TSA-TRUST-LIST.json');
+
+const [c2paPem, tsaPem, c2paLote, tsaLote, itlPem, storeCfg, cplText, sbListText] = await Promise.all([
+    fetchText(c2paPemUrl),
+    fetchText(tsaPemUrl),
+    fetchJson(c2paLoteUrl),
+    fetchJson(tsaLoteUrl),
     fetchText(ITL_PEM_URL),
     fetchText(STORE_CFG_URL),
     fetchText(CPL_URL),
     fetchText(SB_LIST_URL),
-    listCommit('trust-list/C2PA-TRUST-LIST.pem'),
-    listCommit('trust-list/C2PA-TSA-TRUST-LIST.pem'),
 ]);
 
 writeFileSync(join(TRUST_DIR, 'C2PA-TRUST-LIST.pem'), c2paPem);
@@ -179,55 +211,70 @@ const meta = {
     fetched_at: fetchedAt,
     lists: {
         c2pa: {
-            source_url: C2PA_PEM_URL,
-            fetched_at: fetchedAt,
+            source_url: c2paPemUrl,
+            fetched_at: stableFetchedAt('c2pa', sha256(Buffer.from(c2paPem, 'utf8')), c2paPemCommit.commit),
             sha256: sha256(Buffer.from(c2paPem, 'utf8')),
             cert_count: certCount(c2paPem),
-            commit: c2paCommit.commit,
-            commit_date: c2paCommit.commit_date,
+            commit: c2paPemCommit.commit,
+            commit_date: c2paPemCommit.commit_date,
+            lote_commit: c2paLoteCommit.commit,
+            lote_commit_date: c2paLoteCommit.commit_date,
             ...loteMeta(c2paLote),
         },
         tsa: {
-            source_url: TSA_PEM_URL,
-            fetched_at: fetchedAt,
+            source_url: tsaPemUrl,
+            fetched_at: stableFetchedAt('tsa', sha256(Buffer.from(tsaPem, 'utf8')), tsaPemCommit.commit),
             sha256: sha256(Buffer.from(tsaPem, 'utf8')),
             cert_count: certCount(tsaPem),
-            commit: tsaCommit.commit,
-            commit_date: tsaCommit.commit_date,
+            commit: tsaPemCommit.commit,
+            commit_date: tsaPemCommit.commit_date,
+            lote_commit: tsaLoteCommit.commit,
+            lote_commit_date: tsaLoteCommit.commit_date,
             ...loteMeta(tsaLote),
         },
         itl: {
             source_url: ITL_PEM_URL,
-            fetched_at: fetchedAt,
+            fetched_at: stableFetchedAt('itl', sha256(Buffer.from(itlPem, 'utf8')), null),
             sha256: sha256(Buffer.from(itlPem, 'utf8')),
             cert_count: certCount(itlPem),
         },
         config: {
             source_url: STORE_CFG_URL,
-            fetched_at: fetchedAt,
+            fetched_at: stableFetchedAt('config', sha256(Buffer.from(storeCfg, 'utf8')), null),
             sha256: sha256(Buffer.from(storeCfg, 'utf8')),
         },
         cpl: {
             source_url: CPL_URL,
-            fetched_at: fetchedAt,
+            fetched_at: stableFetchedAt('cpl', sha256(Buffer.from(cplText, 'utf8')), null),
             sha256: sha256(Buffer.from(cplText, 'utf8')),
             record_count: Array.isArray(cplRecords) ? cplRecords.length : 0,
             conformant_generator_products: Object.keys(index.products).length,
         },
         softbinding: {
             source_url: SB_LIST_URL,
-            fetched_at: fetchedAt,
+            fetched_at: stableFetchedAt('softbinding', sha256(Buffer.from(sbListText, 'utf8')), null),
             sha256: sha256(Buffer.from(sbListText, 'utf8')),
             algorithm_count: sbRecords.length,
         },
     },
 };
 
+// If every list entry kept its previous fetched_at, the refresh changed
+// nothing: preserve the previous top-level timestamp too, making the run a
+// byte-identical no-op. (Identity comparison of the whole file also covers
+// record ordering, which is fixed.)
+if (previousMeta && previousMeta.lists) {
+    const keys = Object.keys(meta.lists);
+    const allStable = keys.every((k) =>
+        previousMeta.lists[k] && meta.lists[k].fetched_at === previousMeta.lists[k].fetched_at);
+    if (allStable && previousMeta.fetched_at) meta.fetched_at = previousMeta.fetched_at;
+}
+
 writeFileSync(join(TRUST_DIR, 'meta.json'), JSON.stringify(meta, null, 2) + '\n');
 
 console.log(`trust lists refreshed at ${fetchedAt}`);
-console.log(`  c2pa : ${meta.lists.c2pa.cert_count} certs, ${c2paPem.length} bytes, commit ${c2paCommit.commit} (${c2paCommit.commit_date})`);
-console.log(`  tsa  : ${meta.lists.tsa.cert_count} certs, ${tsaPem.length} bytes, commit ${tsaCommit.commit} (${tsaCommit.commit_date})`);
+console.log(`  c2pa : ${meta.lists.c2pa.cert_count} certs, ${c2paPem.length} bytes, commit ${c2paPemCommit.commit} (${c2paPemCommit.commit_date})`);
+console.log(`  tsa  : ${meta.lists.tsa.cert_count} certs, ${tsaPem.length} bytes, commit ${tsaPemCommit.commit} (${tsaPemCommit.commit_date})`);
 console.log(`  itl  : ${meta.lists.itl.cert_count} certs, ${itlPem.length} bytes`);
 console.log(`  cfg  : ${storeCfg.length} bytes`);
 console.log(`  cpl  : ${Array.isArray(cplRecords) ? cplRecords.length : 0} records, ${Object.keys(index.products).length} conformant generator products`);

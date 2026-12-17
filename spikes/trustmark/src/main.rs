@@ -157,6 +157,10 @@ fn main() {
             let var = variant(args.get(3).map(|s| s.as_str()).unwrap_or("Q"));
             let ver = version(args.get(4).map(|s| s.as_str()).unwrap_or("BCH_5"));
             let iters: usize = args.get(5).and_then(|s| s.parse().ok()).unwrap_or(10);
+            if iters == 0 {
+                eprintln!("bench requires at least 1 iteration (got 0) — the warmup decode carries no measurement");
+                std::process::exit(2);
+            }
             let rss0 = peak_rss_kb();
             let t0 = Instant::now();
             let tm = Trustmark::new("./models", var, ver).expect("model load");
@@ -218,6 +222,10 @@ fn main() {
             let var = variant(args.get(3).map(|s| s.as_str()).unwrap_or("Q"));
             let ver = version(args.get(4).map(|s| s.as_str()).unwrap_or("BCH_5"));
             let iters: usize = args.get(5).and_then(|s| s.parse().ok()).unwrap_or(10);
+            if iters == 0 {
+                eprintln!("bench requires at least 1 iteration (got 0) — the warmup decode carries no measurement");
+                std::process::exit(2);
+            }
             let tm = Trustmark::new("./models", var, ver).expect("model load");
             let input = image::open(&image_path).expect("open input");
             let mut latencies = Vec::new();
@@ -289,14 +297,21 @@ fn main() {
             let mut attempted = 0usize;
             let mut pos_ms = Vec::new();
             for f in files.iter().step_by(step).take(12) {
-                let img = match image::open(f) { Ok(i) => i, Err(_) => continue };
+                // Count the control when it is selected, not after the
+                // fallible preparation: an encode or open failure is a FAILED
+                // control, not a missing one — otherwise 11/11 can report as
+                // perfect when one preparation silently errored.
+                attempted += 1;
                 let payload = bits(ver.data_bits() as usize, 1000 + attempted as u64);
+                let img = match image::open(f) {
+                    Ok(i) => i,
+                    Err(e) => { eprintln!("  positive control prep failed (open {}): {}", f.display(), e); continue }
+                };
                 let encoded = match tm.encode(payload.clone(), img, 0.95) {
                     Ok(e) => e,
-                    Err(_) => continue,
+                    Err(e) => { eprintln!("  positive control prep failed (encode): {e}"); continue }
                 };
                 let compressed = jpeg_roundtrip(&encoded, 85);
-                attempted += 1;
                 let t = Instant::now();
                 match tm.decode(compressed) {
                     Ok(d) => {
