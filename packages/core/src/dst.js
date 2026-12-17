@@ -110,7 +110,8 @@ function actionListFrom(c2paData) {
 function isCameraRawContainer(ingredient) {
     const fmt = String((ingredient && ingredient.format) || '').toLowerCase();
     const title = String((ingredient && ingredient.title) || '').toLowerCase();
-    return fmt.includes('dng') || fmt.includes('raw') || title.endsWith('.dng') || title.endsWith('.raw');
+    const rawMime = fmt.startsWith('image/') && (fmt.includes('dng') || fmt.includes('raw'));
+    return rawMime || title.endsWith('.dng') || title.endsWith('.raw');
 }
 
 function isParentRelationship(ingredient) {
@@ -142,7 +143,10 @@ function isPartialGenerative(action) {
     if (text.includes('generative fill') || text.includes('generative remove') || text.includes('generative expand')) {
         return true;
     }
-    if (ORIGIN_ACTIONS.has(name)) return false;
+    // Unnamed actions carry no evidence of being an EDIT — the generic
+    // keyword scan cannot call them partial, so they fall through to the
+    // whole-asset check, which is exactly where their explicit case lives.
+    if (ORIGIN_ACTIONS.has(name) || name === '') return false;
     return text.includes('generative') || text.includes('firefly') || text.includes('text_to_image');
 }
 
@@ -211,6 +215,7 @@ export function classifyDigitalSource(c2paData) {
 
     if (!headline) {
         for (const ingredient of c2paData.ingredients || []) {
+            if (!isParentRelationship(ingredient)) continue;
             const declared = sourceTypeResult(ingredient && ingredient.digitalSourceType);
             if (declared) {
                 headline = { ...declared, basis: 'ingredient' };

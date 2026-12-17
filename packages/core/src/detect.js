@@ -14,16 +14,23 @@ export function detectFormat(bytes, contentType, uri) {
     if (u8[0] === 0x52 && u8[1] === 0x49 && u8[8] === 0x57 && u8[9] === 0x45) return 'WEBP';
     if ((u8[0] === 0x49 && u8[1] === 0x49 && u8[2] === 0x2A) ||
         (u8[0] === 0x4D && u8[1] === 0x4D && u8[2] === 0x00)) return 'TIFF';
+    // ISO-BMFF brands: bytes 4-7 are 'ftyp', the major brand at 8-11. Only
+    // the avif/avis brands count — heic/heix/mif1 belong to HEIF and stay
+    // unsupported rather than mislabeled.
+    if (u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70 &&
+        u8[8] === 0x61 && u8[9] === 0x76 && u8[10] === 0x69 && (u8[11] === 0x66 || u8[11] === 0x73)) return 'AVIF';
     const ct = (contentType || '').toLowerCase();
     if (ct.includes('png')) return 'PNG';
     if (ct.includes('jpeg') || ct.includes('jpg')) return 'JPEG';
     if (ct.includes('webp')) return 'WEBP';
     if (ct.includes('gif')) return 'GIF';
     if (ct.includes('tiff')) return 'TIFF';
+    if (ct.includes('avif')) return 'AVIF';
     const path = (uri || '').split('?')[0].toLowerCase();
     if (path.endsWith('.png')) return 'PNG';
     if (path.endsWith('.webp')) return 'WEBP';
     if (path.endsWith('.gif')) return 'GIF';
+    if (path.endsWith('.avif')) return 'AVIF';
     if (path.endsWith('.tif') || path.endsWith('.tiff') || path.endsWith('.dng')) return 'TIFF';
     const err = new Error('unsupported_format');
     err.code = 'unsupported_format';

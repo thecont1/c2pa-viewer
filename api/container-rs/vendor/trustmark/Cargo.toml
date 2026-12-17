@@ -12,9 +12,18 @@ license = "MIT"
 description = "A Rust implementation of TrustMark (vendored, decode-only patch)"
 
 [dependencies]
-image = "0.25.6"
+# default-features = false: cargo unifies features across the build, so the
+# container's restricted image dependency (five runtime codecs) was silently
+# re-widened by this crate's defaults — AVIF, OpenEXR and friends shipped in
+# the release binary unused. The crate's own decode paths exercise PNG/JPEG,
+# enabled below for its standalone tests; runtime codec support arrives
+# through the container's manifest.
+image = { version = "0.25.6", default-features = false }
 fast_image_resize = { version = "5.1.4", features = ["image", "rayon"] }
 ndarray = "0.16"
 ort = "=2.0.0-rc.10"
 ort-sys = { version = "=2.0.0-rc.10", default-features = false }
 thiserror = "1"
+
+[dev-dependencies]
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg"] }

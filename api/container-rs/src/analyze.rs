@@ -210,7 +210,7 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
 
     let exif_entry = build_exif_entry(bytes, args.mime, args.filename, args.content_type)?;
 
-    let outcome = read_c2pa_asset(bytes, args.mime, args.anchors, args.trust_profile).await?;
+    let outcome = read_c2pa_asset(bytes, args.mime, args.anchors, args.trust_profile, args.include_crjson).await?;
 
     let manifest = match outcome.manifest_label {
         Some(label) => json!({"label": label}),

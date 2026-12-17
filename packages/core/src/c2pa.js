@@ -12,8 +12,8 @@
 // catches them and emits the empty result, matching the old behaviour where
 // only SDK init failures propagated.
 
-import { extractSocialLinks } from './social.js';
-import { classifyDigitalSource } from './dst.js';
+import { extractSocialLinks, authorSocialLinks } from './social.js';
+import { classifyDigitalSource, DIGITAL_SOURCE_TYPE_LABELS } from './dst.js';
 import { formatClaimGenerator, formatDatetimeFull } from './format.js';
 import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentation, itlFreezeWarnings } from './trust.js';
 import { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
@@ -125,10 +125,78 @@ function chainVerdict(buckets) {
     let signature = 'unknown';
     if (failure.some((code) => code !== 'signingCredential.untrusted' && !code.startsWith('cawg.'))) signature = 'invalid';
     else if (success.includes('claimSignature.validated')) signature = 'valid';
+    // Failure dominates trust: recorded trusted plus current untrusted must
+    // resolve to untrusted — the reverse ordering would launder a revoked or
+    // re-keyed signer through the stale snapshot.
     let signerTrust = 'unknown';
-    if (success.includes('signingCredential.trusted')) signerTrust = 'trusted';
-    else if (failure.includes('signingCredential.untrusted')) signerTrust = 'untrusted';
+    if (failure.includes('signingCredential.untrusted')) signerTrust = 'untrusted';
+    else if (success.includes('signingCredential.trusted')) signerTrust = 'trusted';
     return { signature, signerTrust, failureCodes };
+}
+
+
+// ---------------------------------------------------------------------------
+// Chain-hop reconciliation with current validation (ingredientDeltas)
+// ---------------------------------------------------------------------------
+// A hop's recorded validation_results are a snapshot embedded at sign time.
+// The store-level validation_results.ingredientDeltas carry the CURRENT
+// validation statuses attributed to each ingredient (the name is historical;
+// they are current per-ingredient results, not diffs). A hop that read as
+// valid at sign time can therefore be invalid now — recompression or
+// tampering of the ingredient bytes before embedding surfaces here as a
+// current failure. The chain must never present recorded success as current
+// truth when a current failure exists for that hop.
+
+// Parse self#jumbf=/c2pa/<manifest-label>/c2pa.assertions/<assertion-label>
+// into its parts. Tolerates the slashless jumbf= prefix form as well.
+function parseAssertionUri(uri) {
+    if (typeof uri !== 'string') return null;
+    const m = /\/c2pa\/([^/]+)\/c2pa\.assertions\/([^/\s?]+)\/?$/.exec(uri);
+    if (!m) return null;
+    return { manifestLabel: m[1], assertionLabel: m[2] };
+}
+
+// The instance number of an ingredient-base assertion label, mirroring
+// c2pa-rs labels::instance: c2pa.ingredient -> 0, c2pa.ingredient.v3__2 -> 2.
+// Returns null for labels outside the ingredient family.
+function ingredientAssertionInstance(assertionLabel) {
+    if (typeof assertionLabel !== 'string') return null;
+    if (!/^c2pa\.ingredient(\.v\d+)?(__\d+)?$/.test(assertionLabel)) return null;
+    const m = /__(\d+)$/.exec(assertionLabel);
+    return m ? parseInt(m[1], 10) : 0;
+}
+
+// Current validation failures that concern a hop, from the store-level
+// ingredientDeltas. Two independent correlations, both conservative (they
+// only ever add failures, never remove them):
+//   1. instance match — the entry keyed by the ingredient assertion URI of
+//      the exact parent label + array position that led to this hop;
+//   2. url scan — any failure status whose url targets inside the hop's own
+//      manifest namespace, at any depth, regardless of which entry holds it.
+function currentHopFailures(store, hopLabel, parentLabel, ingredientIndex) {
+    const raw = store && store.validation_results && store.validation_results.ingredientDeltas;
+    if (!Array.isArray(raw) || !raw.length) return [];
+    const codes = new Set();
+    const hopSegment = typeof hopLabel === 'string' && hopLabel ? `/c2pa/${hopLabel}/` : null;
+    for (const delta of raw) {
+        if (!delta || typeof delta !== 'object') continue;
+        const failure = delta.validationDeltas && Array.isArray(delta.validationDeltas.failure)
+            ? delta.validationDeltas.failure : [];
+        let entryMatches = false;
+        const parsed = parseAssertionUri(delta.ingredientAssertionURI);
+        if (parsed && parentLabel && ingredientIndex != null) {
+            const instance = ingredientAssertionInstance(parsed.assertionLabel);
+            if (parsed.manifestLabel === parentLabel && instance === ingredientIndex) entryMatches = true;
+        }
+        for (const status of failure) {
+            const code = validationCode(status);
+            if (!code) continue;
+            if (entryMatches) { codes.add(code); continue; }
+            const url = status && typeof status.url === 'string' ? status.url : null;
+            if (url && hopSegment && url.includes(hopSegment)) codes.add(code);
+        }
+    }
+    return [...codes];
 }
 
 // Active manifest, then each ingredient active_manifest, depth-first.
@@ -137,9 +205,21 @@ export function manifestChain(store) {
     if (!store || !store.active_manifest) return [];
     const nodes = [];
     const seen = new Set();
-    function walk(label, depth, via, sourceIngredient) {
-        if (!label || seen.has(label) || depth > 16) return;
-        seen.add(label);
+    // Row deduplication and expansion depth are separate concerns: a node
+    // first reached at the depth cap is rowed but never expanded, and a
+    // later shallower path must still expand it — otherwise reachability
+    // depends on ingestion order. Re-expansion is bounded: each node expands
+    // only at strictly shallower depths than before, so at most 16 times.
+    const expandedAt = new Map();
+    function walk(label, depth, via, sourceIngredient, parentLabel, ingredientIndex) {
+        if (!label || depth > 16) return;
+        const firstVisit = !seen.has(label);
+        if (!firstVisit) {
+            const prev = expandedAt.get(label);
+            if (prev === undefined || prev <= depth) return;
+        } else {
+            seen.add(label);
+        }
         const manifest = lookupManifest(store.manifests, label);
         const rawIngredients = (manifest && manifest.ingredients) || [];
         const ingredients = rawIngredients.map((ing) => ({
@@ -163,27 +243,41 @@ export function manifestChain(store) {
                 ? store.validation_results && store.validation_results.activeManifest
                 : sourceIngredient && sourceIngredient.validation_results && sourceIngredient.validation_results.activeManifest;
             const legacy = depth === 0 ? null : sourceIngredient && sourceIngredient.validation_status;
-            const verdict = chainVerdict(chainCodeBuckets(source, legacy));
+            const buckets = chainCodeBuckets(source, legacy);
+            // Reconcile the recorded snapshot with current validation: any
+            // current failure for this hop must prevent a valid or trusted
+            // outcome. The stored success stands only when no current
+            // failure exists for the hop.
+            if (depth > 0) {
+                const current = currentHopFailures(store, label, parentLabel, ingredientIndex);
+                for (const code of current) {
+                    if (!buckets.failure.includes(code)) buckets.failure.push(code);
+                }
+            }
+            const verdict = chainVerdict(buckets);
             signature = verdict.signature;
             signerTrust = verdict.signerTrust;
             failureCodes = verdict.failureCodes;
         }
-        nodes.push({
-            label,
-            depth,
-            via,
-            title: manifest ? (manifest.title ?? null) : null,
-            claim_generator: manifest ? (manifest.claim_generator ?? null) : null,
-            signer,
-            signature,
-            signer_trust: signerTrust,
-            failure_codes: failureCodes,
-            missing: !manifest,
-            ingredients,
-        });
-        for (const ing of rawIngredients) {
-            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing);
+        if (firstVisit) {
+            nodes.push({
+                label,
+                depth,
+                via,
+                title: manifest ? (manifest.title ?? null) : null,
+                claim_generator: manifest ? (manifest.claim_generator ?? null) : null,
+                signer,
+                signature,
+                signer_trust: signerTrust,
+                failure_codes: failureCodes,
+                missing: !manifest,
+                ingredients,
+            });
         }
+        expandedAt.set(label, depth);
+        rawIngredients.forEach((ing, index) => {
+            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing, label, index);
+        });
     }
 
     walk(store.active_manifest, 0, null, null);
@@ -239,8 +333,18 @@ function hasAiSourceType(value) {
 }
 
 function hasAiRelatedAssertion(owner, nestedParameters) {
+    // nestedParameters discriminates the owner kind: true for actions, false
+    // for ingredients. C2PA 2.5 scopes an ingredient's AI disclosure under
+    // the dedicated c2pa.ai-disclosure.ingredient label (with __N instances);
+    // the asset-level label stays valid for every owner. Action-reference
+    // policy is deliberately unchanged — whether an action may cite an
+    // ingredient-scoped disclosure is a separate question.
     return relatedAssertionRefs(owner, nestedParameters)
-        .some((label) => baseAssertionLabel(label) === 'c2pa.ai-disclosure');
+        .some((label) => {
+            const base = baseAssertionLabel(label);
+            if (base === 'c2pa.ai-disclosure') return true;
+            return !nestedParameters && base === 'c2pa.ai-disclosure.ingredient';
+        });
 }
 
 function establishedFromChain(store) {
@@ -258,8 +362,14 @@ function establishedFromChain(store) {
 export function extractAiDisclosure(store, c2paData) {
     const manifest = activeManifest(store);
     const assertions = (manifest && manifest.assertions) || [];
+    // Two scopes, per C2PA 2.5: asset-level c2pa.ai-disclosure and
+    // ingredient-scoped c2pa.ai-disclosure.ingredient. Both produce rows;
+    // only the asset-level ones count as publisher disclosure of the asset.
     const disclosureAssertions = assertions.filter(
-        (assertion) => baseAssertionLabel(assertion && assertion.label) === 'c2pa.ai-disclosure'
+        (assertion) => {
+            const base = baseAssertionLabel(assertion && assertion.label);
+            return base === 'c2pa.ai-disclosure' || base === 'c2pa.ai-disclosure.ingredient';
+        }
     );
     const actions = (c2paData && c2paData.actions) || [];
     const ingredients = (manifest && manifest.ingredients) || [];
@@ -280,6 +390,7 @@ export function extractAiDisclosure(store, c2paData) {
         }
         return {
             label,
+            scope: baseAssertionLabel(assertion && assertion.label) === 'c2pa.ai-disclosure.ingredient' ? 'ingredient' : 'asset',
             model_type: data.modelType ?? null,
             model_name: data.modelName ?? null,
             model_identifier: data.modelIdentifier ?? null,
@@ -293,14 +404,23 @@ export function extractAiDisclosure(store, c2paData) {
     let originalAnswer = 'not_declared';
     if (dst.code === 'trainedAlgorithmicMedia') originalAnswer = 'yes';
     else if (dst.code === 'compositeWithTrainedAlgorithmicMedia' || dst.code === 'compositeSynthetic') originalAnswer = 'partial';
-    else if (dst.code) originalAnswer = 'no';
+    else if (dst.code && Object.prototype.hasOwnProperty.call(DIGITAL_SOURCE_TYPE_LABELS, dst.code)) originalAnswer = 'no';
 
     const aiEditActions = [];
+    const aiEditAgents = [];
     for (const action of actions) {
         const name = action && action.action;
         if (name === 'c2pa.created' || name === 'c2pa.opened') continue;
         if (hasAiSourceType(action && action.digitalSourceType) || hasAiRelatedAssertion(action, true)) {
             if (name) aiEditActions.push(name);
+            // The agent list comes from the qualifying action itself: a
+            // consumer matching provenance rows by action NAME cannot tell a
+            // generative c2pa.edited from an ordinary same-named edit and
+            // would credit the ordinary editor with the AI edit.
+            const agent = action && action.softwareAgent;
+            const agentName = typeof agent === 'string' ? agent
+                : (agent && typeof agent === 'object' && typeof agent.name === 'string' ? agent.name : null);
+            if (agentName && !aiEditAgents.includes(agentName)) aiEditAgents.push(agentName);
         }
     }
     const allActionsIncluded = !!(c2paData && c2paData.actions_completeness && c2paData.actions_completeness.all_actions_included === true);
@@ -318,9 +438,12 @@ export function extractAiDisclosure(store, c2paData) {
         disclosures,
         questions: {
             original_generated: { answer: originalAnswer, basis: dst.basis ?? null, code: dst.code ?? null },
-            subsequent_ai_edits: { answer: editsAnswer, actions: aiEditActions },
+            subsequent_ai_edits: { answer: editsAnswer, actions: aiEditActions, agents: aiEditAgents },
             ai_ingredients: { answer: aiIngredients.length ? 'yes' : 'not_declared', ingredients: aiIngredients },
-            publisher_disclosure: { answer: disclosures.length ? 'yes' : 'not_declared', count: disclosures.length },
+            publisher_disclosure: {
+                answer: disclosures.some((d) => d.scope !== 'ingredient') ? 'yes' : 'not_declared',
+                count: disclosures.filter((d) => d.scope !== 'ingredient').length,
+            },
             established: { answer: establishedFromChain(store) },
         },
     };
@@ -473,7 +596,10 @@ function ingredientDeltas(store) {
 // ManifestStore -> c2paData (was extractC2paData)
 // ---------------------------------------------------------------------------
 
-function extractManifestData(store) {
+// Exported for regression harnesses: the completeness merge and the AI
+// answer logic are behavioral contracts, and pure projection functions are
+// the only honest seam to test them without a wasm engine.
+export function extractManifestData(store) {
     const manifest = activeManifest(store);
     if (!manifest) return null;
 
@@ -527,11 +653,21 @@ function extractManifestData(store) {
                     ...(action.digitalSourceType != null ? { digitalSourceType: action.digitalSourceType } : {}),
                 });
             }
+            // Completeness merges order-independently: a signed false
+            // dominates any true, an explicit true beats no declaration, and
+            // an assertion without the field still records the null-state so
+            // consumers can say the completeness is unknown rather than
+            // absent. No ordering of the same declarations may change the
+            // merged value.
             const included = assertionData.allActionsIncluded;
-            if (result.actions_completeness === null || included !== undefined) {
-                if (result.actions_completeness === null || result.actions_completeness.all_actions_included === null) {
-                    result.actions_completeness = actionsCompleteness(included);
+            if (included === false) {
+                result.actions_completeness = actionsCompleteness(false);
+            } else if (included === true) {
+                if (!result.actions_completeness || result.actions_completeness.all_actions_included === null) {
+                    result.actions_completeness = actionsCompleteness(true);
                 }
+            } else if (result.actions_completeness === null) {
+                result.actions_completeness = actionsCompleteness(undefined);
             }
         } else if (label === 'stds.schema-org.CreativeWork') {
             result.author_info = assertionData;
@@ -650,7 +786,14 @@ export function extractValidation(store) {
     );
     for (const st of store.validation_status || []) {
         if (!st || st.code === undefined || st.code === null) continue;
-        const key = `${st.code}${st.url || ''}`;
+        // The dedup key must use the NORMALIZED code: validationCode rewrites
+        // legacy codes (e.g. signingCredential.untrusted aimed at a CAWG
+        // assertion becomes cawg.x509.credential.untrusted), and the bucket
+        // entries in `seen` were keyed after that normalization. Keying the
+        // legacy entry by its raw code misses the duplicate and appends the
+        // same normalized failure twice. Entries at different urls stay
+        // distinct — the url is part of the key either way.
+        const key = `${validationCode(st)}${st.url || ''}`;
         if (seen.has(key)) continue;
         seen.add(key);
         results.failure.push(cleanCode(st));
@@ -675,17 +818,17 @@ export function extractValidation(store) {
 // given; `trust.anchors` switches to the trust-profile reads.
 // `trustProfile` ('c2pa'|'c2pa_and_itl', default 'c2pa_and_itl') selects
 // which lists may produce a Trusted verdict — 'c2pa' skips the ITL read.
-export async function readC2paAsset({ bytes, mime, engine, settings = null, trust = null, trustProfile = 'c2pa_and_itl' }) {
+export async function readC2paAsset({ bytes, mime, engine, settings = null, trust = null, trustProfile = 'c2pa_and_itl', includeCrjson = false }) {
     const anchors = trust && trust.anchors ? trust.anchors : null;
 
     let handle;
     let trustInfo = null;
     if (anchors) {
-        const res = await readWithTrustProfiles(engine, bytes, mime, anchors, trustProfile);
+        const res = await readWithTrustProfiles(engine, bytes, mime, anchors, trustProfile, { crjson: includeCrjson });
         handle = res.handle;
         trustInfo = { ...res.trust, lists: trustListsMeta(anchors), ...trustPresentation(anchors, trustProfile) };
     } else {
-        handle = await engine.read(bytes, mime, settings);
+        handle = await engine.read(bytes, mime, settings, { crjson: includeCrjson });
     }
 
     if (!handle) {
@@ -883,8 +1026,16 @@ export function formatProvenanceForWeb(c2paData) {
         }
 
         if ('author' in authorInfo) {
-            const social = authorInfo.social_links || {};
-            for (const author of asPeople(authorInfo.author)) {
+            // Attribution discipline: an author's row carries links derived
+            // from that author's own metadata. Assertion-wide links merge in
+            // only when the assertion names exactly one author — then the
+            // owner is identified by cardinality. With several authors the
+            // assertion-wide map is unattributable and stays off every row.
+            const people = asPeople(authorInfo.author);
+            const assertionWide = authorInfo.social_links || {};
+            for (const author of people) {
+                const own = authorSocialLinks(author);
+                const social = people.length === 1 ? { ...assertionWide, ...own } : own;
                 const authorData = personDetails(author, social);
                 provenance.push({ name: 'Author', author: authorData.name, author_details: authorData });
             }

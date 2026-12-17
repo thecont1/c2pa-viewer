@@ -78,14 +78,25 @@ fn variant_enum(v: &str) -> Variant {
     }
 }
 
-/// Extract the payload bitstring from a declared block value. Adobe's
-/// reference encoding is ASCII `<encoding>*<bits>` inside the bstr; be
-/// tolerant: also accept a bare bitstring, or raw packed bits MSB-first.
-fn declared_bits(raw: &[u8]) -> Option<String> {
+/// Extract every valid payload-bitstring reading of a declared block value.
+/// Adobe's reference encoding is ASCII `<encoding>*<bits>` inside the bstr —
+/// the explicit separator makes that reading authoritative. Without it the
+/// bytes are genuinely ambiguous: five 0x31 bytes are simultaneously the
+/// ASCII string "11111" and a 40-bit packed payload, and only the producer
+/// knows which. Both readings are returned and correlation takes the best
+/// — an exact match under any valid reading is an honest correlation, and
+/// the mismatch distance is the most charitable reading rather than a false
+/// conviction.
+fn declared_bit_candidates(raw: &[u8]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
     if let Ok(text) = std::str::from_utf8(raw) {
+        let explicit = text.contains('*');
         let tail = text.rsplit('*').next().unwrap_or(text).trim();
         if !tail.is_empty() && tail.len() <= 128 && tail.chars().all(|c| c == '0' || c == '1') {
-            return Some(tail.to_string());
+            out.push(tail.to_string());
+            if explicit {
+                return out;
+            }
         }
     }
     if !raw.is_empty() && raw.len() <= 16 {
@@ -93,9 +104,11 @@ fn declared_bits(raw: &[u8]) -> Option<String> {
             .iter()
             .flat_map(|b| (0..8).rev().map(move |i| if (b >> i) & 1 == 1 { '1' } else { '0' }))
             .collect();
-        return Some(bits);
+        if !out.contains(&bits) {
+            out.push(bits);
+        }
     }
-    None
+    out
 }
 
 fn hamming(a: &str, b: &str) -> usize {
@@ -234,7 +247,7 @@ fn detect_one(
         Ok(bits) => {
             let mut best: Option<usize> = None;
             for raw in &declared.block_values {
-                if let Some(db) = declared_bits(raw) {
+                for db in declared_bit_candidates(raw) {
                     let h = hamming(&bits, &db);
                     if best.map_or(true, |bh| h < bh) {
                         best = Some(h);
@@ -284,27 +297,46 @@ mod tests {
     fn parses_adobe_reference_encoding() {
         // "<encoding>*<bits>" as ASCII bytes — c2pa_watermark_example.py form
         let raw = b"BCH_5*1001100000011010100100000110011101010011011101000010010001000";
-        let bits = declared_bits(raw).unwrap();
-        assert_eq!(bits.len(), 61);
-        assert!(bits.starts_with("100110"));
+        let candidates = declared_bit_candidates(raw);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].len(), 61);
+        assert!(candidates[0].starts_with("100110"));
     }
 
     #[test]
     fn parses_bare_bitstring() {
-        assert_eq!(declared_bits(b"0101").unwrap(), "0101");
+        // bare ASCII binary reads BOTH ways — the ambiguity is the point
+        let candidates = declared_bit_candidates(b"0101");
+        assert!(candidates.contains(&"0101".to_string()));
     }
 
     #[test]
     fn parses_packed_binary_msb_first() {
         // non-UTF8 bytes fall through to packed interpretation
-        let bits = declared_bits(&[0b10100000]).unwrap();
-        assert_eq!(bits, "10100000");
+        let candidates = declared_bit_candidates(&[0b10100000]);
+        assert_eq!(candidates, vec!["10100000".to_string()]);
     }
 
     #[test]
     fn rejects_empty_and_oversized() {
-        assert!(declared_bits(&[]).is_none());
-        assert!(declared_bits(&[0u8; 32]).is_none());
+        assert!(declared_bit_candidates(&[]).is_empty());
+        assert!(declared_bit_candidates(&[0u8; 32]).is_empty());
+    }
+
+    #[test]
+    fn packed_ones_bytes_keep_their_packed_reading() {
+        // five 0x31 bytes: valid UTF-8 ("11111") AND a 40-bit packed payload.
+        // The ASCII reading alone would report a false mismatch downstream.
+        let candidates = declared_bit_candidates(&[0x31, 0x31, 0x31, 0x31, 0x31]);
+        assert!(candidates.contains(&"11111".to_string()));
+        assert!(candidates.contains(&"00110001".repeat(5)));
+    }
+
+    #[test]
+    fn explicit_encoding_prefix_is_authoritative() {
+        // the '*' form never falls through to a packed reading
+        let candidates = declared_bit_candidates(b"BCH_SUPER*11111");
+        assert_eq!(candidates, vec!["11111".to_string()]);
     }
 
     #[test]

@@ -34,13 +34,17 @@ function testSigner() {
     );
 }
 
-if (!existsSync(SRC)) {
-    console.error(`${SRC} missing — encode the watermark first (see header)`);
-    process.exit(1);
-}
+// The skip guard comes first: an existing output must not require the
+// temporary source — on a fresh checkout /tmp/wm-q85.jpg is long gone while
+// the committed fixture is right there. The source is required only when
+// actually regenerating.
 if (existsSync(OUT) && !process.argv.includes('--force')) {
     console.log('fixtures/watermarked.jpg exists — pass --force to regenerate');
     process.exit(0);
+}
+if (!existsSync(SRC)) {
+    console.error(`${SRC} missing — encode the watermark first (see header)`);
+    process.exit(1);
 }
 
 // Adobe's reference encoding: "<encoding>*<bitstring>" as ASCII bytes.
