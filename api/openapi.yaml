@@ -23,6 +23,8 @@ tags:
     description: Synchronous single-asset verification (≤ 20 MiB).
   - name: jobs
     description: Asynchronous verification for larger assets or `url` inputs.
+  - name: recovery
+    description: Free public stripped-manifest recovery — unauthenticated and daily-budgeted.
   - name: trust
     description: Active trust-list provenance.
 servers:
@@ -767,6 +769,159 @@ paths:
                 code: result_expired
         '429':
           $ref: '#/components/responses/RateLimited'
+  /recovery:
+    post:
+      tags: [recovery]
+      summary: Free public stripped-manifest recovery check
+      description: |
+        The social-service surface for stripped-manifest recovery — no API
+        key. Submit an image URL or small byte upload; the job runs through
+        the standard async pipeline (verification, registry indexing,
+        watermark recovery) and is owned by an internal synthetic key.
+
+        Budgeted, not unlimited: a per-IP daily allowance and a global daily
+        budget gate creation (`429` when either is spent — the global budget
+        resets at midnight UTC), and uploads cap at 10 MiB. This lane exists
+        so casual verification of travelled images (messaging apps, social
+        platforms) can answer "was this ever signed?" — volume work belongs
+        to keyed verification, which is never affected by the free budget.
+
+        Browser access is restricted to the first-party viewer via fetch
+        metadata; no CORS headers are emitted.
+      operationId: createRecoveryCheck
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, description: Publicly fetchable image URL. }
+          image/jpeg:
+            schema: { type: string, format: binary, description: Raw image bytes — content type determines the declared format. }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '202':
+          description: Recovery check accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobCreated'
+        '403':
+          description: Not a first-party viewer request.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/forbidden
+                title: Forbidden
+                status: 403
+                code: forbidden
+        '413':
+          description: Image exceeds the free lane size cap.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/payload_too_large
+                title: Payload Too Large
+                status: 413
+                code: payload_too_large
+        '415':
+          description: Unsupported content type — POST JSON with a url field, or raw image bytes.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/unsupported_media_type
+                title: Unsupported Media Type
+                status: 415
+                code: unsupported_media_type
+        '422':
+          description: Well-formed but unprocessable input — missing url, unparsable JSON.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/invalid_request
+                title: Unprocessable Entity
+                status: 422
+                code: invalid_request
+        '429':
+          description: Free allowance or daily budget exhausted — `free_allowance_exhausted` is the per-IP daily cap, `free_budget_exhausted` the service-wide UTC-day budget. Both reset at midnight UTC; keyed verification is never affected.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                allowance:
+                  value:
+                    type: https://c2pa.creds.im/problems/free_allowance_exhausted
+                    title: Too Many Requests
+                    status: 429
+                    code: free_allowance_exhausted
+                budget:
+                  value:
+                    type: https://c2pa.creds.im/problems/free_budget_exhausted
+                    title: Too Many Requests
+                    status: 429
+                    code: free_budget_exhausted
+  /recovery/{job_id}:
+    get:
+      tags: [recovery]
+      summary: Poll a free recovery check
+      description: |
+        Returns the job status and, once succeeded, the full VerifyResult
+        including any `recovery` section. Restricted to jobs owned by the
+        free lane — keyed users' jobs are never visible here.
+      operationId: getRecoveryCheck
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Recovery check state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '403':
+          description: Not a first-party viewer request.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/forbidden
+                title: Forbidden
+                status: 403
+                code: forbidden
+        '404':
+          description: Unknown recovery check — or one not owned by the free lane.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/job_not_found
+                title: Job not found
+                status: 404
+                code: job_not_found
+        '410':
+          description: Result expired.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/result_expired
+                title: Gone
+                status: 410
+                code: result_expired
   /jwks.json:
     get:
       tags: [verify]
@@ -2551,5 +2706,7 @@ components:
             - conflict
             - insufficient_credits
             - billing_unavailable
+            - free_allowance_exhausted
+            - free_budget_exhausted
         detail: { type: string }
         instance: { type: string, format: uri }

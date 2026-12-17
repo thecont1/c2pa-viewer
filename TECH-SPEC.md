@@ -417,6 +417,68 @@ set the headline; they surface under `inferred_hints` with basis `heuristic`.
 - Webhooks: HMAC-signed, at-least-once delivery, retried after non-2xx,
   transport errors or timeout, up to four attempts — deduplicate by `job_id`.
 
+### The access boundary — free social service vs paid verification (Phase 7)
+
+Phase 6 made stripped-manifest recovery real, and recovery is container
+compute — real money per invocation. An ungated recovery path is an open
+wallet, so the access boundary is designed around what each capability
+costs, not around artificial scarcity:
+
+**Free forever — the social service.** Client-side verification in the
+browser viewer (wasm in the user's own browser) costs the operator
+nothing per verification and is unlimited: file upload or `?uri=` sharing
+links, no key, no account. For the majority of credentialed content —
+camera-signed captures, AI generations carrying credentials — this is the
+*complete* product, not a demo. Sharing links are the viral vetting
+mechanism and stay open to the public internet exactly as before.
+
+**Free but bounded — recovery as a public good.** Distinguishing
+"never signed" from "stripped downstream" is the question travelled
+images (messaging apps, social platforms) pose most often, and answering
+it is compute-expensive. The free lane exists so the social service
+covers that case too — but it is budgeted, not unlimited:
+
+- `POST /v1/recovery` — unauthenticated, same-origin browser only. Accepts
+  a URL or a small direct upload (cap `FREE_RECOVERY_MAX_BYTES`, default
+  10 MiB — travelled social images are typically under 2 MiB). Creates a
+  standard async job owned by a synthetic internal key row, so the entire
+  jobs pipeline — verification, indexing, recovery, result projection —
+  applies unchanged, and free-lane verifications of signed assets feed
+  the manifest registry like any other.
+- `GET /v1/recovery/:job_id` — polls the job, restricted to rows owned by
+  the synthetic free key so the endpoint can never proxy paying users'
+  jobs (job ids are unguessable regardless).
+- Two daily counters gate creation, both tunable as wrangler vars:
+  `FREE_RECOVERY_PER_IP` (default 10/day, keyed by SHA-256 of the client
+  IP — raw addresses are never stored) and `FREE_RECOVERY_GLOBAL`
+  (default 200/day — the absolute wallet backstop: no matter how
+  distributed an attack is, free container time per day is hard-capped).
+  Counters live in D1 (`free_recovery_counters`), keyed by UTC day; the
+  slight check-then-increment race is accepted because overrun costs a
+  few free jobs, never unbounded spend. The synthetic key's own monthly
+  quota is a second backstop behind the daily counters.
+- No CORS headers are emitted and same-origin fetch metadata is required,
+  so the endpoint is unusable cross-origin from browsers; scripted abuse
+  with forged headers is bounded by the global counter, which is the
+  layer that actually protects the budget.
+
+**Paid — what money buys.** The value proposition is structural, not
+cosmetic: volume (thousands of programmatic verifications a month against
+the free lane's handful a day), programmatic REST/MCP integration into
+newsroom and fact-checking pipelines, recovery *at scale* rather than as
+a taste, embeds on the customer's own properties, signed receipts,
+webhook-driven bulk async jobs, and isolation from the free daily budget.
+
+**Proxy vetting.** `/api/img` exists for exactly one legitimate consumer:
+the first-party viewer falling back when a remote image host does not
+send CORS headers. The embed lane never uses it (embeds verify
+server-side through the keyed API). The proxy therefore requires
+`Sec-Fetch-Site: same-origin` or a same-host Referer, rejecting
+everything else with 403 — browser-set fetch metadata cannot be forged by
+a mass-embedding third-party site, which is the leeching vector that
+matters. Residual scripted abuse is capped per request by the existing
+80 MiB size limit and is not a compute cost.
+
 ## File Structure
 ```
 c2pa-viewer/

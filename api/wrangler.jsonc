@@ -45,7 +45,13 @@
   "vars": {
     // Public account routing value used only to construct R2 S3 endpoint URLs
     // for direct-upload presigning. Credentials remain optional secrets.
-    "R2_ACCOUNT_ID": "9f6c75ebdcbc7447c7e7748b803c1c2f"
+    "R2_ACCOUNT_ID": "9f6c75ebdcbc7447c7e7748b803c1c2f",
+    // Free public recovery lane budgets (Phase 7) — tunable without redeploy.
+    // GLOBAL is the wallet backstop: free container time per UTC day is
+    // hard-capped no matter how distributed an attack is.
+    "FREE_RECOVERY_PER_IP": "10",
+    "FREE_RECOVERY_GLOBAL": "200",
+    "FREE_RECOVERY_MAX_BYTES": "10485760"
   },
   "d1_databases": [
     {

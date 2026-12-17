@@ -85,4 +85,9 @@ export function applyLocalMigrations(apiDir) {
 
     // 0011 is IF NOT EXISTS throughout — unconditionally safe.
     run(['--file', 'migrations/0011_softbinding_registry.sql']);
+
+    // 0012 is IF NOT EXISTS / INSERT OR IGNORE throughout — unconditionally
+    // safe. The INSERT OR IGNORE on the synthetic free-lane key is what makes
+    // repeated runs idempotent.
+    run(['--file', 'migrations/0012_free_recovery.sql']);
 }

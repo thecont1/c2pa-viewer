@@ -9,6 +9,8 @@ const CODE_TITLES = {
     forbidden: 'Forbidden',
     rate_limited: 'Too Many Requests',
     quota_exceeded: 'Too Many Requests',
+    free_allowance_exhausted: 'Too Many Requests',
+    free_budget_exhausted: 'Too Many Requests',
     payload_too_large: 'Payload Too Large',
     unsupported_media_type: 'Unsupported Media Type',
     invalid_request: 'Unprocessable Entity',

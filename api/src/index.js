@@ -30,6 +30,7 @@ import {
     capabilitiesHandler,
     wellKnownHandler,
 } from './resolution.js';
+import { createRecoveryHandler, getRecoveryHandler } from './free-recovery.js';
 import { TRUST_ANCHORS, trustListsPayload } from './trust-info.js';
 import { jwksDocument } from './receipts.js';
 import openapiYaml from '../openapi.yaml';
@@ -102,6 +103,13 @@ app.post('/v1/site-keys/revoke', authMw, rateLimitMw, siteKeysRevokeHandler);
 // repository surface. Query and fetch are public by design: resolution is
 // the ecosystem's recovery mechanism, and every returned candidate is
 // cryptographically validated by the consumer regardless of source.
+// Free public recovery lane (Phase 7) — unauthenticated, same-origin-only,
+// daily-budgeted access to stripped-manifest recovery for the internet at
+// large. Intentionally outside the auth chain: the synthetic free key owns
+// the jobs, and the endpoint never emits CORS headers.
+app.post('/v1/recovery', createRecoveryHandler);
+app.get('/v1/recovery/:job_id', getRecoveryHandler);
+
 app.get('/v1/matches/byBinding', byBindingHandler);
 app.get('/v1/manifests/:manifestId', fetchManifestHandler);
 app.get('/v1/services/supportedAlgorithms', supportedAlgorithmsHandler);
