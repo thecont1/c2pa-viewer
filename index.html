@@ -133,6 +133,22 @@
                             <line x1="12" y1="8" x2="12.01" y2="8"/>
                         </svg>
                     </button>
+                    <button class="toolbar-btn" id="hdrToggle" aria-label="Show SDR version" aria-pressed="false" style="display: none;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <defs>
+                                <linearGradient id="hdrSpectrum" x1="2" y1="19" x2="22" y2="5" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0" stop-color="#ff5f57" />
+                                    <stop offset="0.35" stop-color="#febc2e" />
+                                    <stop offset="0.62" stop-color="#28c840" />
+                                    <stop offset="0.85" stop-color="#0a84ff" />
+                                    <stop offset="1" stop-color="#bf5af2" />
+                                </linearGradient>
+                            </defs>
+                            <rect class="hdr-badge" x="2" y="4.5" width="20" height="15" rx="2.5" stroke="url(#hdrSpectrum)" />
+                            <line class="hdr-slash" x1="1.5" y1="20.5" x2="22.5" y2="3.5" />
+                            <text class="hdr-label" x="12" y="15.9" text-anchor="middle" font-size="10" font-weight="800" font-family="system-ui, sans-serif" fill="url(#hdrSpectrum)" stroke="none">HD</text>
+                        </svg>
+                    </button>
                 </div>
             </div>
             

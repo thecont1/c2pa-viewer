@@ -239,6 +239,186 @@ const RECOVERY_TIMEOUT_MS = 3 * 60 * 1000;
 let currentRecoverySource = null;
 let recoveryPollTimer = null;
 
+// — Ultra HDR (JPEG gain map) display mode —
+// Ultra HDR JPEGs are ordinary baseline/progressive JPEGs — the SDR
+// rendition — followed by a gain-map secondary image in an MPF container,
+// signalled by hdrgm:Version in the primary XMP packet. HDR-capable browsers
+// reconstruct the HDR rendition automatically. Because the SDR rendition is
+// already in the file verbatim, showing it is not tone-mapping: strip the
+// HDR signalling and the secondary image, and what remains IS the SDR image,
+// byte-exact. The stripped copy is display-only — metadata panels keep
+// reading the original file.
+const hdrView = {
+    source: null,        // File/Blob or URL string the bytes come from
+    bytes: null,         // full source bytes, fetched lazily
+    sdrUrl: null,        // object URL of the stripped SDR copy
+    originalSrc: null,   // what mainImage.src held before the first toggle
+    sdrMode: false,
+};
+
+function asciiAt(u8, offset, text) {
+    if (offset + text.length > u8.length) return false;
+    for (let i = 0; i < text.length; i++) {
+        if (u8[offset + i] !== text.charCodeAt(i)) return false;
+    }
+    return true;
+}
+
+function detectUltraHdrJPEG(u8) {
+    if (u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return false;
+    // The hdrgm signalling lives in the primary XMP packet, which cameras
+    // write early (immediately after EXIF). 256 KiB of head covers even
+    // large embedded thumbnails; the scan is a one-pass byte compare.
+    const needle = 'hdrgm:Version';
+    const end = Math.min(u8.length, 256 * 1024) - needle.length;
+    outer: for (let i = 0; i < end; i++) {
+        if (u8[i] !== 104) continue; // 'h'
+        for (let j = 1; j < needle.length; j++) {
+            if (u8[i + j] !== needle.charCodeAt(j)) continue outer;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Walk the JPEG segment structure and copy everything except the HDR
+// signalling (XMP packets, the MPF directory) and everything past the first
+// image's EOI (the gain map). ICC and EXIF stay — color and orientation are
+// part of the SDR rendition.
+function extractSdrJpeg(u8) {
+    if (u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return null;
+    const chunks = [];
+    let size = 0;
+    const push = (start, end) => { chunks.push(u8.subarray(start, end)); size += end - start; };
+    push(0, 2);
+    let pos = 2;
+    while (pos + 3 < u8.length) {
+        if (u8[pos] !== 0xFF) return null;
+        const marker = u8[pos + 1];
+        if (marker === 0xFF) { push(pos, pos + 1); pos += 1; continue; } // padding byte
+        if (marker === 0xD8) return null; // second SOI before EOI — malformed primary
+        if (marker === 0xD9) {
+            push(pos, pos + 2);
+            const out = new Uint8Array(size);
+            let at = 0;
+            for (const c of chunks) { out.set(c, at); at += c.length; }
+            return out;
+        }
+        if (marker === 0x01) { push(pos, pos + 2); pos += 2; continue; } // TEM
+        if (marker === 0xDA) {
+            // Scan data: entropy bytes run until the first real marker — FF
+            // in entropy data is always stuffed (FF00) or a restart (FFD0-D7).
+            const len = (u8[pos + 2] << 8) | u8[pos + 3];
+            let p = pos + 2 + len;
+            while (p + 1 < u8.length) {
+                if (u8[p] === 0xFF && u8[p + 1] !== 0x00 && !(u8[p + 1] >= 0xD0 && u8[p + 1] <= 0xD7)) break;
+                p++;
+            }
+            push(pos, p);
+            pos = p;
+            continue;
+        }
+        const len = (u8[pos + 2] << 8) | u8[pos + 3];
+        const end = pos + 2 + len;
+        if (end > u8.length) return null;
+        const isXmp = marker === 0xE1
+            && (asciiAt(u8, pos + 4, 'http://ns.adobe.com/xap/1.0/')
+                || asciiAt(u8, pos + 4, 'http://ns.adobe.com/xmp/extension/'));
+        const isMpf = marker === 0xE2 && asciiAt(u8, pos + 4, 'MPF');
+        if (!isXmp && !isMpf) push(pos, end);
+        pos = end;
+    }
+    return null;
+}
+
+async function hdrSourceBytes() {
+    if (hdrView.bytes) return hdrView.bytes;
+    const src = hdrView.source;
+    if (!src) return null;
+    try {
+        if (typeof src === 'string') {
+            const resp = await fetch(src);
+            if (!resp.ok) return null;
+            hdrView.bytes = new Uint8Array(await resp.arrayBuffer());
+        } else {
+            hdrView.bytes = new Uint8Array(await src.arrayBuffer());
+        }
+        return hdrView.bytes;
+    } catch {
+        return null;
+    }
+}
+
+function resetHdrToggle() {
+    if (hdrView.sdrUrl) { URL.revokeObjectURL(hdrView.sdrUrl); }
+    hdrView.source = null;
+    hdrView.bytes = null;
+    hdrView.sdrUrl = null;
+    hdrView.originalSrc = null;
+    hdrView.sdrMode = false;
+    const btn = document.getElementById('hdrToggle');
+    if (btn) {
+        btn.style.display = 'none';
+        btn.setAttribute('aria-pressed', 'false');
+    }
+}
+
+function renderHdrToggle() {
+    const btn = document.getElementById('hdrToggle');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', hdrView.sdrMode ? 'true' : 'false');
+    btn.setAttribute('aria-label', hdrView.sdrMode ? 'Show HDR version' : 'Show SDR version');
+    btn.title = hdrView.sdrMode ? 'Show HDR version' : 'Show SDR version';
+}
+
+// Called by both image flows once the image is displayed. Detection reads
+// only the head of the file; the full bytes are fetched lazily on the first
+// toggle. Failures degrade silently to no button — HDR display is an
+// enhancement, never a blocker.
+async function setupHdrToggle(source) {
+    resetHdrToggle();
+    const btn = document.getElementById('hdrToggle');
+    if (!btn || !source) return;
+    try {
+        let head;
+        if (typeof source === 'string') {
+            // data:/blob:/http(s) — fetch the head; servers may ignore Range,
+            // in which case the whole body arrives and the scan still only
+            // reads the head. data: URLs are already in memory either way.
+            const resp = await fetch(source, { headers: { Range: 'bytes=0-262143' } });
+            if (!resp.ok) return;
+            head = new Uint8Array(await resp.arrayBuffer());
+        } else {
+            head = new Uint8Array(await source.slice(0, 256 * 1024).arrayBuffer());
+        }
+        if (!detectUltraHdrJPEG(head)) return;
+        hdrView.source = source;
+        btn.style.display = '';
+        renderHdrToggle();
+    } catch {
+        // unreadable bytes — no HDR affordance
+    }
+}
+
+function initHdrToggle() {
+    const btn = document.getElementById('hdrToggle');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+        const mainImage = document.getElementById('mainImage');
+        if (!mainImage || !hdrView.source) return;
+        if (!hdrView.sdrUrl) {
+            const bytes = await hdrSourceBytes();
+            const sdr = bytes && extractSdrJpeg(bytes);
+            if (!sdr) return; // malformed — stay in HDR, no state change
+            hdrView.sdrUrl = URL.createObjectURL(new Blob([sdr], { type: 'image/jpeg' }));
+        }
+        if (!hdrView.originalSrc) hdrView.originalSrc = mainImage.src;
+        hdrView.sdrMode = !hdrView.sdrMode;
+        mainImage.src = hdrView.sdrMode ? hdrView.sdrUrl : hdrView.originalSrc;
+        renderHdrToggle();
+    });
+}
+
 function resetRecoveryPanel() {
     currentRecoverySource = null;
     if (recoveryPollTimer) { clearTimeout(recoveryPollTimer); recoveryPollTimer = null; }
@@ -1678,6 +1858,7 @@ async function uploadImageFile(file) {
         const mainImage = document.getElementById('mainImage');
         mainImage.src = metadata.image_data;
         mainImage.style.display = 'block';
+        setupHdrToggle(file);
         
         // Hide drag and drop zone completely to reveal main image
         const dragDropZone = document.getElementById('dragDropZone');
@@ -1835,6 +2016,7 @@ async function init() {
                 mainImage.src = params.imageUri;
             }
             mainImage.style.display = 'block';
+            setupHdrToggle(metadata.image_data || params.imageUri);
             
             // Hide the welcome zone completely when image loads
             const dragDropZone = document.getElementById('dragDropZone');
@@ -1950,6 +2132,9 @@ function initResetButton() {
         
         // Reset digital source type
         updateDigitalSourceType(null);
+        
+        // Reset HDR display mode
+        resetHdrToggle();
     });
 }
 
@@ -2008,7 +2193,8 @@ function setImageMetadataVisible(visible) {
 // Initialize theme when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
-        initTheme();
+        initHdrToggle();
+    initTheme();
         initResetButton();
         initInfoButton();
         init();

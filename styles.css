@@ -240,6 +240,30 @@ body {
   height: 20px;
 }
 
+/* HDR display-mode toggle — visible only for gain-mapped images. The slash
+   communicates the current state: absent while the browser renders HDR,
+   struck through when the SDR rendition is forced. */
+#hdrToggle .hdr-slash {
+  display: none;
+}
+
+#hdrToggle[aria-pressed="true"] {
+  background: var(--color-bg-primary);
+  border-color: var(--color-accent);
+}
+
+#hdrToggle[aria-pressed="true"] .hdr-badge {
+  stroke: currentColor;
+}
+
+#hdrToggle[aria-pressed="true"] .hdr-label {
+  fill: currentColor;
+}
+
+#hdrToggle[aria-pressed="true"] .hdr-slash {
+  display: inline;
+}
+
 a.toolbar-btn {
   text-decoration: none;
   flex-shrink: 0;
