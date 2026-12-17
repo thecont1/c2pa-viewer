@@ -235,6 +235,7 @@
           "disclosures": [
             {
               "label": "c2pa.ai-disclosure",
+              "scope": "asset",
               "model_type": "c2pa.types.model",
               "model_name": "Test Diffusion 1",
               "model_identifier": "pkg:generic/test-diffusion@1",
@@ -259,7 +260,8 @@
             },
             "subsequent_ai_edits": {
               "answer": "not_declared",
-              "actions": []
+              "actions": [],
+              "agents": []
             },
             "ai_ingredients": {
               "answer": "not_declared",
@@ -319,6 +321,7 @@
         "disclosures": [
           {
             "label": "c2pa.ai-disclosure",
+            "scope": "asset",
             "model_type": "c2pa.types.model",
             "model_name": "Test Diffusion 1",
             "model_identifier": "pkg:generic/test-diffusion@1",
@@ -343,7 +346,8 @@
           },
           "subsequent_ai_edits": {
             "answer": "not_declared",
-            "actions": []
+            "actions": [],
+            "agents": []
           },
           "ai_ingredients": {
             "answer": "not_declared",

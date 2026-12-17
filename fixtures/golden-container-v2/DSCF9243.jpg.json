@@ -79,11 +79,7 @@
             "address": null,
             "jobTitle": null,
             "worksFor": null,
-            "social_links": {
-              "instagram": "https://www.instagram.com/thesquarerootofindia",
-              "twitter": "https://twitter.com/thecontrarian",
-              "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A"
-            }
+            "social_links": {}
           }
         },
         {
@@ -100,9 +96,7 @@
             "jobTitle": null,
             "worksFor": null,
             "social_links": {
-              "instagram": "https://www.instagram.com/thesquarerootofindia",
-              "twitter": "https://twitter.com/thecontrarian",
-              "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A"
+              "instagram": "https://www.instagram.com/thesquarerootofindia"
             }
           }
         },
@@ -120,9 +114,7 @@
             "jobTitle": null,
             "worksFor": null,
             "social_links": {
-              "instagram": "https://www.instagram.com/thesquarerootofindia",
-              "twitter": "https://twitter.com/thecontrarian",
-              "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A"
+              "twitter": "https://twitter.com/thecontrarian"
             }
           }
         },
@@ -140,8 +132,6 @@
             "jobTitle": null,
             "worksFor": null,
             "social_links": {
-              "instagram": "https://www.instagram.com/thesquarerootofindia",
-              "twitter": "https://twitter.com/thecontrarian",
               "linkedin": "https://www.linkedin.com/profile-thirdparty-redirect/AgHJTplKOQZBvQAAAZtvw-MF7ULf6FW7HqB838zRA2xQBeEO-_x9fAXvhuYlLJoawyGzeZkJRsbsdMgow0n_gBZFUHNXEgLVDttkgSy74lvZCpOTOn0oq1QzfTKrt3A"
             }
           }
@@ -791,7 +781,8 @@
             },
             "subsequent_ai_edits": {
               "answer": "not_declared",
-              "actions": []
+              "actions": [],
+              "agents": []
             },
             "ai_ingredients": {
               "answer": "not_declared",
@@ -876,7 +867,8 @@
           },
           "subsequent_ai_edits": {
             "answer": "not_declared",
-            "actions": []
+            "actions": [],
+            "agents": []
           },
           "ai_ingredients": {
             "answer": "not_declared",
