@@ -4,7 +4,7 @@
 //   {type:'webhook'}                — terminal callback delivery attempt
 //   R2 object-create event object   — direct upload completed in uploads/
 
-import { toApiResult } from '../../packages/core/src/index.js';
+import { toApiResult, redactGpsDeep } from '../../packages/core/src/index.js';
 import { resolveMime, buildMiniBody, emptyCrjson, VIEWER_BASE } from './verify.js';
 import { signReceipt, receiptClaims, receiptsAvailable } from './receipts.js';
 import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredError } from './jobs.js';
@@ -208,6 +208,12 @@ function trustTransferJson() {
         },
         trust_meta: TRUST_ANCHORS.meta,
         cpl_index: TRUST_ANCHORS.cpl,
+        // The algorithm index is declaration metadata, not a trust anchor,
+        // but it travels the same seam: without it the container can detect
+        // (the variant comes from the alg string) yet cannot say whether the
+        // declared algorithm is listed — job results would read listed:false
+        // where the sync lane reads true.
+        softbinding_algorithms: TRUST_ANCHORS.softbinding,
     });
 }
 
@@ -345,7 +351,7 @@ async function processJob(env, jobId, token) {
             // signed asset whose export failed is a terminal server-side
             // failure, never a silently empty manifests array.
             if (analysis.crjson) {
-                result = analysis.crjson;
+                result = row.strip_gps !== 0 ? redactGpsDeep(analysis.crjson) : analysis.crjson;
             } else if (analysis.c2pa && analysis.c2pa.c2pa_data) {
                 throw new TerminalJobError(500, 'internal_error', 'crJSON export failed for a signed asset');
             } else {

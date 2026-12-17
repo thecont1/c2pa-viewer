@@ -802,7 +802,11 @@ paths:
     get:
       tags: [trust]
       summary: Active trust lists and their provenance
-      description: Mirrors `trust/meta.json` — which C2PA Trust List, TSA list, and ITL snapshot produced the verdicts.
+      description: >-
+        Mirrors `trust/meta.json` — the vendored C2PA Trust List, TSA list, and ITL
+        snapshots this deployment carries. This endpoint reports provenance of the
+        vendored data itself; whether a particular verification actually applied the
+        TSA list is reported per-result in `VerifyResult.trust.tsa_applied`.
       operationId: getTrustLists
       security: []
       responses:
@@ -1680,6 +1684,10 @@ components:
                     additionalProperties: false
                     properties:
                       label: { type: string, description: Assertion label including any instance suffix. }
+                      scope:
+                        type: string
+                        enum: [asset, ingredient]
+                        description: asset for c2pa.ai-disclosure, ingredient for the C2PA 2.5 ingredient-scoped label.
                       model_type: { type: [string, 'null'] }
                       model_name: { type: [string, 'null'] }
                       model_identifier: { type: [string, 'null'] }
@@ -1721,6 +1729,10 @@ components:
                         answer: { type: string, enum: [yes, no, not_declared] }
                         actions:
                           type: array
+                          items: { type: string }
+                        agents:
+                          type: array
+                          description: Software agents of exactly the actions that qualified as AI edits — never same-named ordinary edits.
                           items: { type: string }
                     ai_ingredients:
                       type: object
@@ -2065,8 +2077,11 @@ components:
         issued_on: { type: [string, 'null'], description: Formatted signing timestamp. }
         status:
           type: string
-          enum: [Authenticity Verified, Unverified]
-          description: Badge status — `Authenticity Verified` only for Valid/Trusted validation_state.
+          enum: [Authenticity Verified, Signature Valid, Unverified]
+          description: >-
+            Badge status — `Authenticity Verified` only when a trust list vouches
+            for the signer, `Signature Valid` when the cryptography holds but the
+            signer is not trusted, `Unverified` otherwise.
         verification_status:
           type: string
           enum: [trusted, valid_untrusted, invalid, no_manifest]

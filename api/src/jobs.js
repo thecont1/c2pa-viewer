@@ -9,6 +9,7 @@ import { validateAssetUrl } from './urlfetch.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 import { chargeQuota, reserveQuota, commitQuota, releaseQuota, quotaLimited } from './quota.js';
 import { reserveCreds, commitCreds, releaseCreds, BillingError, billingProblem } from './creds-billing.js';
+import { receiptsAvailable } from './receipts.js';
 
 export const MAX_JOB_BYTES = 1024 * 1024 * 1024; // 1 GiB — absolute architectural ceiling
 // Default per-job cap for async verification. Async verification costs an
@@ -207,6 +208,13 @@ export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey
         }
     }
 
+    // Fail fast before any reservation or charge when the caller asked for a
+    // receipt this deployment cannot mint — the completion path cannot
+    // recover, and the submission charge is not refunded on job failure.
+    if (input.receipt && !(await receiptsAvailable(env))) {
+        throw new ApiError('not_configured', 'verification receipts are not configured on this deployment');
+    }
+
     // Fail fast before persisting an upload job when the optional R2 signing
     // credentials have not been configured yet.
     if (!input.url) await createUploadUrl(env, 'probe', input.mime);
@@ -367,6 +375,14 @@ export async function jobPayload(env, row) {
         const obj = await env.JOBS_BUCKET.get(`results/${row.job_id}.json`);
         if (!obj) throw new ResultExpiredError(row.job_id);
         out.result = await obj.json();
+        // Normalize pre-deployment results: jobs completed before durability
+        // and recovery shipped carry no such keys, but VerifyResult requires
+        // them present. Null asserts nothing — it is the schema-valid absence
+        // of evidence, not a claim about the asset.
+        if (out.result && typeof out.result === 'object') {
+            if (!('durability' in out.result)) out.result.durability = null;
+            if (!('recovery' in out.result)) out.result.recovery = null;
+        }
     }
     if (row.status === 'failed' && row.error) {
         try { out.error = JSON.parse(row.error); } catch {
