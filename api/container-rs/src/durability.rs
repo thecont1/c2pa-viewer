@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use serde_json::{json, Map, Value};
-use trustmark::{Trustmark, Variant, Version};
+use trustmark::{Error as TmError, Trustmark, Variant, Version};
 
 /// Longest-side cap before detection. The decoder inference itself is a
 /// fixed 256×256 (224 for P) tensor regardless of input size, but the
@@ -216,10 +216,20 @@ fn detect_one(
     };
 
     match decoder.decode(img.clone()) {
-        Err(_) => json!({
+        // CorruptWatermark is the decoder's completed negative: inference
+        // ran and no recoverable payload exists in these pixels. Every
+        // other error is a check that never completed — an inference or
+        // preprocessing failure is not evidence of absence, and must not
+        // be narrated downstream as a lost watermark.
+        Err(TmError::CorruptWatermark) => json!({
             "alg": alg,
             "detection": "not_detected",
             "detail": "no watermark of this variant survives in the pixels"
+        }),
+        Err(e) => json!({
+            "alg": alg,
+            "detection": "decoder_unavailable",
+            "detail": format!("decode did not complete — inference error, not evidence of absence: {e}")
         }),
         Ok(bits) => {
             let mut best: Option<usize> = None;
