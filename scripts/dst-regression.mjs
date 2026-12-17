@@ -130,6 +130,40 @@ try { detectFormat(new Uint8Array([0, 1, 2, 3]), '', 'notes.txt'); } catch (e) {
 check('unknown bytes throw unsupported_format', threw);
 check('jpeg magic is still JPEG', detectFormat(new Uint8Array([0xff, 0xd8, 0xff]), '', 'x.bin') === 'JPEG');
 
+
+// — review rows: ingredient relationship + camera-raw precision (CR #26) —
+const inputToDeclared = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/jpeg', title: 'ai-layer.png', relationship: 'inputTo', digitalSourceType: 'trainedAlgorithmicMedia' }],
+});
+check('inputTo declared type never headlines', inputToDeclared.digital_source_type.basis === 'none');
+const parentDeclared = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/jpeg', title: 'original.jpg', relationship: 'parentOf', digitalSourceType: 'digitalCapture' }],
+});
+check('parentOf declared type still headlines', parentDeclared.digital_source_type.code === 'digitalCapture' && parentDeclared.digital_source_type.basis === 'ingredient');
+const componentDeclared = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/jpeg', title: 'piece.jpg', relationship: 'componentOf', digitalSourceType: 'digitalCapture' }],
+});
+check('componentOf declared type never headlines', componentDeclared.digital_source_type.basis === 'none');
+const rawVideo = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'video/x-raw', title: 'clip.mov', relationship: 'parentOf' }],
+});
+check('raw video is not a camera-raw verdict', rawVideo.digital_source_type.code !== 'digitalCapture' && rawVideo.digital_source_type.basis === 'none');
+// — review rows: AVIF detection (CR #26) —
+const avifMagic = new Uint8Array([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66]);
+check('avif ftyp brand detected', detectFormat(avifMagic, '', 'x.bin') === 'AVIF');
+const avisBrand = new Uint8Array([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x73]);
+check('avis sequences brand detected', detectFormat(avisBrand, '', 'x.bin') === 'AVIF');
+const heicBrand = new Uint8Array([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
+let heicThrew = false;
+try { detectFormat(heicBrand, '', 'x.bin'); } catch (e) { heicThrew = e.code === 'unsupported_format'; }
+check('heic is not avif and stays unsupported', heicThrew);
+check('avif content-type accepted', detectFormat(new Uint8Array([1, 2, 3]), 'image/avif', 'x.bin') === 'AVIF');
+check('avif path accepted', detectFormat(new Uint8Array([1, 2, 3]), '', 'photo.avif') === 'AVIF');
+
 if (failed) {
     console.error(`${failed} failed`);
     process.exit(1);

@@ -236,11 +236,11 @@ async function disposeQuietly(handle) {
 //   'c2pa' — official C2PA Trust List only; the ITL second read is SKIPPED,
 //       so a signer present only on the Interim Trust List resolves to
 //       { state:'Valid', basis:'none' }.
-export async function readWithTrustProfiles(engine, bytes, mime, anchors, profile = 'c2pa_and_itl') {
+export async function readWithTrustProfiles(engine, bytes, mime, anchors, profile = 'c2pa_and_itl', seamOpts = null) {
     // One scan per asset; the toggle applies to every read of these bytes.
     const remoteFetch = !hasBlockedRemoteUrl(bytes);
     const opts = { remoteFetch };
-    const first = await engine.read(bytes, mime, buildSettings(anchors, 'c2pa', opts));
+    const first = await engine.read(bytes, mime, buildSettings(anchors, 'c2pa', opts), seamOpts);
     if (!first) {
         return { handle: null, trust: { state: null, basis: null } };
     }
@@ -259,7 +259,7 @@ export async function readWithTrustProfiles(engine, bytes, mime, anchors, profil
     if (state1 === 'Valid') {
         let second;
         try {
-            second = await engine.read(bytes, mime, buildSettings(anchors, 'c2pa_and_itl', opts));
+            second = await engine.read(bytes, mime, buildSettings(anchors, 'c2pa_and_itl', opts), seamOpts);
         } catch (e) {
             // The fallback read rejected: readC2paAsset never receives `first`,
             // so its finally cannot free it — dispose it here before rethrowing.

@@ -83,17 +83,21 @@ function normalizeVolatile(value) {
       if (Array.isArray(trust.trust_list_uris)) {
         for (const entry of trust.trust_list_uris) {
           if (entry && typeof entry === 'object') {
-            entry.uri = '<trust-metadata>';
-            if (entry.identifier !== null) entry.identifier = '<trust-metadata>';
+            // Replace only when present — a fabricated placeholder would
+            // mask a response-shape regression (parity-container.mjs agrees).
+            if ('uri' in entry) entry.uri = '<trust-metadata>';
+            if ('identifier' in entry && entry.identifier !== null) entry.identifier = '<trust-metadata>';
           }
         }
       }
       if (trust.lists && typeof trust.lists === 'object') {
         for (const name of ['c2pa', 'tsa']) {
           if (!trust.lists[name]) continue;
-          for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) trust.lists[name][key] = '<trust-metadata>';
+          for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) {
+            if (key in trust.lists[name]) trust.lists[name][key] = '<trust-metadata>';
+          }
         }
-        if (trust.lists.itl) trust.lists.itl.fetched_at = '<trust-metadata>';
+        if (trust.lists.itl && 'fetched_at' in trust.lists.itl) trust.lists.itl.fetched_at = '<trust-metadata>';
       }
     }
     for (const v of Object.values(node)) walk(v);

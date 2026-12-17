@@ -140,7 +140,7 @@ function getTrustAnchors() {
 //   read(bytes,mime,settings) -> null | { store, resourceToBytes, dispose }
 const c2paEngine = {
     init: () => getC2pa(),
-    async read(bytes, mime, settings) {
+    async read(bytes, mime, settings, seamOpts) {
         const c2pa = await getC2pa();
         const blob = new Blob([bytes], { type: mime || 'image/jpeg' });
         const reader = await c2pa.reader.fromBlob(blob.type, blob, settings ?? undefined);
@@ -156,14 +156,18 @@ const c2paEngine = {
             try { await reader.free(); } catch { }
             return null;
         }
-        // crJSON is captured eagerly: the reader is freed on dispose and the
-        // export must survive it. c2pa-web resolves crJson() to an object;
-        // the seam normalizes to a string. Export failure degrades to null.
+        // crJSON is captured only when the caller asked for it: the reader
+        // is freed on dispose so a requested export must be captured eagerly,
+        // but the default verification path never pays the whole-store
+        // serialization. c2pa-web resolves crJson() to an object; the seam
+        // normalizes to a string. Export failure degrades to null.
         let crJson = null;
-        try {
-            const raw = await reader.crJson();
-            crJson = typeof raw === 'string' ? raw : JSON.stringify(raw);
-        } catch { }
+        if (seamOpts && seamOpts.crjson) {
+            try {
+                const raw = await reader.crJson();
+                crJson = typeof raw === 'string' ? raw : JSON.stringify(raw);
+            } catch { }
+        }
         return {
             store,
             crJson,

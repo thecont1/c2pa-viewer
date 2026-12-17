@@ -59,7 +59,9 @@ export function extractSoftBindings(c2paData, algorithmIndex) {
             continue;
         }
         const alg = typeof data.alg === 'string' ? data.alg : null;
-        const listing = alg ? algorithms[alg] : null;
+        // Own-property only: the algorithm name is signed-but-attacker-
+        // controlled content, and "constructor" must not list as a match.
+        const listing = alg && Object.prototype.hasOwnProperty.call(algorithms, alg) ? algorithms[alg] : null;
         const blocks = Array.isArray(data.blocks) ? data.blocks : [];
         bindings.push({
             alg,

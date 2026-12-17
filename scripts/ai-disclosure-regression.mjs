@@ -2,7 +2,7 @@
 // Regression cases for c2pa.ai-disclosure answers and linked-resource-integrity
 // extraction. Synthetic stores exercise branches the signed fixtures cannot.
 
-import { extractAiDisclosure, extractLinkedResources } from '../packages/core/src/c2pa.js';
+import { extractAiDisclosure, extractLinkedResources, extractManifestData } from '../packages/core/src/c2pa.js';
 
 let failed = 0;
 function check(name, cond) {
@@ -68,7 +68,7 @@ check('modern question answers', modern.questions.original_generated.answer === 
     && modern.questions.publisher_disclosure.count === 1
     && modern.questions.established.answer === 'valid_untrusted');
 check('ai disclosure key order is stable', JSON.stringify(Object.keys(modern)) === JSON.stringify(['disclosures', 'questions'])
-    && JSON.stringify(Object.keys(modern.disclosures[0])) === JSON.stringify(['label', 'model_type', 'model_name', 'model_identifier', 'human_oversight_level', 'scientific_domain', 'applies_to'])
+    && JSON.stringify(Object.keys(modern.disclosures[0])) === JSON.stringify(['label', 'scope', 'model_type', 'model_name', 'model_identifier', 'human_oversight_level', 'scientific_domain', 'applies_to'])
     && JSON.stringify(Object.keys(modern.questions)) === JSON.stringify(['original_generated', 'subsequent_ai_edits', 'ai_ingredients', 'publisher_disclosure', 'established'])
     && JSON.stringify(Object.keys(modern.questions.original_generated)) === JSON.stringify(['answer', 'basis', 'code']));
 
@@ -171,8 +171,97 @@ check('linked resources key order is stable', JSON.stringify(Object.keys(linked)
     && JSON.stringify(Object.keys(linked.resources[0])) === JSON.stringify(['kind', 'url', 'alg', 'format']));
 check('linked resources absent is null', extractLinkedResources(makeStore({})) === null);
 
+
+// — review rows: unrecognized vendor source types cannot ground a negative —
+{
+    const store = makeStore({});
+    const vendor = extractAiDisclosure(store, data({
+        digital_source_type: { code: 'vendorOrigin', label: 'vendorOrigin', basis: 'signed_action' },
+    }));
+    check('unrecognized vendor type → not_declared', vendor.questions.original_generated.answer === 'not_declared');
+    check('vendor type preserved for inspection', vendor.questions.original_generated.code === 'vendorOrigin');
+    const recognized = extractAiDisclosure(store, data({
+        digital_source_type: { code: 'digitalCapture', label: 'Digital Camera', basis: 'signed_action' },
+    }));
+    check('recognized digitalCapture → no', recognized.questions.original_generated.answer === 'no');
+}
+
+// — review rows: conflicting completeness merges order-independently —
+{
+    const mk = (first, second) => ({
+        active_manifest: 'm',
+        manifests: {
+            m: {
+                title: 'm.jpg',
+                ingredients: [],
+                assertions: [
+                    { label: 'c2pa.actions.v2', data: { allActionsIncluded: first, actions: [] } },
+                    { label: 'c2pa.actions.v2__1', data: { allActionsIncluded: second, actions: [] } },
+                ],
+            },
+        },
+    });
+    const tf = extractManifestData(mk(true, false));
+    const ft = extractManifestData(mk(false, true));
+    check('false dominates regardless of order', tf.actions_completeness.all_actions_included === false && ft.actions_completeness.all_actions_included === false);
+    const tt = extractManifestData(mk(true, true));
+    check('all-true stays complete', tt.actions_completeness.all_actions_included === true);
+    const undeclaredThenTrue = extractManifestData(mk(undefined, true));
+    check('explicit true beats an undeclared instance', undeclaredThenTrue.actions_completeness.all_actions_included === true);
+}
 if (failed) {
     console.error(`${failed} failed`);
     process.exit(1);
 }
 console.log('ai disclosure regression passed');
+
+// Producer-emitted agents: the qualifying action's own softwareAgent is the
+// only honest source — a name-join against provenance rows cannot separate
+// a generative c2pa.edited from an ordinary same-named edit.
+const agentedEdit = extractAiDisclosure(makeStore({}), data({
+    actions: [
+        { action: 'c2pa.edited', softwareAgent: 'Generative Fill', digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia' },
+        { action: 'c2pa.edited', softwareAgent: 'Ordinary Editor', parameters: {} },
+    ],
+}));
+check('agents come only from qualifying actions',
+    JSON.stringify(agentedEdit.questions.subsequent_ai_edits.agents) === JSON.stringify(['Generative Fill']));
+const objectAgent = extractAiDisclosure(makeStore({}), data({
+    actions: [
+        { action: 'c2pa.edited', softwareAgent: { name: 'Firefly' }, digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia' },
+    ],
+}));
+check('object-shaped softwareAgent yields its name',
+    JSON.stringify(objectAgent.questions.subsequent_ai_edits.agents) === JSON.stringify(['Firefly']));
+const noAgent = extractAiDisclosure(makeStore({}), data({
+    actions: [
+        { action: 'c2pa.edited', digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia' },
+    ],
+}));
+check('missing softwareAgent yields an empty agent list, not a fabrication',
+    JSON.stringify(noAgent.questions.subsequent_ai_edits.agents) === JSON.stringify([]));
+
+// Ingredient-scoped disclosure (c2pa.ai-disclosure.ingredient, C2PA 2.5):
+// recognized for ingredient owners, produces a scoped row, and does not
+// count as asset-level publisher disclosure.
+const ingredientScoped = extractAiDisclosure(makeStore({
+    assertions: [{ label: 'c2pa.ai-disclosure.ingredient__1', data: disclosure }],
+    ingredients: [{ title: 'ai-layer.png', format: 'image/png', relationship: 'inputTo', relatedAssertions: [{ url: 'self#jumbf=c2pa.assertions/c2pa.ai-disclosure.ingredient__1' }] }],
+}), data());
+check('ingredient-scoped disclosure yields an ingredient AI answer', ingredientScoped.questions.ai_ingredients.answer === 'yes');
+check('ingredient-scoped row carries its scope', ingredientScoped.disclosures.length === 1 && ingredientScoped.disclosures[0].scope === 'ingredient');
+check('ingredient-scoped disclosure is not publisher disclosure', ingredientScoped.questions.publisher_disclosure.answer === 'not_declared'
+    && ingredientScoped.questions.publisher_disclosure.count === 0);
+check('ingredient-scoped applies_to resolves the referencing ingredient', ingredientScoped.disclosures[0].applies_to.length === 1
+    && ingredientScoped.disclosures[0].applies_to[0].kind === 'ingredient');
+
+// asset-level rows keep the asset scope marker; mixed scopes count correctly.
+const mixed = extractAiDisclosure(makeStore({
+    assertions: [
+        { label: 'c2pa.ai-disclosure', data: disclosure },
+        { label: 'c2pa.ai-disclosure.ingredient', data: disclosure },
+    ],
+    ingredients: [],
+}), data());
+check('asset-level row carries asset scope', mixed.disclosures[0].scope === 'asset');
+check('publisher count ignores ingredient-scoped rows', mixed.questions.publisher_disclosure.count === 1);

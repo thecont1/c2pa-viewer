@@ -21,6 +21,9 @@ export function conformingProduct(cplIndex, signatureInfo, trustState) {
         ? signatureInfo.common_name.trim().toLowerCase()
         : '';
     if (!cn) return null;
+    // Own-property only: a signer named "constructor" must not match the
+    // object's prototype chain into a false CPL listing.
+    if (!Object.prototype.hasOwnProperty.call(products, cn)) return null;
     const hit = products[cn];
     if (!hit) return null;
     return {

@@ -219,7 +219,7 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         Some(store) => crate::c2pa_extract::ManifestSource::Sidecar(store),
         None => crate::c2pa_extract::ManifestSource::Embedded,
     };
-    let outcome = read_c2pa_asset_from(bytes, args.mime, args.anchors, args.trust_profile, source).await?;
+    let outcome = read_c2pa_asset_from(bytes, args.mime, args.anchors, args.trust_profile, source, args.include_crjson).await?;
 
     let manifest = match outcome.manifest_label {
         Some(label) => json!({"label": label}),

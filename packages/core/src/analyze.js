@@ -148,7 +148,7 @@ export async function analyzeBytes({ bytes, mime, filename, contentType, engine,
             // Init failures must propagate (they are not "no credentials").
             if (engine.init) await engine.init();
             try {
-                const r = await readC2paAsset({ bytes, mime, engine, trust, trustProfile });
+                const r = await readC2paAsset({ bytes, mime, engine, trust, trustProfile, includeCrjson: !!(include && include.crjson) });
                 out.c2pa = r.result;
                 out.validation = r.validation;
                 out.manifest = r.manifestLabel !== null ? { label: r.manifestLabel } : null;

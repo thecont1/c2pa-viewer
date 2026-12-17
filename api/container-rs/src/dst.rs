@@ -30,6 +30,12 @@ fn not_declared() -> Value {
     json!({"code": null, "label": "Not declared", "basis": "none"})
 }
 
+// The vocabulary is the recognition boundary for downstream answers: codes
+// outside it are vendor extensions whose meaning is unknowable here.
+pub fn source_type_is_recognized(code: &str) -> bool {
+    !label_for(code).is_empty()
+}
+
 fn headline(code: &str, basis: &str) -> Value {
     let known = label_for(code);
     let label = if known.is_empty() { code } else { known };
@@ -137,7 +143,8 @@ fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
 fn is_camera_raw_container(ingredient: &Value) -> bool {
     let fmt = ingredient.get("format").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
     let title = ingredient.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-    fmt.contains("dng") || fmt.contains("raw") || title.ends_with(".dng") || title.ends_with(".raw")
+    let raw_mime = fmt.starts_with("image/") && (fmt.contains("dng") || fmt.contains("raw"));
+    raw_mime || title.ends_with(".dng") || title.ends_with(".raw")
 }
 
 fn is_parent_relationship(ingredient: &Value) -> bool {
@@ -184,7 +191,10 @@ fn is_partial_generative(action: &Value) -> bool {
     if text.contains("generative fill") || text.contains("generative remove") || text.contains("generative expand") {
         return true;
     }
-    if is_origin(&name) {
+    // Unnamed actions carry no evidence of being an EDIT — mirror of the
+    // JS classifier: generic keywords cannot call them partial, they fall
+    // through to the whole-asset check where their explicit case lives.
+    if is_origin(&name) || name.is_empty() {
         return false;
     }
     text.contains("generative") || text.contains("firefly") || text.contains("text_to_image")
@@ -281,6 +291,9 @@ pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
     if found.is_none() {
         if let Some(Value::Array(ingredients)) = c2pa_data.get("ingredients") {
             for ingredient in ingredients {
+                if !is_parent_relationship(ingredient) {
+                    continue;
+                }
                 if let Some(dst) = ingredient.get("digitalSourceType") {
                     if let Some(code) = source_type_code(dst) {
                         found = Some(headline(&code, "ingredient"));

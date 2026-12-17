@@ -63,16 +63,23 @@ function normalizeTrustBlock(trust) {
         for (const name of ['c2pa', 'tsa']) {
             if (!out.lists[name]) continue;
             out.lists[name] = { ...out.lists[name] };
-            for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) out.lists[name][key] = TRUST_METADATA_PLACEHOLDER;
+            // Mask in place only when the property exists: fabricating the
+            // placeholder into a response that omitted the field would hide
+            // a response-shape regression from the golden comparison.
+            out.lists[name] = Object.fromEntries(Object.entries(out.lists[name]).map(([k, v]) =>
+                [k, ['commit', 'date', 'sequence_number', 'issued_at'].includes(k) ? TRUST_METADATA_PLACEHOLDER : v]));
         }
-        if (out.lists.itl) out.lists.itl = { ...out.lists.itl, fetched_at: TRUST_METADATA_PLACEHOLDER };
+        if (out.lists.itl) out.lists.itl = Object.fromEntries(Object.entries(out.lists.itl).map(([k, v]) =>
+            [k, k === 'fetched_at' ? TRUST_METADATA_PLACEHOLDER : v]));
     }
     for (const key of ['trust_list_snapshot', 'tsa_list_snapshot']) {
         if (key in out && out[key] !== null) out[key] = TRUST_METADATA_PLACEHOLDER;
     }
     if (Array.isArray(out.trust_list_uris)) {
         out.trust_list_uris = out.trust_list_uris.map((entry) => entry && typeof entry === 'object'
-            ? { ...entry, uri: TRUST_METADATA_PLACEHOLDER, identifier: entry.identifier === null ? null : TRUST_METADATA_PLACEHOLDER }
+            ? { ...entry,
+                ...( 'uri' in entry ? { uri: TRUST_METADATA_PLACEHOLDER } : {}),
+                ...( 'identifier' in entry && entry.identifier !== null ? { identifier: TRUST_METADATA_PLACEHOLDER } : {}) }
             : entry);
     }
     return out;

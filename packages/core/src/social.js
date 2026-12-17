@@ -60,3 +60,24 @@ export function extractSocialLinks(assertionData) {
 
     return socialLinks;
 }
+
+// Links that belong to one author, derived from that author's own metadata
+// only — @id, url and sameAs. Assertion-wide extraction must never leak one
+// author's accounts onto another author's row.
+export function authorSocialLinks(author) {
+    const links = {};
+    if (!author || typeof author !== 'object') return links;
+    const candidates = [];
+    if (typeof author['@id'] === 'string') candidates.push(author['@id']);
+    if (typeof author.url === 'string') candidates.push(author.url);
+    if (Array.isArray(author.sameAs)) {
+        for (const u of author.sameAs) if (typeof u === 'string') candidates.push(u);
+    }
+    for (const value of candidates) {
+        const lower = value.toLowerCase();
+        if (lower.includes('instagram.com') && !links.instagram) links.instagram = value;
+        else if ((lower.includes('twitter.com') || lower.includes('x.com')) && !links.twitter) links.twitter = value;
+        else if (lower.includes('linkedin.com') && !links.linkedin) links.linkedin = value;
+    }
+    return links;
+}
