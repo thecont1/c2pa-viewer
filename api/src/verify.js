@@ -6,8 +6,8 @@ import {
     toApiResult,
     imageMime,
     sha256Hex,
-    isVerifiedState,
     formatDatetimeFull,
+    redactGpsDeep,
 } from '../../packages/core/src/index.js';
 import { wasmEngine } from './engine-wasm.js';
 import { signReceipt, receiptClaims, receiptsAvailable } from './receipts.js';
@@ -459,7 +459,7 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
         // document; a signed asset whose export failed must surface as a
         // server error rather than a silently empty manifests array.
         if (analysis.crjson) {
-            result = analysis.crjson;
+            result = stripGps ? redactGpsDeep(analysis.crjson) : analysis.crjson;
         } else if (analysis.c2pa && analysis.c2pa.c2pa_data) {
             throw new Error('crJSON export failed for a signed asset');
         } else {
@@ -565,13 +565,22 @@ export function buildMiniBody(analysis, more) {
     else if (authors && typeof authors === 'object') creator = authors.name ?? null;
     const sigInfo = c2paData.signature_info || {};
     const digitalSource = c2paData.digital_source_type || {};
+    // The headline derives from the trust-aware vocabulary, not the raw
+    // validation state: a Valid signature whose signer no trust list vouches
+    // for is exactly that — a valid signature — and must not borrow the
+    // "Authenticity Verified" language the viewer reserves for trusted
+    // signers (script.js uses the same three-way mapping).
+    const verificationStatus = statusFromTrust(c2pa, analysis.validation || null);
+    const status = verificationStatus === 'trusted' ? 'Authenticity Verified'
+        : verificationStatus === 'valid_untrusted' ? 'Signature Valid'
+        : 'Unverified';
     return {
         creator,
         digital_source_type: digitalSource.label ?? null,
         issued_by: sigInfo.issuer ?? null,
         issued_on: sigInfo.time ? formatDatetimeFull(sigInfo.time, true) : null,
-        status: isVerifiedState(c2paData.validation_state) ? 'Authenticity Verified' : 'Unverified',
-        verification_status: statusFromTrust(c2pa, analysis.validation || null),
+        status,
+        verification_status: verificationStatus,
         trust,
         more,
     };

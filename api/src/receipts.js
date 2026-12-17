@@ -14,6 +14,11 @@
 // secret as JWK JSON (generate with scripts/keygen-receipt.mjs). The kid is
 // the RFC 7638 thumbprint of the public key, so key rotation is
 // self-describing: verify-side needs nothing but the JWKS document.
+// Rotation: receipts have no expiration, so the JWKS document must keep
+// resolving kids of already-issued receipts after the signing key rotates.
+// RECEIPT_RETIRED_KEYS carries a JSON array of the retired keys' public
+// halves (the operator copies the public fields of the old JWK at rotation
+// time); they are published alongside the active key but never sign.
 
 const ALG = 'ES256';
 
@@ -72,23 +77,69 @@ export async function receiptsAvailable(env) {
     return (await loadReceiptKey(env)) !== null;
 }
 
-// Public JWKS document — only the public half, never the private key.
+// Retired public halves, parsed once per isolate. Anything malformed is
+// dropped with a log line — a bad entry must not take down resolution of
+// the good ones.
+let cachedRetired = null;
+let cachedRetiredRaw = null;
+
+async function loadRetiredKeys(env) {
+    const raw = env.RECEIPT_RETIRED_KEYS;
+    if (!raw) return [];
+    if (cachedRetired && cachedRetiredRaw === raw) return cachedRetired;
+    let list;
+    try {
+        list = JSON.parse(raw);
+    } catch {
+        console.error('RECEIPT_RETIRED_KEYS is not valid JSON');
+        return [];
+    }
+    if (!Array.isArray(list)) {
+        console.error('RECEIPT_RETIRED_KEYS must be a JSON array of public JWKs');
+        return [];
+    }
+    const out = [];
+    for (const jwk of list) {
+        if (!jwk || jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.x || !jwk.y) {
+            console.error('RECEIPT_RETIRED_KEYS entry is not an EC P-256 public JWK — skipped');
+            continue;
+        }
+        const publicJwk = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+        out.push({ publicJwk, kid: await jwkThumbprint(publicJwk) });
+    }
+    cachedRetired = out;
+    cachedRetiredRaw = raw;
+    return out;
+}
+
+function jwkEntry(publicJwk, kid) {
+    return {
+        kty: publicJwk.kty,
+        crv: publicJwk.crv,
+        x: publicJwk.x,
+        y: publicJwk.y,
+        kid,
+        alg: ALG,
+        use: 'sig',
+    };
+}
+
+// Public JWKS document — only public halves, never a private key. Retired
+// keys stay published so historical receipts keep resolving after rotation;
+// the active key comes first and any accidental duplicate is dropped.
 // Returns null when no key is configured; the route then 404s because there
 // is nothing to publish.
 export async function jwksDocument(env) {
     const key = await loadReceiptKey(env);
     if (!key) return null;
-    return {
-        keys: [{
-            kty: key.publicJwk.kty,
-            crv: key.publicJwk.crv,
-            x: key.publicJwk.x,
-            y: key.publicJwk.y,
-            kid: key.kid,
-            alg: ALG,
-            use: 'sig',
-        }],
-    };
+    const seen = new Set([key.kid]);
+    const keys = [jwkEntry(key.publicJwk, key.kid)];
+    for (const retired of await loadRetiredKeys(env)) {
+        if (seen.has(retired.kid)) continue;
+        seen.add(retired.kid);
+        keys.push(jwkEntry(retired.publicJwk, retired.kid));
+    }
+    return { keys };
 }
 
 // Sign one verification receipt. `claims` carries the evidence fields; this

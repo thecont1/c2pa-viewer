@@ -367,7 +367,7 @@ async function main() {
                 !!ve && ve.verdict === 'invalid'
                     && sig && sig.outcome === 'pass'
                     && bind && bind.outcome === 'fail'
-                    && /modified after signing/.test(ve.summary),
+                    && /consistent with modification after signing/.test(ve.summary),
                 `sig=${sig && sig.outcome} binding=${bind && bind.outcome}`);
         }
 

@@ -562,6 +562,36 @@ async function validateSuccessResponses(base, keys, upstreamPort, seed) {
                 !!receiptHeader && typeof receiptHeader.kid === 'string' && receiptHeader.kid.length > 10,
                 `kid=${receiptHeader && receiptHeader.kid}`);
 
+            // The receipt must verify against the PUBLISHED key, not the
+            // test fixture's own keypair: the whole point of the receipt is
+            // that a consumer holding only /v1/jwks.json can validate it. A
+            // schema-valid JWKS carrying the wrong key must fail here.
+            const jwksResp = await req('GET', `${base}/v1/jwks.json`);
+            const jwksKeys = jwksResp.json && Array.isArray(jwksResp.json.keys) ? jwksResp.json.keys : [];
+            const matchedJwk = receiptHeader && jwksKeys.find((k) => k && k.kid === receiptHeader.kid);
+            let jwksSigValid = false;
+            if (matchedJwk && segments.length === 3) {
+                const b64u = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/')), (ch) => ch.charCodeAt(0));
+                try {
+                    const publicKey = await crypto.subtle.importKey(
+                        'jwk',
+                        { kty: matchedJwk.kty, crv: matchedJwk.crv, x: matchedJwk.x, y: matchedJwk.y },
+                        { name: 'ECDSA', namedCurve: 'P-256' },
+                        false,
+                        ['verify'],
+                    );
+                    jwksSigValid = await crypto.subtle.verify(
+                        { name: 'ECDSA', hash: 'SHA-256' },
+                        publicKey,
+                        b64u(segments[2]),
+                        new TextEncoder().encode(`${segments[0]}.${segments[1]}`),
+                    );
+                } catch { }
+            }
+            row('verifyAsset: receipt verifies against the published JWKS key',
+                jwksResp.status === 200 && !!matchedJwk && jwksSigValid,
+                `jwksStatus=${jwksResp.status} keys=${jwksKeys.length} matched=${!!matchedJwk} sigValid=${jwksSigValid}`);
+
             const noReceipt = await req('POST', `${base}/v1/verify`, {
                 key: keys.server.key,
                 form: multipart(C, 'C.jpg', 'image/jpeg'),
