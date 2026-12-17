@@ -8,7 +8,7 @@ import {
     imageMime,
     bytesToBase64,
     formatDatetimeFull,
-    isVerifiedState,
+    statusFromTrust,
 } from '../packages/core/src/index.js';
 
 // ---------------------------------------------------------------------------
@@ -230,7 +230,7 @@ export async function c2paMini(uri, timeoutMs = 15000) {
     try {
         const format = detectFormat(image.bytes, image.contentType, uri);
         const mime = imageMime(format);
-        const { c2pa } = await analyzeBytes({
+        const { c2pa, validation } = await analyzeBytes({
         assetHash: false,
             bytes: image.bytes, mime, filename: displayNameForUri(uri), contentType: image.contentType,
             engine: c2paEngine, trust: { anchors }, include: { exif: false, c2pa: true },
@@ -251,7 +251,15 @@ export async function c2paMini(uri, timeoutMs = 15000) {
             creator: creator ?? null,
             issued_by: sigInfo.issuer ?? null,
             issued_on: sigInfo.time ? formatDatetimeFull(sigInfo.time, true) : null,
-            status: isVerifiedState(c2paData.validation_state) ? 'Authenticity Verified' : 'Unverified',
+            // Same three-way trust-aware mapping the server lane uses
+            // (api/src/verify.js): a valid signature from a signer no trust
+            // list vouches for is exactly that — not authenticity verified.
+            status: (() => {
+                const vs = statusFromTrust(c2pa, validation);
+                return vs === 'trusted' ? 'Authenticity Verified'
+                    : vs === 'valid_untrusted' ? 'Signature Valid'
+                    : 'Unverified';
+            })(),
             digital_source_type: digitalSource.label ?? null,
             more,
         };
