@@ -23,26 +23,29 @@ for f in src:
     for i, op in enumerate(["-z 900 1200", "-z 600 800", "-z 400 500"]):
         out = f"{OUT}/{base}-r{i}.jpg"
         subprocess.run(["sips", "-z", op.split()[1], op.split()[2], f, "--out", out],
-                       capture_output=True)
+                       capture_output=True, check=True)
         n += 1
     # crops via sips cropToHeightWidth
     for i, (h, w) in enumerate([(800, 1000), (500, 700)]):
         out = f"{OUT}/{base}-c{i}.jpg"
-        subprocess.run(["sips", "-c", str(h), str(w), f, "--out", out], capture_output=True)
+        subprocess.run(["sips", "-c", str(h), str(w), f, "--out", out], capture_output=True, check=True)
         n += 1
     # recompressed
     out = f"{OUT}/{base}-q30.jpg"
     subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "30", f, "--out", out],
-                   capture_output=True)
+                   capture_output=True, check=True)
     n += 1
 
 # 2. synthetic photo-like content: gradients, noise, texture mixes — 40 probes
 def write_png(path, w, h, pixel_fn):
-    raw = b""
+    # Mutable buffer: bytes += copies the accumulator per pixel, making the
+    # loop quadratic in image area — noticeable even at corpus sizes.
+    buf = bytearray()
     for y in range(h):
-        raw += b"\x00"
+        buf.append(0)
         for x in range(w):
-            raw += bytes(pixel_fn(x, y))
+            buf.extend(pixel_fn(x, y))
+    raw = bytes(buf)
     def chunk(tag, data):
         c = tag + data
         return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xffffffff)

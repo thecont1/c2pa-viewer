@@ -9,13 +9,17 @@ Models are not committed (too large). Fetch decoder/encoder pairs serially —
 parallel curl truncates them:
 
 ```sh
-cd models
-for v in Q P C B; do
-  for k in decoder encoder; do
-    curl -s -o ${k}_${v}.onnx \
-      "https://cai-watermark.adobe.net/watermarking/trustmark-models/${k}_${v}.onnx"
+cd spikes/trustmark
+mkdir -p models
+(
+  cd models
+  for v in Q P C B; do
+    for k in decoder encoder; do
+      curl -s -o ${k}_${v}.onnx \
+        "https://cai-watermark.adobe.net/watermarking/trustmark-models/${k}_${v}.onnx"
+    done
   done
-done
+)
 ```
 
 `cargo build --release`, then:

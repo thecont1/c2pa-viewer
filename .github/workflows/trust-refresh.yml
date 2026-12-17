@@ -71,7 +71,7 @@ jobs:
       - name: Commit refreshed trust lists
         if: steps.changes.outputs.changed == 'true'
         run: |
-          branch="trust-refresh/$(date -u +%F)"
+          branch="trust-refresh/$(date -u +%F)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "branch=$branch" >> "$GITHUB_ENV"
           git checkout -b "$branch"
           git config user.name "github-actions[bot]"
