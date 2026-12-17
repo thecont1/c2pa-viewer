@@ -734,6 +734,15 @@ a.toolbar-btn {
   border-color: var(--color-border);
 }
 
+.cc-status-card[data-state="recovered"] {
+  border: 1.5px dashed var(--verdict-green);
+  background: var(--color-success-light);
+}
+
+.cc-status-card[data-state="recovered"] .cc-status-value {
+  color: var(--color-success);
+}
+
 .cc-status-card[data-state="valid_trusted"] .cc-status-label,
 .cc-status-card[data-state="invalid"] .cc-status-label {
   color: var(--verdict-on-solid-dim);
@@ -813,6 +822,12 @@ a.toolbar-btn {
   color: var(--verdict-amber);
 }
 
+.cc-status-card[data-state="recovered"] .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--verdict-green);
+  color: var(--verdict-green);
+}
+
 .cc-status-card[data-state="none"] .cc-status-icon {
   background: var(--color-bg-tertiary);
   color: var(--color-text-muted);
@@ -832,6 +847,11 @@ a.toolbar-btn {
 }
 
 .cc-status-card[data-state="valid_trusted"] .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+}
+
+.cc-status-card[data-state="recovered"] .cc-status-icon::after {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
 }
@@ -2125,4 +2145,94 @@ textarea:focus-visible,
   .digital-source-section .cc-status-card.ai-generated {
     animation: none;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Stripped-manifest recovery panel (Phase 7)
+   --------------------------------------------------------------------------- */
+
+.recovery-panel {
+  margin: 0 0 var(--space-4);
+}
+
+.recovery-offer,
+.recovery-pending,
+.recovery-result {
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-card);
+}
+
+.recovery-result.recovery-positive {
+  border: 1.5px dashed var(--verdict-green);
+  background: var(--color-success-light);
+}
+
+.recovery-result.recovery-inconclusive {
+  border: 1.5px dashed var(--color-warning);
+  background: var(--color-warning-light);
+}
+
+.recovery-result.recovery-negative {
+  border-color: var(--color-border);
+  background: var(--color-bg-card);
+}
+
+.recovery-lead {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--color-text-primary);
+}
+
+.recovery-copy {
+  margin: 0 0 var(--space-3);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.recovery-copy:last-child {
+  margin-bottom: 0;
+}
+
+.recovery-action {
+  display: inline-block;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.recovery-action:hover {
+  background: var(--color-accent);
+  color: var(--color-bg-card);
+}
+
+.recovery-smallprint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.recovery-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-border-light);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: recovery-spin 0.9s linear infinite;
+}
+
+@keyframes recovery-spin {
+  to { transform: rotate(360deg); }
 }
