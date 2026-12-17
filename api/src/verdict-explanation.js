@@ -59,7 +59,9 @@ function aiEvidenceSummary(ai) {
     const parts = [];
     const original = q.original_generated || {};
     if (original.answer === 'yes') parts.push('a signed declaration says the content was originally AI-generated');
-    else if (original.answer === 'no') {
+    else if (original.answer === 'partial') {
+        parts.push('a signed declaration says the content is a composite that includes AI-generated material — not whole-asset generation');
+    } else if (original.answer === 'no') {
         const declared = original.basis === 'signed_action' || original.basis === 'signed_metadata';
         parts.push(declared
             ? 'a signed declaration says the content was not originally AI-generated'
@@ -72,13 +74,26 @@ function aiEvidenceSummary(ai) {
     } else if (edits.answer === 'no') {
         parts.push('the signer declares no subsequent AI edits');
     }
+    const aiIngredients = q.ai_ingredients || {};
+    if (aiIngredients.answer === 'yes') {
+        const titles = Array.isArray(aiIngredients.ingredients) ? aiIngredients.ingredients.filter(Boolean) : [];
+        parts.push(`AI involvement is declared at the ingredient level${titles.length ? ` (${titles.join(', ')})` : ''} — AI material went into this content without the whole asset being AI-generated`);
+    }
     const disclosed = Array.isArray(ai.disclosures) ? ai.disclosures.length : 0;
     if (disclosed > 0) {
         const models = ai.disclosures.map((d) => d && d.model_name).filter(Boolean);
         parts.push(`${disclosed} AI disclosure assertion${disclosed === 1 ? '' : 's'}${models.length ? ` naming ${models.join(', ')}` : ''}`);
     }
     if (!parts.length) return 'no signed AI involvement evidence is declared';
-    return `Signed evidence: ${parts.join('; ')}. This reflects signed provenance evidence, not an independent detection.`;
+    // A declaration is only as good as the credential carrying it. When the
+    // chain root failed validation (or its state is unknown), the answers
+    // above are accurately REPORTED but must not read as validated evidence.
+    const established = (q.established && q.established.answer) || null;
+    const qualified = established === 'invalid' || established === 'unknown';
+    const framing = qualified
+        ? 'These declarations are present in the credential, but the credential did not validate — treat them as unverified claims, not signed evidence.'
+        : 'This reflects signed provenance evidence, not an independent detection.';
+    return `Signed evidence: ${parts.join('; ')}. ${framing}`;
 }
 
 export function explainVerdict(result) {
@@ -88,6 +103,7 @@ export function explainVerdict(result) {
     const validation = result.validation || {};
     const success = validation.success || [];
     const failure = validation.failure || [];
+    const informational = validation.informational || [];
     const manifest = result.active_manifest || null;
     const trust = result.trust || {};
 
@@ -110,7 +126,19 @@ export function explainVerdict(result) {
         detail: sig.outcome === 'pass'
             ? `The claim signature cryptographically validates${signer && signer.common_name ? ` — signed by ${signer.common_name}` : ''}${signer && signer.signed_at ? ` at ${signer.signed_at}` : ''}.`
             : sig.outcome === 'fail'
-                ? 'The claim signature does not validate — the signed claim bytes were altered after signing or the signature is malformed.'
+                ? (() => {
+                    const codes = (sig.failures || []).map((f) => f.code);
+                    if (codes.some((c) => c === 'claimSignature.missing')) {
+                        return 'The claim carries no embedded signature to validate — nothing cryptographic vouches for this manifest at all.';
+                    }
+                    const algFailure = codes.find((c) => c === 'algorithm.unsupported' || c.endsWith('.algorithm.unsupported'));
+                    if (algFailure && !codes.some((c) => c === 'claimSignature.mismatch')) {
+                        const where = (sig.failures.find((f) => f.code === algFailure) || {}).url || '';
+                        const scope = where.includes('cawg') ? 'the CAWG identity credential' : where.includes('assertions') ? 'an assertion hash' : 'the claim signature';
+                        return `The signature could not be verified because ${scope} uses an algorithm this verifier does not implement — this is a verifier boundary, not evidence of tampering.`;
+                    }
+                    return 'The claim signature does not validate — the signed claim bytes were altered after signing or the signature is malformed.';
+                })()
                 : manifestPresent ? 'No claim-signature validation evidence was emitted.' : 'No manifest, so no signature to validate.',
         evidence: [...(sig.successes || []), ...(sig.failures || [])],
         signer: signer ? {
@@ -121,34 +149,66 @@ export function explainVerdict(result) {
     });
 
     // -- asset binding ------------------------------------------------------
-    const binding = checkOutcome(success, failure, 'assertion.dataHash.');
+    // Hard bindings come in several assertion families: dataHash (JPEG/PNG
+    // byte ranges), bmffHash (ISO-BMFF video), box/collection hashes. All of
+    // them are the same evidentiary thing — the binding between the signed
+    // claim and the asset bytes — so the check matches the whole family.
+    const isBindingCode = (e) => e && typeof e.code === 'string' && /^assertion\.[a-zA-Z]+Hash\./.test(e.code);
+    const bindingFail = dedupeEvidence((failure || []).filter(isBindingCode));
+    const bindingPass = dedupeEvidence((success || []).filter(isBindingCode));
+    const bindingMalformed = bindingFail.filter((e) => e.code.endsWith('.malformed'));
+    const binding = bindingFail.length > 0
+        ? { outcome: 'fail', failures: bindingFail, successes: bindingPass }
+        : bindingPass.length > 0
+            ? { outcome: 'pass', failures: [], successes: bindingPass }
+            : { outcome: 'not_checked', failures: [], successes: [] };
     checks.push({
         check: 'asset_binding',
         outcome: manifestPresent ? binding.outcome : 'not_applicable',
         detail: binding.outcome === 'pass'
-            ? 'The asset bytes still match the hash the signer bound — the content has not been modified since signing.'
+            ? 'The asset bytes covered by the signed hash still match it — the signed content has not been modified within the ranges the binding covers.'
             : binding.outcome === 'fail'
-                ? 'The asset bytes no longer match the signed hash — the content was modified after signing. The signature itself may still validate; what broke is the binding between it and these bytes.'
+                ? bindingMalformed.length > 0 && bindingMalformed.length === bindingFail.length
+                    ? 'The signed hash binding could not be evaluated — the binding assertion is malformed, so neither integrity nor modification can be established from it.'
+                    : 'The asset bytes fail to verify against the signed hash — consistent with modification after signing, though a malformed or partial binding can produce the same failure. The signature itself may still validate; what failed is the binding between it and these bytes.'
                 : manifestPresent ? 'No asset-binding evidence was emitted.' : 'No manifest, so no binding to evaluate.',
         evidence: [...(binding.successes || []), ...(binding.failures || [])],
     });
 
     // -- assertion integrity --------------------------------------------------
     const assertions = checkOutcome(success, failure, 'assertion.hashedURI.');
+    // assertion.missing is not under the hashedURI prefix, but a reference
+    // that resolves to nothing is exactly an integrity failure — a match on
+    // one reference must never pass the check while another is absent.
+    const missingRefs = dedupeEvidence((failure || []).filter((e) => e && e.code === 'assertion.missing'));
+    const assertionFailures = assertions.failures || [];
+    const integrityOutcome = assertionFailures.length > 0 || missingRefs.length > 0
+        ? 'fail'
+        : assertions.outcome;
+    const integrityEvidence = [...(assertions.successes || []), ...assertionFailures, ...missingRefs];
     checks.push({
         check: 'assertion_integrity',
-        outcome: manifestPresent ? assertions.outcome : 'not_applicable',
-        detail: assertions.outcome === 'pass'
-            ? 'Every hashed assertion in the store matches its signed hash — no assertion was added, removed or altered after signing.'
-            : assertions.outcome === 'fail'
-                ? 'At least one assertion does not match its signed hash — the manifest store was tampered with after signing.'
+        outcome: manifestPresent ? integrityOutcome : 'not_applicable',
+        detail: integrityOutcome === 'pass'
+            ? 'Every assertion reference that was checked matches its signed hash — within the validated references, nothing was added, removed or altered after signing.'
+            : integrityOutcome === 'fail'
+                ? missingRefs.length > 0 && assertionFailures.length === 0
+                    ? 'The claim references an assertion that is absent from the store — the store is incomplete relative to what was signed, whether through later stripping or incorrect production.'
+                    : 'At least one assertion does not match its signed hash or is missing from the store — the store no longer corresponds to what was signed.'
                 : manifestPresent ? 'No assertion-integrity evidence was emitted.' : 'No manifest, so no assertions to evaluate.',
-        evidence: [...(assertions.successes || []), ...(assertions.failures || [])],
+        evidence: integrityEvidence,
     });
 
     // -- timestamp ------------------------------------------------------------
     const ts = checkOutcome(success, failure, 'timeStamp.');
     const tsTrusted = byPrefix(success, 'timeStamp.trusted').length > 0;
+    // Informational timeStamp codes are evidence too: a token that was
+    // checked and rejected (timeStamp.mismatch) is a different finding from
+    // no token at all, and the detail must not claim "no evidence" for it.
+    // The outcome stays not_checked — informational entries neither pass nor
+    // fail validation — and a valid timestamp in the success bucket always
+    // wins the detail because ts.outcome is pass in that case.
+    const tsRejected = ts.outcome === 'not_checked' && byPrefix(informational, 'timeStamp.').length > 0;
     checks.push({
         check: 'timestamp',
         outcome: manifestPresent ? ts.outcome : 'not_applicable',
@@ -156,26 +216,42 @@ export function explainVerdict(result) {
             ? `The embedded timestamp validates${tsTrusted ? ' and its TSA certificate chains to a trusted authority, so the signing time is independently attested' : ' against the claim, but the timestamping authority is not on a trusted TSA list — the signing time is the signer\'s own claim'} .`
             : ts.outcome === 'fail'
                 ? 'The embedded timestamp does not validate.'
-                : manifestPresent ? 'No timestamp evidence was emitted.' : 'No manifest, so no timestamp to evaluate.',
+                : tsRejected
+                    ? 'A timestamp token is embedded but was rejected — it does not validate against the claim, so no trustworthy signing-time evidence stands.'
+                    : manifestPresent ? 'No timestamp evidence was emitted.' : 'No manifest, so no timestamp to evaluate.',
         evidence: [...(ts.successes || []), ...(ts.failures || [])],
     });
 
     // -- signer trust ---------------------------------------------------------
+    // Trust-list membership and credential validity are separate questions.
+    // signingCredential.untrusted is the explicit trust-list miss; revocation
+    // and expiry failures say nothing about list membership — a revoked
+    // credential can belong to a listed signer — so they must never be
+    // narrated as a trust-list miss.
     const cred = checkOutcome(success, failure, 'signingCredential.');
     const trusted = byPrefix(success, 'signingCredential.trusted').length > 0;
+    const explicitMiss = byPrefix(failure, 'signingCredential.untrusted');
+    const credentialValidityFailures = (cred.failures || []).filter((f) => f.code !== 'signingCredential.untrusted');
     const basis = trust.basis ?? null;
     const matchedList = trusted
         ? (basis === 'interim_trust_list' ? 'interim_trust_list' : basis === 'c2pa' ? 'c2pa_trust_list' : basis)
         : null;
     const warnings = Array.isArray(trust.warnings) ? trust.warnings : [];
+    const trustOutcome = !manifestPresent ? 'not_applicable'
+        : trusted ? 'pass'
+            : explicitMiss.length > 0 || credentialValidityFailures.length > 0 ? 'fail'
+                : 'not_checked';
+    const trustDetail = trusted
+        ? `The signer's certificate chain matches the ${matchedList === 'interim_trust_list' ? 'Interim Trust List' : 'C2PA trust list'} (snapshot ${trust.trust_list_snapshot || 'unknown'}).`
+        : explicitMiss.length > 0
+            ? `The signer's certificate chain does not match any trust list in force (C2PA snapshot ${trust.trust_list_snapshot || 'unknown'} consulted). The signature can still be cryptographically valid — trust is about who the signer is, not whether the bytes verify.`
+            : credentialValidityFailures.length > 0
+                ? `The signing credential itself failed validation (${credentialValidityFailures.map((f) => f.code).join(', ')}) — independent of trust-list membership, a credential in this state vouches for nothing. The signature can still be cryptographically valid.`
+                : manifestPresent ? 'No signer-trust evidence was emitted.' : 'No manifest, so no signer to trust-evaluate.';
     checks.push({
         check: 'signer_trust',
-        outcome: !manifestPresent ? 'not_applicable' : trusted ? 'pass' : cred.failures.length > 0 ? 'fail' : 'not_checked',
-        detail: trusted
-            ? `The signer's certificate chain matches the ${matchedList === 'interim_trust_list' ? 'Interim Trust List' : 'C2PA trust list'} (snapshot ${trust.trust_list_snapshot || 'unknown'}).`
-            : cred.failures.length > 0
-                ? `The signer's certificate chain does not match any trust list in force (C2PA snapshot ${trust.trust_list_snapshot || 'unknown'} consulted). The signature can still be cryptographically valid — trust is about who the signer is, not whether the bytes verify.`
-                : manifestPresent ? 'No signer-trust evidence was emitted.' : 'No manifest, so no signer to trust-evaluate.',
+        outcome: trustOutcome,
+        detail: trustDetail,
         evidence: [...(cred.successes || []), ...(cred.failures || [])],
         basis,
         matched_list: matchedList,
@@ -209,13 +285,21 @@ export function explainVerdict(result) {
                 chain_length: chainNodes ? chainNodes.length : null,
             });
         } else {
-            const outcome = ingFailures.length > 0 || invalidParents.length > 0 ? 'fail' : 'pass';
+            const validParents = parentNodes.filter((n) => n && n.signature === 'valid' && !n.missing);
+            const uncheckedParents = parentNodes.filter((n) => n && (n.missing || (n.signature !== 'valid' && n.signature !== 'invalid')));
+            const outcome = ingFailures.length > 0 || invalidParents.length > 0
+                ? 'fail'
+                : parentNodes.length > 0 && validParents.length === parentNodes.length
+                    ? 'pass'
+                    : 'not_checked';
             checks.push({
                 check: 'ingredients',
                 outcome,
                 detail: outcome === 'pass'
                     ? `Every parent manifest in the provenance chain (${parentNodes.length} parent${parentNodes.length === 1 ? '' : 's'}) validates against its own signer.`
-                    : `${invalidParents.length || 'At least one'} parent manifest(s) fail validation — a parent ingredient's provenance is broken even though the outermost signature may be fine.`,
+                    : outcome === 'fail'
+                        ? `${invalidParents.length || 'At least one'} parent manifest(s) fail validation — a parent ingredient's provenance is broken even though the outermost signature may be fine.`
+                        : `${validParents.length} of ${parentNodes.length} parent manifest${parentNodes.length === 1 ? '' : 's'} validate positively; ${uncheckedParents.length} could not be checked${uncheckedParents.some((n) => n.missing) ? ' (at least one manifest is missing from the store)' : ''} — the chain cannot be confirmed end to end.`,
                 evidence: dedupeEvidence(ingFailures),
                 chain_length: chainNodes ? chainNodes.length : null,
             });
@@ -260,11 +344,16 @@ export function explainVerdict(result) {
         const lost = durability.bindings.filter((b) => b && b.detection === 'not_detected');
         const mismatched = durability.bindings.filter((b) => b && b.detection === 'mismatch');
         const degraded = durability.bindings.filter((b) => b && ['decoder_unavailable', 'undecodable_asset', 'unsupported_variant', 'unverifiable_declaration'].includes(b.detection));
+        const allMatched = matched === durability.bindings.length;
         const outcome = lost.length > 0 || mismatched.length > 0 ? 'fail'
-            : degraded.length > 0 && matched === 0 ? 'not_checked'
+            : degraded.length > 0 ? 'not_checked'
                 : 'pass';
         const parts = [];
-        if (matched > 0) parts.push(`${matched} declared watermark${matched === 1 ? '' : 's'} physically verified in the pixels — the durable provenance layer is intact`);
+        if (matched > 0) {
+            parts.push(allMatched
+                ? `${matched} declared watermark${matched === 1 ? '' : 's'} physically verified in the pixels — the durable provenance layer is intact`
+                : `${matched} of ${durability.bindings.length} declared watermarks physically verified in the pixels`);
+        }
         if (lost.length > 0) parts.push(`${lost.length} declared watermark${lost.length === 1 ? ' does' : 's do'} not survive in the pixels — stripped by downstream processing, or never honestly embedded`);
         if (mismatched.length > 0) parts.push(`${mismatched.length} decode but match no declared block — re-watermarked, damaged, or coincidental extraction`);
         if (degraded.length > 0) parts.push(`${degraded.length} could not be checked (${degraded.map((b) => b.detection).join(', ')})`);
@@ -302,7 +391,7 @@ export function explainVerdict(result) {
         summary = `Cryptographically valid but untrusted: the signature and asset binding verify, but ${why}. Provenance is intact; the signer\'s identity is simply not vouched for.`;
     } else if (status === 'invalid') {
         const reasons = [];
-        if (failedChecks.includes('asset_binding')) reasons.push('the asset was modified after signing (hash binding mismatch)');
+        if (failedChecks.includes('asset_binding')) reasons.push('the asset bytes fail the signed hash binding — consistent with modification after signing');
         if (failedChecks.includes('claim_signature')) reasons.push('the claim signature itself does not validate');
         if (failedChecks.includes('assertion_integrity')) reasons.push('the manifest store was tampered with');
         if (failedChecks.includes('ingredients')) reasons.push('a parent ingredient manifest fails validation');

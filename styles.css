@@ -722,7 +722,8 @@ a.toolbar-btn {
   color: var(--verdict-on-solid);
 }
 
-.cc-status-card[data-state="valid_untrusted"] {
+.cc-status-card[data-state="valid_untrusted"],
+.cc-status-card[data-state="unknown"] {
   background: var(--verdict-amber);
   border-color: transparent;
   color: var(--verdict-on-amber);
@@ -739,13 +740,15 @@ a.toolbar-btn {
   color: var(--verdict-on-solid-dim);
 }
 
-.cc-status-card[data-state="valid_untrusted"] .cc-status-label {
+.cc-status-card[data-state="valid_untrusted"] .cc-status-label,
+.cc-status-card[data-state="unknown"] .cc-status-label {
   color: var(--verdict-on-amber-dim);
 }
 
 .cc-status-card[data-state="valid_trusted"] .cc-status-value,
 .cc-status-card[data-state="invalid"] .cc-status-value,
-.cc-status-card[data-state="valid_untrusted"] .cc-status-value {
+.cc-status-card[data-state="valid_untrusted"] .cc-status-value,
+.cc-status-card[data-state="unknown"] .cc-status-value {
   color: inherit;
 }
 
