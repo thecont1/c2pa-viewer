@@ -696,7 +696,7 @@ function updateC2PAStatus(hasC2PA, provenanceCount = 0, verdictState = null) {
     if (verdictState === 'invalid') {
         statusCard.dataset.state = 'invalid';
         statusValue.textContent = 'Verification Failed';
-        if (statusSubline) statusSubline.textContent = 'The file does not match its signed record. Treat every claim in it as untrustworthy.';
+        if (statusSubline) statusSubline.textContent = 'The credential failed validation. Treat every claim in it as untrustworthy.';
         return;
     }
 
@@ -1273,7 +1273,7 @@ function disclosureLine(disclosure) {
 // credit: a generative c2pa.edited and an ordinary c2pa.edited share the
 // action name, so the join cannot exclude the ordinary editor's software.
 function aiEditAgents(editActionNames, provenance, producerAgents) {
-    if (Array.isArray(producerAgents) && producerAgents.length) {
+    if (Array.isArray(producerAgents)) {
         const distinct = [];
         for (const agent of producerAgents) {
             const name = typeof agent === 'string' ? agent.trim() : '';

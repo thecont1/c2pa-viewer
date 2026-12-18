@@ -807,7 +807,8 @@ a.toolbar-btn {
   color: var(--verdict-on-solid-dim);
 }
 
-.cc-status-card[data-state="valid_untrusted"] .cc-status-subline {
+.cc-status-card[data-state="valid_untrusted"] .cc-status-subline,
+.cc-status-card[data-state="unknown"] .cc-status-subline {
   color: var(--verdict-on-amber-dim);
 }
 
@@ -2141,7 +2142,7 @@ textarea:focus-visible,
     margin-top: 6px;
     font-size: 13px;
     line-height: 1.4;
-    color: #8a5a00;
+    color: var(--color-warning);
 }
 
 /* Verdict entrance — a single restrained settle when analysis completes.
