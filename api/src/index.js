@@ -11,7 +11,7 @@
 import { Hono } from 'hono';
 import { parse as parseYaml } from 'yaml';
 
-import { authMw, rateLimitMw, quotaMw } from './auth.js';
+import { authMw, rateLimitMw, publicRateLimitMw, quotaMw } from './auth.js';
 import { corsMw, dashboardCorsMw, preflightMw } from './cors.js';
 import { verifyHandler, miniHandler } from './verify.js';
 import { createJobHandler, getJobHandler } from './jobs.js';
@@ -115,12 +115,15 @@ app.post('/v1/site-keys/revoke', authMw, rateLimitMw, siteKeysRevokeHandler);
 app.post('/v1/recovery', createRecoveryHandler);
 app.get('/v1/recovery/:job_id', getRecoveryHandler);
 
-app.get('/v1/matches/byBinding', byBindingHandler);
-app.get('/v1/manifests/:manifestId', fetchManifestHandler);
-app.get('/v1/services/supportedAlgorithms', supportedAlgorithmsHandler);
-app.get('/v1/services/status', serviceStatusHandler);
-app.get('/v1/services/capabilities', capabilitiesHandler);
-app.get('/.well-known/c2pa-soft-binding-resolution', wellKnownHandler);
+// Public by design, but not free of amplification control: every resolution
+// read costs D1 or R2 per call, so the same per-minute budget the keyed
+// surface gets applies here per client address.
+app.get('/v1/matches/byBinding', publicRateLimitMw, byBindingHandler);
+app.get('/v1/manifests/:manifestId', publicRateLimitMw, fetchManifestHandler);
+app.get('/v1/services/supportedAlgorithms', publicRateLimitMw, supportedAlgorithmsHandler);
+app.get('/v1/services/status', publicRateLimitMw, serviceStatusHandler);
+app.get('/v1/services/capabilities', publicRateLimitMw, capabilitiesHandler);
+app.get('/.well-known/c2pa-soft-binding-resolution', publicRateLimitMw, wellKnownHandler);
 
 // Public endpoints.
 app.get('/v1/trust-lists', async (c) => c.json(await trustListsPayload()));

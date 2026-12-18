@@ -97,6 +97,13 @@ export async function createRecoveryHandler(c) {
     }
 
     // --- budget gates, before any job creation spend ---
+    // Order is the accounting contract: the shared global budget is spent
+    // ONLY by requests that pass the per-IP gate. Bumping both counters up
+    // front let a single refused client burn the lane's whole day — every
+    // per-IP rejection still consumed a global slot, so a retry loop at
+    // request rate exhausted the distributed-attack backstop with zero jobs
+    // created. The per-IP counter intentionally counts attempts (retrying
+    // must not help); the global counter must count admissible requests only.
     const day = utcDay();
     const ip = c.req.header('cf-connecting-ip') || 'unknown';
     const ipKey = `ip:${await sha256Hex(ip)}`;
@@ -105,13 +112,18 @@ export async function createRecoveryHandler(c) {
     let ipCount, globalCount;
     try {
         ipCount = await bumpCounter(c.env.DB, day, ipKey);
-        globalCount = await bumpCounter(c.env.DB, day, 'global');
     } catch (e) {
         console.error('free recovery counter failure:', e);
         return problem(503, 'internal_error', { detail: 'The free recovery service is temporarily unavailable — retry shortly.' });
     }
     if (ipCount > perIp) {
         return problem(429, 'free_allowance_exhausted', { detail: `The free recovery allowance is ${perIp} checks per day. For volume work, verify programmatically with an API key — https://billing.creds.im` });
+    }
+    try {
+        globalCount = await bumpCounter(c.env.DB, day, 'global');
+    } catch (e) {
+        console.error('free recovery counter failure:', e);
+        return problem(503, 'internal_error', { detail: 'The free recovery service is temporarily unavailable — retry shortly.' });
     }
     if (globalCount > globalCap) {
         return problem(429, 'free_budget_exhausted', { detail: 'Today’s free recovery budget is spent — the service resets at midnight UTC. Verification with an API key is never affected by the free budget.' });

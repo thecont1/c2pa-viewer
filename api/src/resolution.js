@@ -17,6 +17,8 @@
 // paying or trusted verification flow has not already vouched for, and
 // resolution consumers validate every candidate independently regardless.
 
+import { receiptIssuer } from './receipts.js';
+
 import { problem } from './errors.js';
 
 const SB_SPEC_VERSION = '2.5.0';
@@ -111,9 +113,14 @@ export async function capabilitiesHandler(c) {
 }
 
 export async function wellKnownHandler(c) {
-    const url = new URL(c.req.url);
+    // Discovery must advertise the canonical service origin, never the
+    // request's: clients that trust this document call whatever origin it
+    // carries, so deriving it from Host would let any alias or scheme
+    // mismatch redirect the ecosystem's resolution traffic. The receipt
+    // issuer IS this deployment's canonical origin — one config surface,
+    // already validated (absolute, https outside loopback, origin-only).
     return c.json({
-        apiEndpoint: `${url.origin}/v1`,
+        apiEndpoint: `${receiptIssuer(c.env)}/v1`,
         c2paSpecificationVersion: SB_SPEC_VERSION,
     });
 }

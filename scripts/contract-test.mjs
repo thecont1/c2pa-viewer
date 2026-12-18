@@ -630,6 +630,18 @@ async function validateSuccessResponses(base, keys, upstreamPort, seed) {
     row('fetchManifest: unknown manifest id is a problem+json 404',
         missing.status === 404, `status=${missing.status}`);
 
+    // Discovery advertises the canonical service origin, never the request
+    // origin: under wrangler dev the request arrives at a loopback origin,
+    // and clients that trust discovery must still be sent to the configured
+    // canonical endpoint — an alias or scheme mismatch must not redirect the
+    // ecosystem's resolution traffic.
+    const disco = await req('GET', `${base}/.well-known/c2pa-soft-binding-resolution`);
+    const endpoint = disco.json && disco.json.apiEndpoint;
+    row('discovery: apiEndpoint is the configured canonical origin, not the request origin',
+        disco.status === 200 && typeof endpoint === 'string' && endpoint.endsWith('/v1')
+            && !endpoint.includes('127.0.0.1') && !endpoint.includes('localhost'),
+        `status=${disco.status} apiEndpoint=${endpoint}`);
+
     // ---- free recovery lane semantics (Phase 7) ----
     // Byte-mode creation: raw image bytes stream through the worker into the
     // job's object and the row enters the pipeline exactly like a keyed
@@ -682,6 +694,53 @@ async function validateSuccessResponses(base, keys, upstreamPort, seed) {
     row('createRecoveryCheck: global budget exhaustion is free_budget_exhausted',
         budgetHit.status === 429 && budgetHit.json && budgetHit.json.code === 'free_budget_exhausted',
         `status=${budgetHit.status} code=${budgetHit.json && budgetHit.json.code}`);
+    d1(['--command', 'DELETE FROM free_recovery_counters']);
+
+    // F1 accounting regression, in the exact shape of the review evidence:
+    // one admitted request, then refusals — the global counter must reflect
+    // only the admission. Before the fix each per-IP refusal silently
+    // consumed a global slot, so one retrying client could burn the lane's
+    // whole day with zero jobs created. The sequence is self-contained:
+    // admit one (global 1), cap the caller's ip row, fire refusals, and
+    // assert the global counter never moved again.
+    const admit = await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+    });
+    const f1KeyRows = spawnSync(WRANGLER, ['d1', 'execute', 'c2pa-verify-api', '--local', '--json', '--command',
+        `SELECT key FROM free_recovery_counters WHERE day = '${todaySem}' AND key LIKE 'ip:%'`], { cwd: API_DIR, encoding: 'utf8' });
+    let f1IpKey = null;
+    try {
+        const parsed = JSON.parse(f1KeyRows.stdout);
+        f1IpKey = parsed && parsed[0] && parsed[0].results && parsed[0].results[0] && parsed[0].results[0].key;
+    } catch { }
+    if (admit.status === 202 && f1IpKey) {
+        d1(['--command', `UPDATE free_recovery_counters SET count = 50 WHERE day = '${todaySem}' AND key = '${f1IpKey}'`]);
+        for (let i = 0; i < 3; i++) {
+            const refused = await req('POST', `${base}/v1/recovery`, {
+                headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+                body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+            });
+            if (refused.status !== 429 || !refused.json || refused.json.code !== 'free_allowance_exhausted') {
+                row('createRecoveryCheck: seeded per-IP cap produces free_allowance_exhausted', false,
+                    `status=${refused.status} code=${refused.json && refused.json.code}`);
+                break;
+            }
+        }
+        const globalRows = spawnSync(WRANGLER, ['d1', 'execute', 'c2pa-verify-api', '--local', '--json', '--command',
+            `SELECT count FROM free_recovery_counters WHERE day = '${todaySem}' AND key = 'global'`], { cwd: API_DIR, encoding: 'utf8' });
+        let globalCount = null;
+        try {
+            const parsed = JSON.parse(globalRows.stdout);
+            globalCount = parsed && parsed[0] && parsed[0].results && parsed[0].results[0] && parsed[0].results[0].count;
+        } catch { }
+        row('createRecoveryCheck: per-IP refusals do not consume the global budget',
+            Number(globalCount) === 1,
+            `global counter after 1 admission + 3 per-IP refusals: ${globalCount} (must be 1)`);
+    } else {
+        row('createRecoveryCheck: per-IP refusals do not consume the global budget', false,
+            `setup failed — admit status=${admit.status} ip row=${f1IpKey}`);
+    }
     d1(['--command', 'DELETE FROM free_recovery_counters']);
 }
 
@@ -824,6 +883,29 @@ async function reproduceErrors(base, keys, upstreamPort) {
     put('verifyAsset', 429, await req('POST', `${base}/v1/verify`, { key: keys.rate.key }));
     put('createJob', 429, await req('POST', `${base}/v1/jobs`, { key: keys.rate.key, headers: { 'content-type': 'application/json' }, body: '{}' }));
     put('getJob', 429, await req('GET', `${base}/v1/jobs/job_missing`, { key: keys.rate.key }));
+
+    // 429 rate_limited on the public resolution surface — the same 60/minute
+    // budget, keyed on client address rather than API key. Unlike the keyed
+    // warmup there is no fresh address to start from: the success walk's
+    // resolution reads may share the current window, so warmup statuses are
+    // only asserted to be endpoint-healthy (200 or an early limiter 429,
+    // never anything else) — the exhaustion proof is the reproduction rows.
+    // The burst targets services/status (in-memory, cheapest) and every
+    // resolution read must then reject before its handler runs.
+    const pubWarm = [];
+    for (let i = 0; i < 60; i++) {
+        const r = await req('GET', `${base}/v1/services/status`);
+        pubWarm.push(r.status);
+    }
+    const pubCounts = pubWarm.reduce((acc, s) => ({ ...acc, [s]: (acc[s] || 0) + 1 }), {});
+    row('public rate-limit warmup responses are endpoint-healthy throughout',
+        pubWarm.every((s) => s === 200 || s === 429),
+        `status distribution=${JSON.stringify(pubCounts)}`);
+    put('resolutionStatus', 429, await req('GET', `${base}/v1/services/status`));
+    put('resolutionCapabilities', 429, await req('GET', `${base}/v1/services/capabilities`));
+    put('resolutionSupportedAlgorithms', 429, await req('GET', `${base}/v1/services/supportedAlgorithms`));
+    put('queryByBinding', 429, await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent('com.adobe.trustmark.Q')}&value=${encodeURIComponent('AAAA')}`));
+    put('fetchManifest', 429, await req('GET', `${base}/v1/manifests/${'0'.repeat(64)}`));
 
     return reproductions;
 }
