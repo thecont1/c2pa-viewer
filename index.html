@@ -9,7 +9,7 @@
     <title>Content Credentials Verifier — c2pa.creds.im</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css">
 </head>
@@ -71,8 +71,9 @@
             <!-- Welcome / Drop Zone -->
             <div id="dragDropZone" class="welcome-zone">
                 <!-- Spinner behind select button (moved outside welcome-content) -->
-                <div id="loadingIndicator" class="loading-indicator" style="display: none;">
-                    <svg class="spinner-dots" viewBox="0 0 1195 1195" xmlns="http://www.w3.org/2000/svg">
+                <div id="loadingIndicator" class="loading-indicator" style="display: none;" role="status">
+                    <span class="sr-only">Loading image metadata…</span>
+                    <svg class="spinner-dots" viewBox="0 0 1195 1195" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                         <path d="M469.333 192c0-70.692 57.308-128 128-128s128 57.308 128 128c0 70.692-57.308 128-128 128s-128-57.308-128-128zm271.53 112.47c0-70.692 57.308-128 128-128s128 57.308 128 128c0 70.692-57.308 128-128 128s-128-57.308-128-128zM917.333 576c0-35.346 28.654-64 64-64s64 28.654 64 64c0 35.346-28.654 64-64 64s-64-28.654-64-64zm-112.47 271.53c0-35.346 28.654-64 64-64s64 28.654 64 64c0 35.346-28.654 64-64 64s-64-28.654-64-64zM533.335 960c0-35.346 28.654-64 64-64s64 28.654 64 64c0 35.346-28.654 64-64 64s-64-28.654-64-64zm-271.53-112.47c0-35.346 28.654-64 64-64s64 28.654 64 64c0 35.346-28.654 64-64 64s-64-28.654-64-64zm-32-543.06c0-53.019 42.981-96 96-96s96 42.981 96 96-42.98 96-96 96-96-42.981-96-96zM141.333 576c0-39.765 32.235-72 72-72s72 32.235 72 72-32.235 72-72 72-72-32.235-72-72z"/>
                     </svg>
                 </div>
@@ -105,13 +106,13 @@
                 </a>
                 <div class="toolbar-buttons">
                     <button class="toolbar-btn" id="resetBtn" aria-label="Reset to welcome page">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M7 6a7.75 7.75 0 1 0 10 0" />
                             <path d="M12 4l0 8" />
                         </svg>
                     </button>
                     <button class="toolbar-btn" id="themeToggle" aria-label="Toggle theme">
-                        <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="5"/>
                             <line x1="12" y1="1" x2="12" y2="3"/>
                             <line x1="12" y1="21" x2="12" y2="23"/>
@@ -122,12 +123,12 @@
                             <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
                             <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
                         </svg>
-                        <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
                         </svg>
                     </button>
                     <button class="toolbar-btn" id="infoBtn" aria-label="About this app">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="10"/>
                             <line x1="12" y1="16" x2="12" y2="12"/>
                             <line x1="12" y1="8" x2="12.01" y2="8"/>
@@ -181,13 +182,13 @@
                 <div class="cc-status-section digital-source-section" id="digitalSourceSection" style="display: none;">
                     <div class="cc-status-card" id="digitalSourceCard">
                         <div class="cc-status-header">
-                            <div class="cc-status-icon" id="digitalSourceIcon"></div>
+                            <div class="cc-status-icon" id="digitalSourceIcon" aria-hidden="true"></div>
                             <div class="cc-status-title">
                                 <span class="cc-status-label">Digital Source</span>
                                 <span class="cc-status-value" id="digitalSourceLabel"></span>
-                                <span class="cc-status-hint" id="digitalSourceHint"></span>
                             </div>
                         </div>
+                        <span class="cc-status-hint" id="digitalSourceHint"></span>
                     </div>
                 </div>
 
@@ -196,7 +197,7 @@
                     <h2 class="section-title">AI involvement</h2>
                     <button type="button" class="ai-summary" id="aiSummary" aria-expanded="true" aria-controls="aiDetailWrap">
                         <span class="ai-summary-text" id="aiSummaryText"></span>
-                        <svg class="ai-summary-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                        <svg class="ai-summary-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                     </button>
                     <div class="ai-detail-wrap" id="aiDetailWrap">
                         <div class="ai-detail-inner">
@@ -221,7 +222,7 @@
                         <div class="thumbnail-container">
                             <img id="sourceImage" class="thumbnail" src="" alt="Original Image Thumbnail" style="display: none;">
                             <div class="thumbnail-placeholder" id="thumbnailPlaceholder">
-                                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                                     <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
                                     <circle cx="8.5" cy="8.5" r="1.5"/>
                                     <polyline points="21 15 16 10 5 21"/>
@@ -254,7 +255,7 @@
                     <h2 class="section-title">Provenance History</h2>
                     <div class="provenance-timeline" id="provenanceTimeline">
                         <div class="timeline-empty" id="provenanceEmpty">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                                 <circle cx="12" cy="12" r="10"/>
                                 <line x1="12" y1="8" x2="12" y2="12"/>
                                 <line x1="12" y1="16" x2="12.01" y2="16"/>
@@ -280,7 +281,7 @@
                     <!-- Camera & Lens -->
                     <div class="tech-group metadata-section">
                         <h3 class="tech-group-title">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                                 <circle cx="12" cy="13" r="4"/>
                             </svg>
@@ -305,7 +306,7 @@
                     <!-- Exposure Settings -->
                     <div class="tech-group metadata-section">
                         <h3 class="tech-group-title">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <circle cx="12" cy="12" r="3"/>
                                 <path d="M12 1v6m0 6v6m4.22-10.22l4.24-4.24M6.34 17.66l-4.24 4.24M23 12h-6m-6 0H1m20.24 4.24l-4.24-4.24M6.34 6.34L2.1 2.1"/>
                             </svg>
@@ -348,7 +349,7 @@
                     <!-- Image Properties -->
                     <div class="tech-group metadata-section">
                         <h3 class="tech-group-title">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
                                 <line x1="8" y1="12" x2="16" y2="12"/>
                                 <line x1="12" y1="8" x2="12" y2="16"/>
@@ -393,7 +394,7 @@
     <div class="modal-overlay" id="aboutModal">
         <div class="modal-content">
             <button class="modal-close" id="modalClose" aria-label="Close">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"/>
                     <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
