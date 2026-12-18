@@ -278,6 +278,19 @@ per binding value: collisions and registry poisoning produce noise
 candidates, never forgery, because resolution consumers validate every
 candidate themselves.
 
+Retention model — permanent, public, verbatim, and deliberately so.
+Stripping can happen at any point in an asset's distribution life, so the
+registry is the archive of record: no TTL, no deletion path, and public
+read by content hash. The stored bytes are the signed manifest store
+verbatim — redaction inside a signed blob would invalidate its signature —
+which means everything the publisher signed into the manifest, metadata
+assertions included (EXIF coordinates are the sharp edge), becomes
+publicly retrievable forever once verified here. `strip_gps` is strictly a
+response control: it redacts what a verification response carries and does
+not — cryptographically cannot — redact the archived store. This trade-off
+is documented at the write surface (`verifyAsset`) and both read surfaces
+so publishers encounter it before the archive does.
+
 **6.2 — Indexing at verification time.** The registry's value scales with
 coverage, so verification doubles as indexing:
 
@@ -349,16 +362,34 @@ carrying no embedded manifest (exactly the stripping population):
   validations per job.
 - Sidecar validation is c2pa-rs's `Reader::with_manifest_data_and_stream`
   — the recovered store drives the normal analysis pipeline, so the
-  validation report is the full standard extraction. The grading keys on
-  `claimSignature.validated` alone: the asset hard binding is EXPECTED to
-  fail for transformed media (recompression is precisely what destroys
-  embedded manifests), so `assertion.dataHash.mismatch` is evidence detail
-  describing the transformation, never a gate. Proven end-to-end locally:
+  validation report is the full standard extraction. Soundness is
+  conjunctive: the claim signature must validate AND the watermark must
+  corroborate a whole-image binding to this asset (the sidecar analysis
+  re-runs durability correlation scope-aware — a region-scoped declaration
+  never compares whole-image payloads, so its registry match cannot grade
+  recovered). The asset hard binding is EXPECTED to fail for transformed
+  media (recompression is precisely what destroys embedded manifests), so
+  `assertion.dataHash.mismatch` is evidence detail describing the
+  transformation, never a gate. Proven end-to-end locally:
   the stripped-and-recompressed copy of `fixtures/watermarked.jpg` decodes
   to a lookup value byte-identical to the indexed declaration, and the
   recovered store validates with a sound claim signature, a mismatched
   hard binding (correct — the pixels were recompressed), and a `matched`
   durability correlation that closes the evidence loop.
+- Attribution under collision: watermark payload bits are copyable — any
+  signer can declare a block value read out of someone else's watermark,
+  and such a colliding declaration validates exactly as well as the
+  genuine record. The runner therefore ranks sound candidates rather
+  than taking the first: a candidate whose hard binding still matches
+  the asset bytes outranks claim-signature-only evidence (byte-identical
+  pixels are the one property a copied declaration cannot reproduce), and
+  ties preserve consideration order, which the registry lookup fixes
+  earliest-seen-first within each binding — for the colliding-declaration
+  case (one binding, several manifests) that is precisely registration
+  order, which the collider cannot backdate. Every validated candidate is reported in
+  `candidates_validated` with its binding state: when more than one
+  record validates, the attribution is a ranked preference, never a
+  proof, and consumers can see the whole field.
 - Verdict taxonomy: `recovered` (a registry candidate is cryptographically
   sound), `resolved_unvalidated` (candidates exist but none validates —
   noise, collision, or poisoning, never evidence), `unresolved` (a payload

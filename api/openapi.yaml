@@ -53,6 +53,18 @@ paths:
         provenance they vouch for stays recoverable if the metadata is later
         stripped downstream; the transient copy is deleted when indexing
         completes (typically seconds) and is never part of any result.
+
+        Registry retention: the indexing pipeline stores the signed manifest
+        store itself — verbatim bytes, content-addressed — and serves it
+        publicly and permanently through the resolution API. Verbatim is a
+        cryptographic necessity (redaction inside a signed blob invalidates
+        the signature), which means every assertion the publisher signed —
+        including metadata such as embedded coordinates — becomes publicly
+        retrievable by content hash, with no deletion path and no expiry.
+        `strip_gps` is a response control only: it redacts what THIS
+        verification response carries and cannot redact the archived store.
+        Do not verify assets here whose signed metadata you are not prepared
+        to publish permanently.
       operationId: verifyAsset
       parameters:
         - $ref: '#/components/parameters/Include'
@@ -1046,6 +1058,11 @@ paths:
         matching active manifest identifiers. Query is public by design:
         resolution is the ecosystem's manifest-recovery mechanism, and every
         candidate is cryptographically validated by the consumer regardless.
+
+        Retention: entries are permanent — indexed at verification time,
+        served without expiry or deletion path, because stripping can happen
+        at any point in an asset's life and the registry is the only copy
+        that survives it.
       operationId: queryByBinding
       security: []
       parameters:
@@ -1073,6 +1090,8 @@ paths:
                 $ref: '#/components/schemas/SoftBindingQueryResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /manifests/{manifestId}:
     get:
       tags: [resolution]
@@ -1080,7 +1099,12 @@ paths:
       description: >-
         Retrieves a manifest store held by this repository — the mandatory
         fetch route of the Soft Binding Resolution API. Bytes are the JUMBF
-        manifest store exactly as embedded when indexed.
+        manifest store exactly as embedded when indexed: verbatim signed
+        bytes, so every assertion the publisher signed is inside — including
+        any signed metadata assertions (EXIF, coordinates, authorship).
+        Public by design, immutable, and permanent: there is no deletion
+        path, and response-level redaction controls such as `strip_gps`
+        never apply to the archive.
       operationId: fetchManifest
       security: []
       parameters:
@@ -1096,6 +1120,8 @@ paths:
             application/c2pa: {}
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /services/supportedAlgorithms:
     get:
       tags: [resolution]
@@ -1110,6 +1136,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SoftBindingAlgList'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /services/status:
     get:
       tags: [resolution]
@@ -1123,6 +1151,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResolutionServiceStatus'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /services/capabilities:
     get:
       tags: [resolution]
@@ -1136,6 +1166,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResolutionCapabilities'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /signup/free:
     post:
       tags: [keys]
@@ -1971,7 +2003,7 @@ components:
             false-positives on ~5% of arbitrary images): it is a lookup key,
             and only cryptographic validation of a recovered manifest makes
             provenance attach to the asset.
-          required: [status, manifest_id, alg, candidates_tested, detail, validation, recovered_result]
+          required: [status, manifest_id, alg, candidates_tested, candidates_validated, detail, validation, recovered_result]
           additionalProperties: false
           properties:
             status:
@@ -2000,6 +2032,36 @@ components:
             candidates_tested:
               type: integer
               description: How many registry candidates were sidecar-validated.
+            candidates_validated:
+              type: array
+              description: |
+                Every registry candidate that validated — not just the one
+                attribution selected. Watermark payload bits are copyable:
+                any signer can declare a block value copied from someone
+                else's watermark, and such a colliding declaration validates
+                exactly as well as the genuine record. Attribution ranks
+                candidates (hard-binding corroboration first, then earliest
+                registration) and picks the leader; this array is the
+                transparency contract — when it holds more than one entry,
+                the attribution is a preference, never a proof.
+              items:
+                type: object
+                required: [manifest_id, hard_binding_validated, validation]
+                additionalProperties: false
+                properties:
+                  manifest_id:
+                    type: [string, 'null']
+                    description: Content-addressed id of the validated candidate manifest store.
+                  hard_binding_validated:
+                    type: boolean
+                    description: |
+                      Whether the candidate's asset hard binding still
+                      matches these bytes — only possible when the asset is
+                      byte-unmodified since signing, and the one property a
+                      copied watermark declaration cannot reproduce.
+                  validation:
+                    type: [object, 'null']
+                    description: Claim-signature validation summary (state and success codes).
             detail:
               type: [string, 'null']
               description: Plain-language evidence narrative.
