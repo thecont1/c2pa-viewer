@@ -3,8 +3,15 @@
 // camera-native-raw → DNG conversion from a rendered-JPEG → DNG conversion.
 // Everything here is best-effort evidence extraction, never asset validation.
 
-use quick_xml::events::Event;
-use quick_xml::{Reader, XmlVersion};
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::{Namespace, NamespaceResolver, ResolveResult};
+use quick_xml::reader::NsReader;
+use quick_xml::{Decoder, XmlVersion};
+
+const NS_RDF: &[u8] = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+const NS_XMP_MM: &[u8] = b"http://ns.adobe.com/xap/1.0/mm/";
+const NS_ST_EVT: &[u8] = b"http://ns.adobe.com/xap/1.0/sType/ResourceEvent#";
+const NS_CRS: &[u8] = b"http://ns.adobe.com/camera-raw-settings/1.0/";
 
 #[derive(Clone, Debug, Default)]
 pub struct XmpHistoryEvent {
@@ -17,6 +24,20 @@ pub struct XmpLineage {
     pub preserved_file_name: Option<String>,
     pub raw_file_name: Option<String>,
     pub history: Vec<XmpHistoryEvent>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextTarget {
+    PreservedFileName,
+    RawFileName,
+    Action,
+    Parameters,
+}
+
+struct TextCapture {
+    target: TextTarget,
+    depth: usize,
+    value: String,
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -41,44 +62,270 @@ fn nonempty(value: String) -> Option<String> {
     if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
 }
 
+fn namespace_matches(result: &ResolveResult<'_>, expected: &[u8]) -> bool {
+    match result {
+        ResolveResult::Bound(Namespace(actual)) => *actual == expected,
+        _ => false,
+    }
+}
+
+fn element_is(result: &ResolveResult<'_>, local: &[u8], namespace: &[u8], name: &[u8]) -> bool {
+    namespace_matches(result, namespace) && local == name
+}
+
+fn append_attr_value(slot: &mut Option<String>, value: String) {
+    if slot.is_none() {
+        *slot = nonempty(value);
+    }
+}
+
+fn start_capture(capture: &mut Option<TextCapture>, target: TextTarget, depth: usize) {
+    if capture.is_none() {
+        *capture = Some(TextCapture { target, depth, value: String::new() });
+    }
+}
+
+fn handle_open_element(
+    element: &BytesStart<'_>,
+    element_ns: &ResolveResult<'_>,
+    resolver: &NamespaceResolver,
+    decoder: Decoder,
+    depth: usize,
+    out: &mut XmpLineage,
+    history_depth: &mut Option<usize>,
+    event: &mut Option<XmpHistoryEvent>,
+    event_depth: &mut Option<usize>,
+    capture: &mut Option<TextCapture>,
+) {
+    let local = element.local_name();
+    let local = local.as_ref();
+    let is_history_container = element_is(element_ns, local, NS_XMP_MM, b"History");
+    let is_history_entry = element_is(element_ns, local, NS_RDF, b"li");
+
+    if is_history_container {
+        *history_depth = Some(depth);
+    }
+    if history_depth.is_some() && is_history_entry && event.is_none() {
+        *event = Some(XmpHistoryEvent::default());
+        *event_depth = Some(depth);
+    }
+
+    for attr in element.attributes().flatten() {
+        let value = match attr.decoded_and_normalized_value(XmlVersion::Implicit1_0, decoder) {
+            Ok(value) => value.into_owned(),
+            Err(_) => continue,
+        };
+        let (attr_ns, attr_local) = resolver.resolve_attribute(attr.key);
+        let attr_local = attr_local.as_ref();
+        if namespace_matches(&attr_ns, NS_XMP_MM) && attr_local == b"PreservedFileName" {
+            append_attr_value(&mut out.preserved_file_name, value);
+        } else if namespace_matches(&attr_ns, NS_CRS) && attr_local == b"RawFileName" {
+            append_attr_value(&mut out.raw_file_name, value);
+        } else if *event_depth == Some(depth) && namespace_matches(&attr_ns, NS_ST_EVT) {
+            if let Some(current) = event.as_mut() {
+                match attr_local {
+                    b"action" => append_attr_value(&mut current.action, value),
+                    b"parameters" => append_attr_value(&mut current.parameters, value),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if element_is(element_ns, local, NS_XMP_MM, b"PreservedFileName") && out.preserved_file_name.is_none() {
+        start_capture(capture, TextTarget::PreservedFileName, depth);
+    } else if element_is(element_ns, local, NS_CRS, b"RawFileName") && out.raw_file_name.is_none() {
+        start_capture(capture, TextTarget::RawFileName, depth);
+    } else if let Some(event_start) = *event_depth {
+        if depth > event_start && namespace_matches(element_ns, NS_ST_EVT) {
+            if let Some(current) = event.as_ref() {
+                match local {
+                    b"action" if current.action.is_none() => start_capture(capture, TextTarget::Action, depth),
+                    b"parameters" if current.parameters.is_none() => start_capture(capture, TextTarget::Parameters, depth),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn finish_capture(capture: TextCapture, out: &mut XmpLineage, event: &mut Option<XmpHistoryEvent>) {
+    let Some(value) = nonempty(capture.value) else {
+        return;
+    };
+    match capture.target {
+        TextTarget::PreservedFileName => {
+            if out.preserved_file_name.is_none() {
+                out.preserved_file_name = Some(value);
+            }
+        }
+        TextTarget::RawFileName => {
+            if out.raw_file_name.is_none() {
+                out.raw_file_name = Some(value);
+            }
+        }
+        TextTarget::Action => {
+            if let Some(current) = event.as_mut() {
+                if current.action.is_none() {
+                    current.action = Some(value);
+                }
+            }
+        }
+        TextTarget::Parameters => {
+            if let Some(current) = event.as_mut() {
+                if current.parameters.is_none() {
+                    current.parameters = Some(value);
+                }
+            }
+        }
+    }
+}
+
+fn normalize_event(mut event: XmpHistoryEvent) -> XmpHistoryEvent {
+    event.action = event.action.and_then(nonempty);
+    event.parameters = event.parameters.and_then(nonempty);
+    event
+}
+
+fn handle_close_element(
+    is_history_container: bool,
+    is_history_entry: bool,
+    depth: usize,
+    out: &mut XmpLineage,
+    history_depth: &mut Option<usize>,
+    event: &mut Option<XmpHistoryEvent>,
+    event_depth: &mut Option<usize>,
+    capture: &mut Option<TextCapture>,
+) {
+    if capture.as_ref().map(|current| current.depth) == Some(depth) {
+        if let Some(current) = capture.take() {
+            finish_capture(current, out, event);
+        }
+    }
+
+    if is_history_entry && *event_depth == Some(depth) {
+        if let Some(current) = event.take() {
+            let current = normalize_event(current);
+            if current.action.is_some() || current.parameters.is_some() {
+                out.history.push(current);
+            }
+        }
+        *event_depth = None;
+    }
+    if is_history_container && *history_depth == Some(depth) {
+        *history_depth = None;
+    }
+}
+
+fn append_capture_text(capture: &mut Option<TextCapture>, value: &str) {
+    if let Some(current) = capture.as_mut() {
+        current.value.push_str(value);
+    }
+}
+
 pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
     let packet = xmp_packet(bytes)?;
     let text = std::str::from_utf8(packet).ok()?;
-    let mut reader = Reader::from_str(text);
+    let mut reader = NsReader::from_str(text);
     let mut out = XmpLineage::default();
+    let mut depth = 0usize;
+    let mut history_depth = None;
+    let mut event = None;
+    let mut event_depth = None;
+    let mut capture = None;
 
     loop {
-        let event = match reader.read_event() {
+        let xml_event = match reader.read_event() {
             Ok(event) => event,
             Err(_) => break,
         };
-        match event {
-            Event::Start(element) | Event::Empty(element) => {
+        match xml_event {
+            Event::Start(element) => {
+                depth += 1;
+                let element_ns = reader.resolver().resolve_element(element.name()).0;
+                handle_open_element(
+                    &element,
+                    &element_ns,
+                    reader.resolver(),
+                    reader.decoder(),
+                    depth,
+                    &mut out,
+                    &mut history_depth,
+                    &mut event,
+                    &mut event_depth,
+                    &mut capture,
+                );
+            }
+            Event::Empty(element) => {
+                let element_depth = depth + 1;
+                let element_ns = reader.resolver().resolve_element(element.name()).0;
                 let local = element.local_name();
-                let local_bytes = local.as_ref();
-                let mut action = None;
-                let mut parameters = None;
-                for attr in element.attributes().flatten() {
-                    let key = attr.key.local_name();
-                    let key_bytes = key.as_ref();
-                    let value = match attr.decoded_and_normalized_value(XmlVersion::Implicit1_0, reader.decoder()) {
-                        Ok(value) => value.into_owned(),
-                        Err(_) => continue,
-                    };
-                    match key_bytes {
-                        b"PreservedFileName" if out.preserved_file_name.is_none() => {
-                            out.preserved_file_name = nonempty(value);
-                        }
-                        b"RawFileName" if out.raw_file_name.is_none() => {
-                            out.raw_file_name = nonempty(value);
-                        }
-                        b"action" => action = nonempty(value),
-                        b"parameters" => parameters = nonempty(value),
-                        _ => {}
-                    }
+                let is_history_container = element_is(&element_ns, local.as_ref(), NS_XMP_MM, b"History");
+                let is_history_entry = element_is(&element_ns, local.as_ref(), NS_RDF, b"li");
+                handle_open_element(
+                    &element,
+                    &element_ns,
+                    reader.resolver(),
+                    reader.decoder(),
+                    element_depth,
+                    &mut out,
+                    &mut history_depth,
+                    &mut event,
+                    &mut event_depth,
+                    &mut capture,
+                );
+                handle_close_element(
+                    is_history_container,
+                    is_history_entry,
+                    element_depth,
+                    &mut out,
+                    &mut history_depth,
+                    &mut event,
+                    &mut event_depth,
+                    &mut capture,
+                );
+            }
+            Event::End(element) => {
+                let element_ns = reader.resolver().resolve_element(element.name()).0;
+                let local = element.local_name();
+                let is_history_container = element_is(&element_ns, local.as_ref(), NS_XMP_MM, b"History");
+                let is_history_entry = element_is(&element_ns, local.as_ref(), NS_RDF, b"li");
+                handle_close_element(
+                    is_history_container,
+                    is_history_entry,
+                    depth,
+                    &mut out,
+                    &mut history_depth,
+                    &mut event,
+                    &mut event_depth,
+                    &mut capture,
+                );
+                depth = depth.saturating_sub(1);
+            }
+            Event::Text(text) => {
+                if let Ok(value) = text.xml_content(XmlVersion::Implicit1_0) {
+                    append_capture_text(&mut capture, &value);
                 }
-                if local_bytes == b"li" && (action.is_some() || parameters.is_some()) {
-                    out.history.push(XmpHistoryEvent { action, parameters });
+            }
+            Event::CData(text) => {
+                if let Ok(value) = text.xml_content(XmlVersion::Implicit1_0) {
+                    append_capture_text(&mut capture, &value);
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let resolved = match reference.resolve_char_ref() {
+                    Ok(Some(ch)) => Some(ch.to_string()),
+                    _ => match &reference[..] {
+                        b"lt" => Some("<".to_string()),
+                        b"gt" => Some(">".to_string()),
+                        b"amp" => Some("&".to_string()),
+                        b"apos" => Some("'".to_string()),
+                        b"quot" => Some("\"".to_string()),
+                        _ => None,
+                    },
+                };
+                if let Some(value) = resolved {
+                    append_capture_text(&mut capture, &value);
                 }
             }
             Event::Eof => break,
@@ -97,6 +344,10 @@ pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
 mod tests {
     use super::*;
 
+    fn packet(xml: &str) -> Vec<u8> {
+        xml.as_bytes().to_vec()
+    }
+
     #[test]
     fn extracts_lightroom_conversion_lineage_from_real_fixture() {
         let bytes = include_bytes!("../../../fixtures/DSCF9243.jpg");
@@ -106,6 +357,76 @@ mod tests {
             event.action.as_deref() == Some("converted")
                 && event.parameters.as_deref() == Some("from image/x-fuji-raw to image/dng")
         }));
+    }
+
+    #[test]
+    fn reads_resource_event_fields_as_element_text() {
+        let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+                               xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+                               xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
+                <xmpMM:PreservedFileName>DSCF0001.RAF</xmpMM:PreservedFileName>
+                <crs:RawFileName>backup.dng</crs:RawFileName>
+                <xmpMM:History><rdf:Seq><rdf:li>
+                  <stEvt:action>converted</stEvt:action>
+                  <stEvt:parameters>from image/jpeg to image/dng</stEvt:parameters>
+                </rdf:li></rdf:Seq></xmpMM:History>
+              </rdf:Description>
+            </rdf:RDF>
+          </x:xmpmeta>"##;
+        let lineage = extract_xmp_lineage(&packet(xml)).expect("xmp lineage");
+        assert_eq!(lineage.preserved_file_name.as_deref(), Some("DSCF0001.RAF"));
+        assert_eq!(lineage.raw_file_name.as_deref(), Some("backup.dng"));
+        assert_eq!(lineage.history.len(), 1);
+        assert_eq!(lineage.history[0].action.as_deref(), Some("converted"));
+        assert_eq!(lineage.history[0].parameters.as_deref(), Some("from image/jpeg to image/dng"));
+    }
+
+    #[test]
+    fn namespace_uri_not_prefix_controls_acceptance() {
+        let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:mm="http://ns.adobe.com/xap/1.0/mm/"
+                               xmlns:evt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+                               mm:PreservedFileName="DSCF0001.RAF">
+                <mm:History><rdf:Seq><rdf:li evt:action="converted" evt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></mm:History>
+              </rdf:Description>
+            </rdf:RDF>
+          </x:xmpmeta>"##;
+        let lineage = extract_xmp_lineage(&packet(xml)).expect("xmp lineage");
+        assert_eq!(lineage.preserved_file_name.as_deref(), Some("DSCF0001.RAF"));
+        assert_eq!(lineage.history.len(), 1);
+    }
+
+    #[test]
+    fn wrong_namespaces_are_rejected() {
+        let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:xmpMM="http://evil.example/mm/"
+                               xmlns:stEvt="http://evil.example/resource-event#"
+                               xmpMM:PreservedFileName="EVIL.RAF">
+                <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+              </rdf:Description>
+            </rdf:RDF>
+          </x:xmpmeta>"##;
+        assert!(extract_xmp_lineage(&packet(xml)).is_none());
+    }
+
+    #[test]
+    fn resource_events_outside_xmpmm_history_are_ignored() {
+        let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+                               xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+                <rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/></rdf:Seq>
+                <xmpMM:PreservedFileName>DSCF0001.RAF</xmpMM:PreservedFileName>
+              </rdf:Description>
+            </rdf:RDF>
+          </x:xmpmeta>"##;
+        let lineage = extract_xmp_lineage(&packet(xml)).expect("xmp lineage");
+        assert_eq!(lineage.preserved_file_name.as_deref(), Some("DSCF0001.RAF"));
+        assert!(lineage.history.is_empty());
     }
 
     #[test]

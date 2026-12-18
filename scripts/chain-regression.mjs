@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Claim-generator v2 display and the manifest chain walk. No browser, no port.
 
-import { claimGeneratorDisplay, manifestChain, normalizeClaimGeneratorInfo } from '../packages/core/src/c2pa.js';
+import { claimGeneratorDisplay, hasValidAssetBinding, manifestChain, normalizeClaimGeneratorInfo } from '../packages/core/src/c2pa.js';
 import { formatProvenanceForWeb } from '../packages/core/src/c2pa.js';
 
 let failed = 0;
@@ -564,8 +564,27 @@ check('asset-binding family recognition is not dataHash-only',
     provenanceVerificationLabel('Invalid', ['assertion.bmffHash.mismatch']) === 'Asset Binding Failed');
 check('signer trust failure is distinguished from signature cryptography',
     provenanceVerificationLabel('Invalid', ['signingCredential.untrusted']) === 'Signer Not Trusted');
+check('mixed signer-trust and validation failures are not mislabeled as trust-only',
+    provenanceVerificationLabel('Invalid', ['assertion.hashedURI.mismatch', 'signingCredential.untrusted']) === 'Validation Failed');
+check('mixed signer-trust and validation failures are order-independent',
+    provenanceVerificationLabel('Invalid', ['signingCredential.untrusted', 'assertion.hashedURI.mismatch']) === 'Validation Failed');
 check('other validation failure remains honestly generic',
     provenanceVerificationLabel('Invalid', ['assertion.hashedURI.mismatch']) === 'Validation Failed');
+
+const validationWith = (success, failure = []) => ({
+    results: {
+        success: success.map((code) => ({ code })),
+        failure: failure.map((code) => ({ code })),
+    },
+});
+check('explicit hard-binding match is a validated asset binding',
+    hasValidAssetBinding(validationWith(['assertion.dataHash.match'])) === true);
+check('bmff hard-binding match is a validated asset binding',
+    hasValidAssetBinding(validationWith(['assertion.bmffHash.match'])) === true);
+check('absent hard-binding evidence is not a pass',
+    hasValidAssetBinding(validationWith([], [])) === false);
+check('a hard-binding failure dominates a recorded match',
+    hasValidAssetBinding(validationWith(['assertion.dataHash.match'], ['assertion.dataHash.mismatch'])) === false);
 
 if (failed) {
     console.error(`${failed} failed`);

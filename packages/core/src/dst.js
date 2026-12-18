@@ -172,17 +172,28 @@ function conversionEndpoints(parameters) {
     return match ? { from: match[1], to: match[2] } : null;
 }
 
+function isJpegReference(value) {
+    const lower = String(value || '').trim().toLowerCase().split(';', 1)[0];
+    if (lower === 'image/jpeg' || lower === 'image/jpg') return true;
+    const clean = lower.split(/[?#]/, 1)[0];
+    return clean.endsWith('.jpg') || clean.endsWith('.jpeg');
+}
+
 function xmpSupportsCameraRawLineage(xmpLineage) {
     if (!xmpLineage || typeof xmpLineage !== 'object') return false;
-    if (hasCameraNativeRawExtension(xmpLineage.preserved_file_name)) return true;
+    let rawConversion = false;
+    let jpegConversion = false;
     for (const event of xmpLineage.history || []) {
         const action = String((event && event.action) || '').toLowerCase();
         if (action && action !== 'converted') continue;
         const endpoints = conversionEndpoints(event && event.parameters);
-        if (!endpoints) continue;
-        if (isCameraNativeRawValue(endpoints.from) && isDngReference({ format: endpoints.to })) return true;
+        if (!endpoints || !isDngReference({ format: endpoints.to })) continue;
+        if (isJpegReference(endpoints.from)) jpegConversion = true;
+        if (isCameraNativeRawValue(endpoints.from)) rawConversion = true;
     }
-    return false;
+    if (jpegConversion) return false;
+    if (rawConversion) return true;
+    return hasCameraNativeRawExtension(xmpLineage.preserved_file_name);
 }
 
 // A raw ingredient asserts camera lineage only in a parentOf relationship —
@@ -195,6 +206,7 @@ function xmpSupportsCameraRawLineage(xmpLineage) {
 function isCameraRawContainer(ingredient, evidence = {}) {
     if (isCameraNativeRawReference(ingredient || {})) return true;
     if (!isDngReference(ingredient || {})) return false;
+    if (evidence.asset_binding_validated !== true) return false;
     return xmpSupportsCameraRawLineage(evidence.xmp_lineage || evidence.xmpLineage);
 }
 

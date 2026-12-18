@@ -976,8 +976,12 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             return { result: empty, validation, manifestLabel, crjson };
         }
 
-        const xmpLineage = await extractXmpLineage(bytes);
-        const c2paData = extractManifestData(store, { xmp_lineage: xmpLineage });
+        const assetBindingValidated = hasValidAssetBinding(validation);
+        const xmpLineage = assetBindingValidated ? await extractXmpLineage(bytes) : null;
+        const c2paData = extractManifestData(store, {
+            xmp_lineage: xmpLineage,
+            asset_binding_validated: assetBindingValidated,
+        });
         if (!c2paData) {
             const empty = emptyC2paResult();
             if (anchors) empty.trust = trustInfo;
@@ -1071,13 +1075,31 @@ function isAssetBindingFailureCode(code) {
     return parts.length > 1 && parts[0].endsWith('Hash');
 }
 
+function isAssetBindingSuccessCode(code) {
+    if (!code || !code.startsWith('assertion.')) return false;
+    const parts = code.slice('assertion.'.length).split('.');
+    return parts.length > 1 && parts[0].endsWith('Hash') && parts[1] === 'match';
+}
+
+// A hard binding is evidence only when the engine explicitly matched it and
+// no assertion.*Hash failure contradicts that match. An absent binding check
+// is not a pass.
+export function hasValidAssetBinding(validation) {
+    const results = validation && validation.results;
+    const successCodes = validationCodeList(results && results.success);
+    const failureCodes = validationCodeList(results && results.failure);
+    return successCodes.some(isAssetBindingSuccessCode)
+        && !failureCodes.some(isAssetBindingFailureCode);
+}
+
 export function verificationLabel(validationState, validation = null) {
     if (validationState === 'Valid' || validationState === 'Trusted') return 'Signature Valid';
     if (validationState === 'Invalid') {
         const failureCodes = validationCodeList(validation && validation.results && validation.results.failure);
         if (failureCodes.some((code) => code.startsWith('claimSignature.'))) return 'Signature Invalid';
         if (failureCodes.some(isAssetBindingFailureCode)) return 'Asset Binding Failed';
-        if (failureCodes.includes('signingCredential.untrusted')) return 'Signer Not Trusted';
+        if (failureCodes.includes('signingCredential.untrusted')
+            && failureCodes.every((code) => code === 'signingCredential.untrusted')) return 'Signer Not Trusted';
         return failureCodes.length ? 'Validation Failed' : 'Signature Invalid';
     }
     return 'Not Verified';

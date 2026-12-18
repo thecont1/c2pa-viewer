@@ -1177,10 +1177,14 @@ fn resolve_action_template(assertion_data: &Value, action: &Value) -> Value {
 }
 
 fn extract_manifest_data(store: &Value) -> Option<Value> {
-    extract_manifest_data_with_evidence(store, None)
+    extract_manifest_data_with_evidence(store, None, false)
 }
 
-fn extract_manifest_data_with_evidence(store: &Value, xmp_lineage: Option<&XmpLineage>) -> Option<Value> {
+fn extract_manifest_data_with_evidence(
+    store: &Value,
+    xmp_lineage: Option<&XmpLineage>,
+    asset_binding_validated: bool,
+) -> Option<Value> {
     let manifest = active_manifest(store)?;
 
     let mut basic = Map::new();
@@ -1338,7 +1342,7 @@ fn extract_manifest_data_with_evidence(store: &Value, xmp_lineage: Option<&XmpLi
     result.insert("digital_source_type".into(), Value::Null);
 
     let result_value = Value::Object(result);
-    let class = classify_digital_source_with_evidence(&result_value, xmp_lineage);
+    let class = classify_digital_source_with_evidence(&result_value, xmp_lineage, asset_binding_validated);
     if let Value::Object(mut obj) = result_value {
         obj.insert("digital_source_type".into(), class.digital_source_type);
         obj.insert("inferred_hints".into(), class.inferred_hints);
@@ -1410,6 +1414,33 @@ fn is_asset_binding_failure_code(code: &str) -> bool {
     family.ends_with("Hash") && parts.next().is_some()
 }
 
+fn is_asset_binding_success_code(code: &str) -> bool {
+    let Some(rest) = code.strip_prefix("assertion.") else {
+        return false;
+    };
+    let mut parts = rest.split('.');
+    let family = parts.next().unwrap_or("");
+    family.ends_with("Hash") && parts.next() == Some("match")
+}
+
+// A hard binding is evidence only when the engine explicitly matched it and
+// no assertion.*Hash failure contradicts that match. An absent binding check
+// is not a pass.
+fn has_valid_asset_binding(validation: &Value) -> bool {
+    let codes = |key: &str| -> Vec<&str> {
+        validation
+            .get("results")
+            .and_then(|v| v.get(key))
+            .and_then(|v| v.as_array())
+            .map(|rows| rows.iter().filter_map(validation_code_str).collect())
+            .unwrap_or_default()
+    };
+    let success = codes("success");
+    let failure = codes("failure");
+    success.iter().any(|code| is_asset_binding_success_code(code))
+        && !failure.iter().any(|code| is_asset_binding_failure_code(code))
+}
+
 fn verification_label(state: Option<&str>, validation: Option<&Value>) -> &'static str {
     match state {
         Some("Valid") | Some("Trusted") => "Signature Valid",
@@ -1424,7 +1455,9 @@ fn verification_label(state: Option<&str>, validation: Option<&Value>) -> &'stat
                 "Signature Invalid"
             } else if failures.iter().any(|code| is_asset_binding_failure_code(code)) {
                 "Asset Binding Failed"
-            } else if failures.iter().any(|code| *code == "signingCredential.untrusted") {
+            } else if failures.iter().any(|code| *code == "signingCredential.untrusted")
+                && failures.iter().all(|code| *code == "signingCredential.untrusted")
+            {
                 "Signer Not Trusted"
             } else if failures.is_empty() {
                 "Signature Invalid"
@@ -1722,8 +1755,9 @@ pub async fn read_c2pa_asset_from(
     }
     let manifest = manifest.unwrap();
 
-    let xmp_lineage = extract_xmp_lineage(bytes);
-    let mut c2pa_data = match extract_manifest_data_with_evidence(&store, xmp_lineage.as_ref()) {
+    let asset_binding_validated = has_valid_asset_binding(&validation);
+    let xmp_lineage = if asset_binding_validated { extract_xmp_lineage(bytes) } else { None };
+    let mut c2pa_data = match extract_manifest_data_with_evidence(&store, xmp_lineage.as_ref(), asset_binding_validated) {
         None => {
             let mut empty = empty_c2pa_result();
             empty["trust"] = trust_info;
@@ -2726,7 +2760,32 @@ mod tests {
         assert_eq!(verification_row_label("Invalid", &["assertion.dataHash.mismatch"]), "Asset Binding Failed");
         assert_eq!(verification_row_label("Invalid", &["assertion.bmffHash.mismatch"]), "Asset Binding Failed");
         assert_eq!(verification_row_label("Invalid", &["signingCredential.untrusted"]), "Signer Not Trusted");
+        assert_eq!(
+            verification_row_label("Invalid", &["assertion.hashedURI.mismatch", "signingCredential.untrusted"]),
+            "Validation Failed"
+        );
+        assert_eq!(
+            verification_row_label("Invalid", &["signingCredential.untrusted", "assertion.hashedURI.mismatch"]),
+            "Validation Failed"
+        );
         assert_eq!(verification_row_label("Invalid", &["assertion.hashedURI.mismatch"]), "Validation Failed");
+    }
+
+    #[test]
+    fn hard_asset_binding_requires_match_without_family_failure() {
+        let validation_with = |success: &[&str], failure: &[&str]| json!({
+            "results": {
+                "success": success.iter().map(|code| json!({"code": code})).collect::<Vec<_>>(),
+                "failure": failure.iter().map(|code| json!({"code": code})).collect::<Vec<_>>(),
+            }
+        });
+        assert!(has_valid_asset_binding(&validation_with(&["assertion.dataHash.match"], &[])));
+        assert!(has_valid_asset_binding(&validation_with(&["assertion.bmffHash.match"], &[])));
+        assert!(!has_valid_asset_binding(&validation_with(&[], &[])));
+        assert!(!has_valid_asset_binding(&validation_with(
+            &["assertion.dataHash.match"],
+            &["assertion.dataHash.mismatch"],
+        )));
     }
 
     #[test]

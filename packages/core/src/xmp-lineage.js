@@ -7,24 +7,127 @@
 // verification; malformed or absent XMP yields null, never an error.
 
 import { parse as exifrParse } from 'exifr/dist/full.esm.mjs';
+import sax from 'sax';
 
-function firstText(value) {
-    if (Array.isArray(value)) value = value[0];
-    if (value === undefined || value === null) return null;
-    const text = String(value).trim();
+const NS_RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const NS_XMP_MM = 'http://ns.adobe.com/xap/1.0/mm/';
+const NS_ST_EVT = 'http://ns.adobe.com/xap/1.0/sType/ResourceEvent#';
+const NS_CRS = 'http://ns.adobe.com/camera-raw-settings/1.0/';
+
+function nonempty(value) {
+    const text = String(value ?? '').trim();
     return text || null;
 }
 
-function normalizeHistory(value) {
-    if (!value) return [];
-    const rows = Array.isArray(value) ? value : [value];
-    return rows.map((row) => {
-        if (!row || typeof row !== 'object') return null;
-        const action = firstText(row.action ?? row.Action);
-        const parameters = firstText(row.parameters ?? row.Parameters);
-        if (!action && !parameters) return null;
-        return { action, parameters };
-    }).filter(Boolean);
+function assignFirst(container, key, value) {
+    if (container[key] == null) container[key] = nonempty(value);
+}
+
+function startCapture(capture, target, depth) {
+    if (capture.current) return;
+    capture.current = { target, depth, value: '' };
+}
+
+function finishCapture(capture, lineage, event) {
+    const value = nonempty(capture.value);
+    if (!value) return;
+    if (capture.target === 'preserved_file_name') {
+        if (!lineage.preserved_file_name) lineage.preserved_file_name = value;
+    } else if (capture.target === 'raw_file_name') {
+        if (!lineage.raw_file_name) lineage.raw_file_name = value;
+    } else if (event) {
+        if (capture.target === 'action' && !event.action) event.action = value;
+        if (capture.target === 'parameters' && !event.parameters) event.parameters = value;
+    }
+}
+
+function normalizeEvent(event) {
+    event.action = nonempty(event.action);
+    event.parameters = nonempty(event.parameters);
+    return event;
+}
+
+function parseXmpPacket(packet) {
+    const lineage = { preserved_file_name: null, raw_file_name: null, history: [] };
+    const parser = sax.parser(true, { xmlns: true });
+    const stack = [];
+    const capture = { current: null };
+    let depth = 0;
+    let historyDepth = null;
+    let event = null;
+    let eventDepth = null;
+    let malformed = false;
+
+    parser.onerror = () => {
+        malformed = true;
+    };
+
+    parser.onopentag = (node) => {
+        depth += 1;
+        const isHistoryContainer = node.uri === NS_XMP_MM && node.local === 'History';
+        const isHistoryEntry = node.uri === NS_RDF && node.local === 'li';
+        stack.push({ depth, isHistoryContainer, isHistoryEntry });
+
+        if (isHistoryContainer) historyDepth = depth;
+        if (historyDepth !== null && isHistoryEntry && !event) {
+            event = { action: null, parameters: null };
+            eventDepth = depth;
+        }
+
+        for (const attr of Object.values(node.attributes || {})) {
+            if (!attr || typeof attr !== 'object') continue;
+            if (attr.uri === NS_XMP_MM && attr.local === 'PreservedFileName') {
+                assignFirst(lineage, 'preserved_file_name', attr.value);
+            } else if (attr.uri === NS_CRS && attr.local === 'RawFileName') {
+                assignFirst(lineage, 'raw_file_name', attr.value);
+            } else if (eventDepth === depth && attr.uri === NS_ST_EVT && event) {
+                if (attr.local === 'action') assignFirst(event, 'action', attr.value);
+                if (attr.local === 'parameters') assignFirst(event, 'parameters', attr.value);
+            }
+        }
+
+        if (node.uri === NS_XMP_MM && node.local === 'PreservedFileName' && !lineage.preserved_file_name) {
+            startCapture(capture, 'preserved_file_name', depth);
+        } else if (node.uri === NS_CRS && node.local === 'RawFileName' && !lineage.raw_file_name) {
+            startCapture(capture, 'raw_file_name', depth);
+        } else if (eventDepth !== null && depth > eventDepth && node.uri === NS_ST_EVT && event) {
+            if (node.local === 'action' && !event.action) startCapture(capture, 'action', depth);
+            if (node.local === 'parameters' && !event.parameters) startCapture(capture, 'parameters', depth);
+        }
+    };
+
+    parser.ontext = (text) => {
+        if (capture.current) capture.current.value += text;
+    };
+    parser.oncdata = (text) => {
+        if (capture.current) capture.current.value += text;
+    };
+
+    parser.onclosetag = () => {
+        const closed = stack.pop() || {};
+        if (capture.current && capture.current.depth === depth) {
+            const current = capture.current;
+            capture.current = null;
+            finishCapture(current, lineage, event);
+        }
+        if (closed.isHistoryEntry && eventDepth === depth && event) {
+            const normalized = normalizeEvent(event);
+            if (normalized.action || normalized.parameters) lineage.history.push(normalized);
+            event = null;
+            eventDepth = null;
+        }
+        if (closed.isHistoryContainer && historyDepth === depth) historyDepth = null;
+        depth -= 1;
+    };
+
+    try {
+        parser.write(packet.replace(/\0+$/g, '')).close();
+    } catch {
+        malformed = true;
+    }
+    if (malformed) return null;
+    if (!lineage.preserved_file_name && !lineage.raw_file_name && !lineage.history.length) return null;
+    return lineage;
 }
 
 export async function extractXmpLineage(bytes) {
@@ -37,25 +140,16 @@ export async function extractXmpLineage(bytes) {
             interop: false,
             makerNote: false,
             userComment: false,
-            xmp: true,
+            xmp: { parse: false, multiSegment: true },
             iptc: false,
             icc: false,
             jfif: false,
             ihdr: false,
-            translateValues: true,
-            reviveValues: true,
-            sanitize: true,
+            silentErrors: true,
         });
     } catch {
         return null;
     }
-    if (!parsed || typeof parsed !== 'object') return null;
-
-    const lineage = {
-        preserved_file_name: firstText(parsed.PreservedFileName ?? parsed.preservedFileName),
-        raw_file_name: firstText(parsed.RawFileName ?? parsed.rawFileName),
-        history: normalizeHistory(parsed.History ?? parsed.history),
-    };
-    if (!lineage.preserved_file_name && !lineage.raw_file_name && !lineage.history.length) return null;
-    return lineage;
+    if (!parsed || typeof parsed.xmp !== 'string') return null;
+    return parseXmpPacket(parsed.xmp);
 }
