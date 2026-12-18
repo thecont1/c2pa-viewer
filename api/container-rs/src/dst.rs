@@ -226,6 +226,35 @@ fn hint(code: &str, reason: &str) -> Value {
     json!({"code": code, "label": label, "basis": "heuristic", "reason": reason})
 }
 
+fn signed_hint(code: &str, reason: &str) -> Value {
+    let known = label_for(code);
+    let label = if known.is_empty() { code } else { known };
+    json!({"code": code, "label": label, "basis": "signed_action", "reason": reason})
+}
+
+fn signed_edit_hint(actions: &[Value]) -> Option<Value> {
+    let mut enhanced: Option<Value> = None;
+    for action in actions {
+        let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+        if is_origin(&name) || name.is_empty() {
+            continue;
+        }
+        let Some(dst) = action.get("digitalSourceType") else {
+            continue;
+        };
+        let Some(code) = source_type_code(dst) else {
+            continue;
+        };
+        if code == "compositeWithTrainedAlgorithmicMedia" || code == "trainedAlgorithmicMedia" {
+            return Some(signed_hint("compositeWithTrainedAlgorithmicMedia", "edit_action"));
+        }
+        if enhanced.is_none() && code == "algorithmicallyEnhanced" {
+            enhanced = Some(signed_hint(&code, "edit_action"));
+        }
+    }
+    enhanced
+}
+
 fn heuristic_hint(c2pa_data: &Value, actions: &[Value]) -> Option<Value> {
     for action in actions {
         if is_partial_generative(action) {
@@ -330,7 +359,8 @@ pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
 
     let digital_source_type = found.unwrap_or_else(not_declared);
     let code = digital_source_type.get("code").and_then(|v| v.as_str()).unwrap_or("");
-    let inferred_hints = match heuristic_hint(c2pa_data, &actions) {
+    let found = signed_edit_hint(&actions).or_else(|| heuristic_hint(c2pa_data, &actions));
+    let inferred_hints = match found {
         Some(h) if h.get("code").and_then(|v| v.as_str()) != Some(code) => json!([h]),
         _ => json!([]),
     };
@@ -458,5 +488,64 @@ mod tests {
         }));
         assert_eq!(c.digital_source_type["basis"], "none");
         assert_eq!(c.inferred_hints[0]["code"], "compositeWithTrainedAlgorithmicMedia");
+    }
+
+    #[test]
+    fn signed_ai_edit_action_is_a_signed_partial_hint() {
+        let c = classify(json!({
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {
+                    "action": "c2pa.drawing",
+                    "softwareAgent": {"name": "Adobe Remove Object", "version": "1"},
+                    "parameters": {"com.adobe.acr": "Healing", "com.adobe.acr.value": "Healing changed, Uses GenAI"},
+                    "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"
+                }
+            ]}}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.inferred_hints[0]["code"], "compositeWithTrainedAlgorithmicMedia");
+        assert_eq!(c.inferred_hints[0]["basis"], "signed_action");
+        assert_eq!(c.inferred_hints[0]["reason"], "edit_action");
+    }
+
+    #[test]
+    fn trained_generation_on_an_edit_normalizes_to_a_partial_hint() {
+        let c = classify(json!({
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {
+                    "action": "c2pa.edited",
+                    "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+                }
+            ]}}]
+        }));
+        assert_eq!(c.inferred_hints[0]["code"], "compositeWithTrainedAlgorithmicMedia");
+        assert_eq!(c.inferred_hints[0]["basis"], "signed_action");
+    }
+
+    #[test]
+    fn signed_ai_enhancement_stays_an_enhancement_hint() {
+        let c = classify(json!({
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {
+                    "action": "c2pa.edited",
+                    "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicallyEnhanced"
+                }
+            ]}}]
+        }));
+        assert_eq!(c.inferred_hints[0]["code"], "algorithmicallyEnhanced");
+        assert_eq!(c.inferred_hints[0]["basis"], "signed_action");
+    }
+
+    #[test]
+    fn non_ai_edit_source_types_produce_no_inferred_hint() {
+        let c = classify(json!({
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {
+                    "action": "c2pa.edited",
+                    "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
+                }
+            ]}}]
+        }));
+        assert_eq!(c.inferred_hints, json!([]));
     }
 }

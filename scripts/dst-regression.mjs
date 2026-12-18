@@ -116,6 +116,60 @@ const fill = classifyDigitalSource({
 });
 check('generative fill is a partial hint, not whole-asset synthesis', fill.digital_source_type.basis === 'none' && fill.inferred_hints[0]?.code === 'compositeWithTrainedAlgorithmicMedia');
 
+const signedAiEdit = classifyDigitalSource({
+    assertions: [{
+        label: 'c2pa.actions.v2',
+        data: { actions: [{
+            action: 'c2pa.drawing',
+            softwareAgent: { name: 'Adobe Remove Object', version: '1' },
+            parameters: { 'com.adobe.acr': 'Healing', 'com.adobe.acr.value': 'Healing changed, Uses GenAI' },
+            digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
+        }] },
+    }],
+});
+check('signed AI edit action becomes a signed partial hint',
+    signedAiEdit.digital_source_type.basis === 'none'
+    && signedAiEdit.inferred_hints[0]?.code === 'compositeWithTrainedAlgorithmicMedia'
+    && signedAiEdit.inferred_hints[0]?.basis === 'signed_action'
+    && signedAiEdit.inferred_hints[0]?.reason === 'edit_action');
+
+const trainedEdit = classifyDigitalSource({
+    assertions: [{
+        label: 'c2pa.actions.v2',
+        data: { actions: [{
+            action: 'c2pa.edited',
+            digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+        }] },
+    }],
+});
+check('trained generation on an edit normalizes to a partial hint',
+    trainedEdit.inferred_hints[0]?.code === 'compositeWithTrainedAlgorithmicMedia'
+    && trainedEdit.inferred_hints[0]?.basis === 'signed_action');
+
+const enhancedEdit = classifyDigitalSource({
+    assertions: [{
+        label: 'c2pa.actions.v2',
+        data: { actions: [{
+            action: 'c2pa.edited',
+            digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicallyEnhanced',
+        }] },
+    }],
+});
+check('signed AI enhancement stays an enhancement hint',
+    enhancedEdit.inferred_hints[0]?.code === 'algorithmicallyEnhanced'
+    && enhancedEdit.inferred_hints[0]?.basis === 'signed_action');
+
+const captureEdit = classifyDigitalSource({
+    assertions: [{
+        label: 'c2pa.actions.v2',
+        data: { actions: [{
+            action: 'c2pa.edited',
+            digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture',
+        }] },
+    }],
+});
+check('non-AI edit source types produce no inferred hint', captureEdit.inferred_hints.length === 0);
+
 const made = classifyDigitalSource({
     basic_info: { claim_generator: 'Adobe Firefly' },
     assertions: [{

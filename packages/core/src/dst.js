@@ -180,6 +180,28 @@ function hint(code, reason) {
     };
 }
 
+function signedEditHint(actions) {
+    let enhanced = null;
+    for (const action of actions) {
+        const name = ((action && action.action) || '').toLowerCase();
+        if (ORIGIN_ACTIONS.has(name) || name === '') continue;
+        const hit = sourceTypeResult(action && action.digitalSourceType);
+        if (!hit) continue;
+        if (hit.code === 'compositeWithTrainedAlgorithmicMedia' || hit.code === 'trainedAlgorithmicMedia') {
+            return {
+                code: 'compositeWithTrainedAlgorithmicMedia',
+                label: DIGITAL_SOURCE_TYPE_LABELS.compositeWithTrainedAlgorithmicMedia,
+                basis: 'signed_action',
+                reason: 'edit_action',
+            };
+        }
+        if (!enhanced && hit.code === 'algorithmicallyEnhanced') {
+            enhanced = { ...hit, basis: 'signed_action', reason: 'edit_action' };
+        }
+    }
+    return enhanced;
+}
+
 function heuristicHint(c2paData, actions) {
     for (const action of actions) {
         if (isPartialGenerative(action)) return hint('compositeWithTrainedAlgorithmicMedia', 'action');
@@ -250,7 +272,7 @@ export function classifyDigitalSource(c2paData) {
 
     if (!headline) headline = { ...NOT_DECLARED };
 
-    const found = heuristicHint(c2paData, actions);
+    const found = signedEditHint(actions) || heuristicHint(c2paData, actions);
     const inferred_hints = found && found.code !== headline.code ? [found] : [];
     return { digital_source_type: headline, inferred_hints };
 }

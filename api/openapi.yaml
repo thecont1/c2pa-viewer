@@ -2161,10 +2161,14 @@ components:
             inferred_hints:
               type: array
               description: |
-                Heuristic observations that are not the headline. Each item has
-                basis `heuristic`. A whole-asset synthesis hint uses
+                Source observations that are not the asset-origin headline. Items
+                with basis `signed_action` come from a digitalSourceType on a
+                non-origin edit action: signed evidence about the transformation,
+                still not a declaration of the asset's origin. Items with basis
+                `heuristic` are keyword/tool inference and must never be treated
+                as signed evidence. A whole-asset synthesis hint uses
                 trainedAlgorithmicMedia; a partial generative edit uses
-                compositeWithTrainedAlgorithmicMedia. Never treat these as signed evidence.
+                compositeWithTrainedAlgorithmicMedia.
               items:
                 type: object
                 required: [code, label, basis, reason]
@@ -2172,8 +2176,8 @@ components:
                 properties:
                   code: { type: string }
                   label: { type: string }
-                  basis: { type: string, enum: [heuristic] }
-                  reason: { type: string, enum: [action, claim_generator] }
+                  basis: { type: string, enum: [signed_action, heuristic] }
+                  reason: { type: string, enum: [edit_action, action, claim_generator] }
             actions_completeness:
               type: [object, 'null']
               description: |

@@ -463,6 +463,13 @@ Headline classification uses signed evidence only, in strict precedence:
    no camera semantics and stay excluded either way.
 4. Otherwise "Not declared" (basis `none`) — never infer camera origin.
 
+A `digitalSourceType` on a non-origin edit action cannot classify the asset's
+origin, but it is signed evidence about that transformation. Generative-AI
+source types on edit actions therefore surface under `inferred_hints` with
+basis `signed_action` and reason `edit_action`; `trainedAlgorithmicMedia` is
+normalized to `compositeWithTrainedAlgorithmicMedia` because applying
+generation to an existing asset is a partial edit, not whole-asset synthesis.
+
 Keyword scans (`claim_generator` tool names, generative-fill actions) never
 set the headline; they surface under `inferred_hints` with basis `heuristic`.
 
