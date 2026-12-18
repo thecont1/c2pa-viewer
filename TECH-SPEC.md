@@ -74,6 +74,25 @@ The browser fetches the image directly first; when the origin lacks CORS headers
 falls back to `/api/img`, which re-fetches upstream with browser-like headers —
 mirroring the old `ImagePathContext` behaviour.
 
+### Database schema changes — migrations only, never console surgery
+
+Production D1 schema changes flow **only** through migration files in
+`api/migrations/`, applied by the deploy workflow. Never rebuild, alter, or
+repair a production table by hand in the dashboard or console: the
+`d1_migrations` ledger records what *should* have run, so an out-of-band
+change is invisible to every future migration — the schema drifts from what
+the ledger swears is true, and `SELECT *` reads mask the drift until a later
+migration trips over it. (This happened in December 2026: a manual rebuild
+of `keys` dropped `max_job_bytes` while the ledger credited migration 0007
+as applied; it surfaced three weeks later when migration 0012 named the
+column.)
+
+If console repair is ever genuinely unavoidable, reconcile immediately:
+re-apply exactly the migration's statement so the schema matches what the
+ledger credits, then run `bun scripts/check-prod-schema.mjs` (read-only) to
+prove the live schema matches the migration chain. The deploy workflow runs
+the same check after every worker deploy — a drift alarm fails the run red.
+
 ## Main Entry Points
 
 | File | Description |

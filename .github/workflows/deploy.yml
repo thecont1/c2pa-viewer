@@ -9,6 +9,8 @@
 #                           The Pages job uses the same token and therefore also
 #                           needs Cloudflare Pages:Edit.
 #   CLOUDFLARE_ACCOUNT_ID — Cloudflare account ID for the target account.
+# The API worker job ends with a read-only schema drift check
+# (scripts/check-prod-schema.mjs): live schema vs the migration chain.
 # Neither job is marked required in branch protection by this workflow; these
 # are authored as independent deployment jobs so either can fail independently.
 
@@ -74,6 +76,22 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler deploy
+
+      # The migration ledger records what SHOULD have run; it cannot record
+      # what actually happened. In December 2026 the production keys table
+      # lost a column to an out-of-band rebuild while the ledger credited the
+      # migration as applied — invisible for three weeks until a later
+      # migration named the column. This step rebuilds the schema the
+      # migration chain produces and diffs it against the live database,
+      # object by object. Drift fails the deploy run so it is investigated
+      # the day it happens, not when the next migration trips over it.
+      # Read-only against production; runs after deploy so a drift alarm
+      # never blocks shipping, it only fails loudly.
+      - name: Verify production schema matches the migration chain
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun scripts/check-prod-schema.mjs
 
   deploy-pages-viewer:
     name: Deploy Pages viewer
