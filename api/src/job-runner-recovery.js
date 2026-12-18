@@ -77,8 +77,12 @@ export async function resolveRecovery({ env, spec, port, candidates, waitUntil }
     const manifestIds = [];
     for (const pair of pairs) {
         try {
+            // Earliest-first is the one ordering an attacker cannot
+            // backdate: a copied-declaration collision is always registered
+            // after the genuine record it copies, so ties resolve toward
+            // the victim rather than the collider.
             const rows = await env.DB.prepare(
-                'SELECT DISTINCT manifest_id FROM sb_bindings WHERE alg = ? AND value_b64 = ? LIMIT 5'
+                'SELECT DISTINCT b.manifest_id, m.first_seen_at FROM sb_bindings b JOIN sb_manifests m ON m.manifest_id = b.manifest_id WHERE b.alg = ? AND b.value_b64 = ? ORDER BY m.first_seen_at ASC LIMIT 5'
             ).bind(pair.alg, pair.value_b64).all();
             for (const row of rows.results || []) {
                 if (!manifestIds.some((m) => m.manifest_id === row.manifest_id)) {
@@ -112,8 +116,21 @@ export async function resolveRecovery({ env, spec, port, candidates, waitUntil }
     // region-scoped declaration never compares whole-image payloads, so its
     // registry match cannot produce recovered — and a collision-resolution
     // shows up as a mismatch rather than a match.
-    const sound = attempts.find((a) => a.claim_signature_validated && wholeImageBindingConfirmed(a.analysis));
+    const ranked = rankValidatedCandidates(attempts);
+    const sound = ranked[0];
     if (sound) {
+        // Report every validated candidate, not just the attributed one:
+        // watermark payload bits are copyable, so a colliding declaration
+        // can validate exactly as well as the genuine record. Ranking
+        // prefers the candidate whose hard binding still matches the bytes
+        // (a copied declaration cannot forge that), then earliest registry
+        // order — but when several candidates validate, the attribution is
+        // a preference, not a proof, and consumers must see the field.
+        const validated = ranked.map((a) => ({
+            manifest_id: a.manifest_id,
+            hard_binding_validated: !!a.hard_binding_validated,
+            validation: a.validation,
+        }));
         return {
             status: 'recovered',
             manifest_id: sound.manifest_id,
@@ -121,7 +138,10 @@ export async function resolveRecovery({ env, spec, port, candidates, waitUntil }
             validation: sound.validation,
             analysis: sound.analysis,
             candidates_tested: attempts.length,
-            detail: 'a manifest recovered from the registry validates cryptographically against the signed record; the watermark in the pixels is the binding to this asset',
+            candidates_validated: validated,
+            detail: validated.length > 1
+                ? `${validated.length} registered manifests validate against this asset — attribution prefers the record corroborated by the asset’s hard binding, then earliest registration, because a copied watermark declaration cannot be distinguished by claim signature alone; all validated records are reported in candidates_validated`
+                : 'a manifest recovered from the registry validates cryptographically against the signed record; the watermark in the pixels is the binding to this asset',
         };
     }
     const validatedButUnbound = attempts.some((a) => a.claim_signature_validated);
@@ -140,6 +160,17 @@ export async function resolveRecovery({ env, spec, port, candidates, waitUntil }
 // partial_match are only reachable for whole-image declarations, and any
 // exact-match block is a corroborated binding between this manifest and
 // these pixels.
+// Rank validated recovery candidates for attribution. Sound means
+// cryptographically validated AND corroborated by a whole-image watermark
+// binding; among sound candidates a still-matching hard binding outranks
+// claim-signature-only evidence (bytes unchanged since signing is the one
+// property a copied declaration cannot reproduce), and ties preserve
+// consideration order — which the registry lookup fixes as earliest-first.
+export function rankValidatedCandidates(attempts) {
+    const sound = attempts.filter((a) => a.claim_signature_validated && wholeImageBindingConfirmed(a.analysis));
+    return sound.slice().sort((x, y) => (y.hard_binding_validated ? 1 : 0) - (x.hard_binding_validated ? 1 : 0));
+}
+
 export function wholeImageBindingConfirmed(analysis) {
     const bindings = analysis
         && analysis.durability
@@ -212,6 +243,13 @@ export async function validateCandidate({ env, spec, port, hit, waitUntil }) {
             manifest_id: hit.manifest_id,
             alg: hit.alg,
             claim_signature_validated: codes.includes('claimSignature.validated'),
+            // The hard binding (asset-bytes hash family — dataHash, bmffHash,
+            // boxesHash, collectionHash) matching means these exact bytes are
+            // what was signed. For transformed media it is EXPECTED to fail;
+            // when it matches, it is the strongest attribution evidence that
+            // exists — a copied watermark declaration cannot reproduce it
+            // for bytes the copier never signed.
+            hard_binding_validated: codes.some((c) => /^assertion\.[a-zA-Z]+Hash\.match$/.test(c)),
             validation: {
                 state: analysis.validation && analysis.validation.state,
                 success_codes: codes,

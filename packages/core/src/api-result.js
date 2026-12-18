@@ -140,6 +140,17 @@ function projectRecovery(recovery, { engine, include, strip_gps } = {}) {
         manifest_id: recovery.manifest_id ?? null,
         alg: recovery.alg ?? null,
         candidates_tested: recovery.candidates_tested ?? 0,
+        // Every validated candidate, not just the attributed one: watermark
+        // payload bits are copyable, so a colliding declaration can validate
+        // exactly as well as the genuine record. Attribution is a ranked
+        // preference; this array is the transparency that keeps it honest.
+        candidates_validated: Array.isArray(recovery.candidates_validated)
+            ? recovery.candidates_validated.map((cand) => ({
+                manifest_id: cand && cand.manifest_id != null ? cand.manifest_id : null,
+                hard_binding_validated: !!(cand && cand.hard_binding_validated),
+                validation: cand && cand.validation != null ? cand.validation : null,
+            }))
+            : [],
         detail: recovery.detail ?? null,
         validation: recovery.validation ?? null,
         recovered_result: null,

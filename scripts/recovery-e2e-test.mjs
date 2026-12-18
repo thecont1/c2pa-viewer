@@ -184,6 +184,15 @@ if (augmented) {
         !!(rec.validation && Array.isArray(rec.validation.success_codes) && rec.validation.success_codes.includes('claimSignature.validated')));
     check('hard binding mismatch is present as expected-transformation detail',
         !!(rec.analysis && rec.analysis.validation && JSON.stringify(rec.analysis.validation).includes('dataHash.mismatch')));
+    // F2 reporting shape: every validated candidate is reported, not just the
+    // attributed one — a copied watermark declaration validates exactly as
+    // well as the genuine record, so the field is the transparency contract.
+    check('all validated candidates are reported with their binding state',
+        !!(Array.isArray(rec.candidates_validated)
+            && rec.candidates_validated.length >= 1
+            && rec.candidates_validated[0].manifest_id === seeded.manifest_id
+            && typeof rec.candidates_validated[0].hard_binding_validated === 'boolean'),
+        JSON.stringify(rec.candidates_validated || null));
     check('recovered analysis carries the original provenance',
         !!(rec.analysis && rec.analysis.c2pa && rec.analysis.c2pa.c2pa_data));
 }
