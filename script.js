@@ -471,7 +471,7 @@ function renderRecoveryTerminal(title, copy, tone) {
     renderRecoveryState(`
         <div class="recovery-result recovery-${tone}">
             <p class="recovery-lead">${escHtml(title)}</p>
-            <p class="recovery-copy">${copy}</p>
+            <p class="recovery-copy">${escHtml(copy)}</p>
         </div>
     `);
 }
@@ -484,7 +484,7 @@ async function startRecoveryCheck() {
         if (source.type === 'upload' && source.file.size > RECOVERY_MAX_BYTES) {
             renderRecoveryTerminal(
                 'This image is too large for the free check',
-                escHtml('The free recovery check accepts images up to 10 MB. Larger images can be verified programmatically with an API key.'),
+                'The free recovery check accepts images up to 10 MB. Larger images can be verified programmatically with an API key.',
                 'negative',
             );
             return;
@@ -508,38 +508,38 @@ async function startRecoveryCheck() {
             if (body && body.code === 'free_allowance_exhausted') {
                 renderRecoveryTerminal(
                     'You\u2019ve used today\u2019s free recovery checks',
-                    escHtml('The free allowance resets at midnight UTC. Verification with an API key is never limited by the free budget — see c2pa.creds.im/integrate.'),
+                    'The free allowance resets at midnight UTC. Verification with an API key is never limited by the free budget — see c2pa.creds.im/integrate.',
                     'negative',
                 );
             } else {
                 renderRecoveryTerminal(
                     'Today\u2019s free recovery budget is spent',
-                    escHtml('The free service resets at midnight UTC. This cap only exists because watermark recovery is real computing cost — verification with an API key is never affected by it.'),
+                    'The free service resets at midnight UTC. This cap only exists because watermark recovery is real computing cost — verification with an API key is never affected by it.',
                     'negative',
                 );
             }
             return;
         }
         if (resp.status === 403) {
-            renderRecoveryTerminal('Server check unavailable here', escHtml('The recovery check is only available on c2pa.creds.im.'), 'negative');
+            renderRecoveryTerminal('Server check unavailable here', 'The recovery check is only available on c2pa.creds.im.', 'negative');
             return;
         }
         if (!resp.ok) {
             const body = await resp.json().catch(() => null);
-            renderRecoveryTerminal('The check could not be started', escHtml((body && body.detail) || 'Something went wrong — try again later.'), 'negative');
+            renderRecoveryTerminal('The check could not be started', (body && body.detail) || 'Something went wrong — try again later.', 'negative');
             return;
         }
         const created = await resp.json();
         pollRecoveryJob(created.job_id, Date.now());
     } catch (e) {
-        renderRecoveryTerminal('The check is unavailable', escHtml('The recovery service could not be reached — it may not be deployed in this environment.'), 'negative');
+        renderRecoveryTerminal('The check is unavailable', 'The recovery service could not be reached — it may not be deployed in this environment.', 'negative');
     }
 }
 
 async function pollRecoveryJob(jobId, startedAt) {
     const remaining = RECOVERY_TIMEOUT_MS - (Date.now() - startedAt);
     if (remaining <= 0) {
-        renderRecoveryTerminal('The check is taking unusually long', escHtml('The service is busy — try again later.'), 'negative');
+        renderRecoveryTerminal('The check is taking unusually long', 'The service is busy — try again later.', 'negative');
         return;
     }
     // The deadline binds the in-flight work too, not just the polling loop:
@@ -552,7 +552,7 @@ async function pollRecoveryJob(jobId, startedAt) {
     try {
         const resp = await fetch(`/v1/recovery/${jobId}`, { signal: controller.signal });
         if (!resp.ok) {
-            renderRecoveryTerminal('The check result is unavailable', escHtml('Something went wrong — try again later.'), 'negative');
+            renderRecoveryTerminal('The check result is unavailable', 'Something went wrong — try again later.', 'negative');
             return;
         }
         const job = await resp.json();
@@ -561,13 +561,13 @@ async function pollRecoveryJob(jobId, startedAt) {
             return;
         }
         if (job.status === 'failed') {
-            renderRecoveryTerminal('The check failed', escHtml('The image could not be processed — it may be corrupt or in an unsupported format.'), 'negative');
+            renderRecoveryTerminal('The check failed', 'The image could not be processed — it may be corrupt or in an unsupported format.', 'negative');
             return;
         }
         recoveryPollTimer = setTimeout(() => pollRecoveryJob(jobId, startedAt), RECOVERY_POLL_MS);
     } catch (e) {
         if (controller.signal.aborted && Date.now() - startedAt >= RECOVERY_TIMEOUT_MS) {
-            renderRecoveryTerminal('The check is taking unusually long', escHtml('The service is busy — try again later.'), 'negative');
+            renderRecoveryTerminal('The check is taking unusually long', 'The service is busy — try again later.', 'negative');
             return;
         }
         recoveryPollTimer = setTimeout(() => pollRecoveryJob(jobId, startedAt), RECOVERY_POLL_MS * 2);
@@ -602,7 +602,7 @@ function apiResultToViewerMetadata(result) {
 
 function renderRecoveryOutcome(result) {
     if (!result || typeof result !== 'object') {
-        renderRecoveryTerminal('The check returned nothing usable', escHtml('Something went wrong — try again later.'), 'negative');
+        renderRecoveryTerminal('The check returned nothing usable', 'Something went wrong — try again later.', 'negative');
         return;
     }
 
@@ -628,7 +628,7 @@ function renderRecoveryOutcome(result) {
     }
 
     if (!recovery || !recovery.status) {
-        renderRecoveryTerminal('No evidence of prior signing', escHtml('No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.'), 'negative');
+        renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.', 'negative');
         return;
     }
 
@@ -646,7 +646,7 @@ function renderRecoveryOutcome(result) {
     if (recovery.status === 'unresolved') {
         renderRecoveryTerminal(
             'Watermark lookup unresolved',
-            escHtml('A watermark payload decoded from this image was used as a lookup key, but the registry search is unresolved — no record declares it. The record may never have been verified through this service, or the watermark reading was noise — extraction occasionally produces plausible-looking bits from ordinary images.'),
+            'A watermark payload decoded from this image was used as a lookup key, but the registry search is unresolved — no record declares it. The record may never have been verified through this service, or the watermark reading was noise — extraction occasionally produces plausible-looking bits from ordinary images.',
             'inconclusive',
         );
         return;
@@ -655,7 +655,7 @@ function renderRecoveryOutcome(result) {
     if (recovery.status === 'check_incomplete') {
         renderRecoveryTerminal(
             'Watermark check did not complete',
-            escHtml('The watermark recovery check could not finish — the image pixels or the decoder did not survive the attempt. An incomplete check is not a negative result: this image may or may not carry a watermark.'),
+            'The watermark recovery check could not finish — the image pixels or the decoder did not survive the attempt. An incomplete check is not a negative result: this image may or may not carry a watermark.',
             'inconclusive',
         );
         return;
@@ -664,14 +664,14 @@ function renderRecoveryOutcome(result) {
     if (recovery.status === 'resolved_unvalidated') {
         renderRecoveryTerminal(
             'Inconclusive watermark evidence',
-            escHtml('The watermark reading led to candidate records, but none cryptographically matches this image. Most likely the reading was noise — this says nothing about whether the image was ever signed.'),
+            'The watermark reading led to candidate records, but none cryptographically matches this image. Most likely the reading was noise — this says nothing about whether the image was ever signed.',
             'inconclusive',
         );
         return;
     }
 
     // no_lookup_keys and anything else: the honest negative.
-    renderRecoveryTerminal('No evidence of prior signing', escHtml('No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.'), 'negative');
+    renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.', 'negative');
 }
 
 function renderViewerMetadataFromApi(result) {
@@ -691,7 +691,7 @@ function renderRecoveryBanner(title, copy, tone) {
     panel.innerHTML = `
         <div class="recovery-result recovery-${tone}">
             <p class="recovery-lead">${escHtml(title)}</p>
-            <p class="recovery-copy">${copy}</p>
+            <p class="recovery-copy">${escHtml(copy)}</p>
         </div>
     `;
     panel.style.display = 'block';

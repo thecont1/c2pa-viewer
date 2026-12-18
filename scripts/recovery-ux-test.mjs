@@ -189,6 +189,7 @@ try {
         manifest_id: '7d6393966c9d0cb70e5077cb1ab90a82a4535b6a10a9f1c600d9542eedf96265',
         alg: 'com.adobe.trustmark.Q',
         candidates_tested: 1,
+        candidates_validated: [{ manifest_id: 'a'.repeat(64), hard_binding_validated: false, validation: null }],
         detail: null,
         validation: null,
         recovered_result: recoveredResultPayload(),
@@ -220,7 +221,7 @@ try {
     // 3. unresolved — honest uncertainty, never accusatory
     await scenario('unresolved', mockRecoverOnce(jobResult({
         status: 'unresolved', manifest_id: null, alg: 'com.adobe.trustmark.Q',
-        candidates_tested: 0, detail: null, validation: null, recovered_result: null,
+        candidates_tested: 0, candidates_validated: [], detail: null, validation: null, recovered_result: null,
     })), async (page) => {
         await page.click('#recoveryStartBtn');
         await page.waitForFunction(() => {
@@ -236,7 +237,7 @@ try {
     // 4. no_lookup_keys — terminal negative
     await scenario('negative', mockRecoverOnce(jobResult({
         status: 'no_lookup_keys', manifest_id: null, alg: null,
-        candidates_tested: 0, detail: null, validation: null, recovered_result: null,
+        candidates_tested: 0, candidates_validated: [], detail: null, validation: null, recovered_result: null,
     })), async (page) => {
         await page.click('#recoveryStartBtn');
         await page.waitForFunction(() => {
@@ -279,6 +280,40 @@ try {
         row('budget exhausted: copy explains the shared daily budget', true, '');
     });
 
+    // 5c. server-supplied error detail is text, never markup — the recovery
+    // templates own escaping, so a detail string carrying HTML must render
+    // inert. This is the latent-injection contract: the panel interpolates
+    // copy into innerHTML and the escape must happen inside the template,
+    // not depend on every call site remembering.
+    await scenario('injection', async (route) => {
+        if (route.request().method() === 'POST') {
+            return route.fulfill({
+                status: 500,
+                contentType: 'application/problem+json',
+                body: JSON.stringify({
+                    type: 'about:blank', title: 'Internal', status: 500, code: 'internal_error',
+                    detail: '<img src=x id=injectedProbe onerror="window.__inj=1">injected',
+                }),
+            });
+        }
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+    }, async (page) => {
+        await page.click('#recoveryStartBtn');
+        await page.waitForFunction(() => {
+            const p = document.getElementById('recoveryPanel');
+            return p && p.innerText.includes('could not be started');
+        }, { timeout: 10000 });
+        const probeCount = await page.locator('#injectedProbe').count();
+        row('server detail carrying markup does not inject elements',
+            probeCount === 0, `injected elements=${probeCount}`);
+        const executed = await page.evaluate(() => !!window.__inj);
+        row('server detail carrying markup does not execute',
+            !executed, '');
+        const text = await page.locator('#recoveryPanel').innerText();
+        row('the detail text itself still renders as visible text',
+            text.includes('injected'), text.slice(0, 120));
+    });
+
     // 6. the uri flow offers recovery too, and submits the URL rather than
     // bytes — the server fetches, nothing is uploaded. This is the
     // sharing-link path: how verification links travel the internet.
@@ -299,7 +334,7 @@ try {
                     status: 200, contentType: 'application/json',
                     body: JSON.stringify(jobResult({
                         status: 'no_lookup_keys', manifest_id: null, alg: null,
-                        candidates_tested: 0, detail: null, validation: null, recovered_result: null,
+                        candidates_tested: 0, candidates_validated: [], detail: null, validation: null, recovered_result: null,
                     })),
                 });
             });
