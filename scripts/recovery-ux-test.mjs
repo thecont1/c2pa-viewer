@@ -80,16 +80,28 @@ function recoveredResultPayload() {
             revocation: null,
             conforming_product: null,
             bounded_times: null,
-            soft_bindings: [],
+            soft_bindings: golden.soft_bindings || [],
             author: null,
             actions: [],
             ingredients: [],
         },
-        provenance: golden.provenance,
+        provenance: golden.provenance.map((row) => row && row.name === 'Verification'
+            ? { ...row, verification: 'Asset Binding Failed' }
+            : row),
         metadata: { dimensions: { width: 800, height: 600 } },
         asset: { sha256: '00', mime: 'image/jpeg', bytes: 1234, width: 800, height: 600 },
         thumbnails: {},
-        durability: null,
+        durability: {
+            bindings: [{
+                alg: 'com.adobe.trustmark.Q',
+                detection: 'matched',
+                payload_bits: 61,
+                detail: 'decoded payload exactly matches every declared block in the signed record',
+                blocks: [{ index: 0, scope: 'whole', verdict: 'matched', hamming_distance: 0 }],
+                coverage: { total: 1, matched: 1 },
+            }],
+            detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+        },
         recovery: null,
     };
 }
@@ -216,6 +228,16 @@ try {
             provenanceText.slice(0, 80));
         const emptyVisible = await page.locator('#provenanceEmpty').isVisible();
         row('recovered: empty provenance state is replaced by real rows', !emptyVisible, '');
+        const verificationRow = page.locator('#provenanceList .provenance-item').last();
+        const verificationText = await verificationRow.innerText();
+        const verificationClass = await verificationRow.getAttribute('class');
+        row('recovered: asset-binding failure is not dressed as a valid signature',
+            verificationText.includes('Asset Binding Failed') && verificationText.includes('⚠ Verification') && verificationText.includes('The watermark is the binding') && verificationClass.includes('attention'),
+            `${verificationClass} / ${verificationText.slice(0, 90)}`);
+        const durabilityText = await page.locator('#credentialDurabilitySection').innerText();
+        row('recovered: matched durability evidence renders in plain language',
+            durabilityText.includes('Durable watermark verified') && durabilityText.includes('exactly matches'),
+            durabilityText.slice(0, 120));
     });
 
     // 3. unresolved — honest uncertainty, never accusatory
@@ -373,6 +395,29 @@ try {
             await new Promise((r) => setTimeout(r, 1500));
             const visible = await page.locator('#recoveryPanel').isVisible();
             row('discipline: signed image never sees the recovery offer', !visible, '');
+            const durabilityText = await page.locator('#credentialDurabilitySection').innerText();
+            row('durability: signed watermarked original surfaces the declared binding',
+                durabilityText.includes('Watermark declared, unchecked') && durabilityText.includes('recovery key'),
+                durabilityText.slice(0, 120));
+        } finally {
+            await browser.close();
+        }
+    }
+
+    // 8. signed manifest-only credentials say so proactively — the WhatsApp
+    // failure mode is visible before distribution, not only after stripping.
+    {
+        const browser = await chromium.launch();
+        try {
+            const page = await browser.newPage();
+            await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'domcontentloaded' });
+            await page.locator('#fileInput').setInputFiles(join(ROOT, 'fixtures/signed-gps.jpg'));
+            await page.waitForSelector('#ccStatusCard:not([data-state="empty"])', { timeout: 60000 });
+            await page.waitForSelector('#credentialDurabilitySection:not([hidden])', { timeout: 10000 });
+            const text = await page.locator('#credentialDurabilitySection').innerText();
+            row('durability: manifest-only credentials are named before stripping happens',
+                text.includes('Embedded metadata only') && text.includes('No durable watermark is declared'),
+                text.slice(0, 140));
         } finally {
             await browser.close();
         }

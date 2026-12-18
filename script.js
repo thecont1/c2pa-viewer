@@ -591,6 +591,8 @@ function apiResultToViewerMetadata(result) {
         digital_source_type: am.digital_source_type || null,
         inferred_hints: am.inferred_hints || [],
         ai_disclosure: am.ai_disclosure || null,
+        soft_bindings: am.soft_bindings || [],
+        durability: result.durability ?? null,
         revocation: am.revocation ?? null,
         conforming_product: am.conforming_product ?? null,
         identity: am.identity ?? null,
@@ -628,12 +630,23 @@ function renderRecoveryOutcome(result) {
     }
 
     if (!recovery || !recovery.status) {
-        renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.', 'negative');
+        renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. This image may never have been signed, may have been signed without a durable watermark, or its watermark may not have survived.', 'negative');
         return;
     }
 
     if (recovery.status === 'recovered' && recovery.recovered_result) {
-        renderViewerMetadataFromApi(recovery.recovered_result);
+        const recoveredResult = {
+            ...recovery.recovered_result,
+            provenance: Array.isArray(recovery.recovered_result.provenance)
+                ? recovery.recovered_result.provenance.map((row) => row && row.verification === 'Asset Binding Failed'
+                    ? {
+                        ...row,
+                        verification_note: 'Expected here: recompression changed the file, so the signed byte fingerprint no longer matches. The watermark is the binding for this recovered copy.',
+                    }
+                    : row)
+                : recovery.recovered_result.provenance,
+        };
+        renderViewerMetadataFromApi(recoveredResult);
         renderRecoveryBanner(
             'Signed original recovered',
             'This copy had its credentials stripped in transit — typically by a platform re-save or screenshot — but the pixels carry a watermark that led back to the original signed record. That record\u2019s signature checks out cryptographically. Everything below is the recovered original provenance, not evidence embedded in this copy.',
@@ -671,7 +684,7 @@ function renderRecoveryOutcome(result) {
     }
 
     // no_lookup_keys and anything else: the honest negative.
-    renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.', 'negative');
+    renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. This image may never have been signed, may have been signed without a durable watermark, or its watermark may not have survived.', 'negative');
 }
 
 function renderViewerMetadataFromApi(result) {
@@ -682,6 +695,11 @@ function renderViewerMetadataFromApi(result) {
     renderNamedActor(meta.identity);
     if (meta.author_info) renderAuthorInfo(meta.author_info);
     updateDigitalSourceType(meta.digital_source_type, meta.inferred_hints);
+    renderCredentialDurability({
+        softBindings: meta.soft_bindings,
+        durability: meta.durability,
+        hasCredentials: hasProvenance,
+    });
     if (meta.thumbnails && meta.thumbnails.ingredient_thumbnail) renderSourceThumbnail(meta.thumbnails);
 }
 
@@ -765,7 +783,7 @@ function updateDigitalSourceType(digitalSourceType, hints) {
 
     if (digitalSourceType && digitalSourceType.label) {
         section.style.display = 'block';
-        card.classList.remove('verified', 'declared', 'ai-generated', 'undeclared', 'inferred-ai');
+        card.classList.remove('verified', 'declared', 'ai-generated', 'undeclared', 'inferred-ai', 'ingredient-evidence');
         const code = digitalSourceType.code;
         const basis = digitalSourceType.basis;
         const aiCodes = new Set([
@@ -774,7 +792,8 @@ function updateDigitalSourceType(digitalSourceType, hints) {
             'compositeWithTrainedAlgorithmicMedia',
             'algorithmicMedia',
         ]);
-        const declared = code && basis !== 'none';
+        const declared = code && (basis === 'signed_action' || basis === 'signed_metadata');
+        const ingredientEvidence = code && basis === 'ingredient';
         const hint = Array.isArray(hints) && hints[0];
 
         if (!declared) {
@@ -790,6 +809,9 @@ function updateDigitalSourceType(digitalSourceType, hints) {
                 'trainedAlgorithmicMedia': 'AI-generated',
                 'algorithmicallyEnhanced': `Enhanced with${nbsp}AI`,
             };
+            if (ingredientEvidence) {
+                card.classList.add('ingredient-evidence');
+            }
             if (hint && aiCodes.has(hint.code)) {
                 card.classList.add('inferred-ai');
                 label.textContent = inferredHeadlines[hint.code] || hint.label;
@@ -810,7 +832,9 @@ function updateDigitalSourceType(digitalSourceType, hints) {
         if (hintEl) {
             let hintText = '';
             if (!declared) {
-                if (hint && aiCodes.has(hint.code)) {
+                if (ingredientEvidence) {
+                    hintText = 'The signer didn’t declare the asset’s source type directly — the signed ingredient chain is the evidence for this classification.';
+                } else if (hint && aiCodes.has(hint.code)) {
                     if (hint.basis === 'signed_action') {
                         hintText = 'The signer didn’t declare a source type — but the signed edit history explicitly records generative AI content.';
                     } else {
@@ -828,6 +852,116 @@ function updateDigitalSourceType(digitalSourceType, hints) {
         section.style.display = 'none';
         if (hintEl) hintEl.textContent = '';
     }
+}
+
+function isWatermarkSoftBinding(binding) {
+    if (!binding || typeof binding !== 'object') return false;
+    const alg = String(binding.alg || '').toLowerCase();
+    return binding.type === 'watermark' || alg.includes('watermark') || alg.includes('trustmark') || !!binding.watermarked_action;
+}
+
+function durabilityCoverage(rows) {
+    let matched = 0;
+    let total = 0;
+    for (const row of rows) {
+        const coverage = row && row.coverage;
+        if (!coverage) continue;
+        matched += Number(coverage.matched) || 0;
+        total += Number(coverage.total) || 0;
+    }
+    return { matched, total };
+}
+
+function incompleteDurabilityHint(rows) {
+    const detections = rows.map((row) => row && row.detection);
+    if (detections.includes('unsupported_variant')) {
+        return 'The signed record declares a watermark variant this verifier cannot decode yet. Whether it survives in the pixels is unknown.';
+    }
+    if (detections.includes('unchecked_scope')) {
+        return 'The declaration is region- or time-scoped, but this verifier can check whole-image watermark payloads only.';
+    }
+    if (detections.includes('not_checked')) {
+        return 'This image falls outside the verifier’s safety limits for pixel inspection, so the watermark check did not run.';
+    }
+    return 'The signed record declares a watermark, but this check could not determine whether it survives in the pixels.';
+}
+
+// Soft-binding declarations and pixel-detection results are separate
+// evidentiary layers. This card makes that difference explicit: a valid
+// manifest can be cryptographically sound and still disappear forever when a
+// platform strips metadata.
+function renderCredentialDurability({ softBindings = [], durability = null, hasCredentials = false } = {}) {
+    const section = document.getElementById('credentialDurabilitySection');
+    const card = document.getElementById('credentialDurabilityCard');
+    const label = document.getElementById('credentialDurabilityLabel');
+    const hint = document.getElementById('credentialDurabilityHint');
+    if (!section || !card || !label || !hint) return;
+
+    card.classList.remove('verified', 'declared', 'attention', 'incomplete', 'manifest-only');
+    if (!hasCredentials) {
+        section.hidden = true;
+        label.textContent = '';
+        hint.textContent = '';
+        return;
+    }
+
+    const bindings = Array.isArray(softBindings) ? softBindings.filter(Boolean) : [];
+    let state;
+    let value;
+    let copy;
+
+    if (!bindings.length) {
+        state = 'manifest-only';
+        value = 'Embedded metadata only';
+        copy = 'No durable watermark is declared in the signed record. If a platform strips this metadata, watermark recovery cannot bring the credential back.';
+    } else {
+        const watermarkBindings = bindings.filter(isWatermarkSoftBinding);
+        if (!watermarkBindings.length) {
+            state = 'declared';
+            value = 'Soft binding declared';
+            copy = 'The signed record declares a non-watermark soft binding. This verifier’s recovery lane currently resolves supported watermark bindings only.';
+        } else {
+            const rows = durability && Array.isArray(durability.bindings) ? durability.bindings.filter(Boolean) : [];
+            if (!rows.length) {
+                state = 'declared';
+                value = 'Watermark declared, unchecked';
+                copy = 'The signed record declares a durable watermark that can act as a recovery key. This check did not look for it in the pixels, so survival is unverified here.';
+            } else {
+                const detections = rows.map((row) => row && row.detection);
+                const exact = detections.filter((d) => d === 'matched').length;
+                const partial = detections.filter((d) => d === 'partial_match').length;
+                if (exact === rows.length) {
+                    state = 'verified';
+                    value = 'Durable watermark verified';
+                    copy = 'A watermark in the pixels exactly matches the signed declaration. If metadata is stripped, the watermark can still lead back to this signed record.';
+                } else if (exact > 0 || partial > 0) {
+                    const coverage = durabilityCoverage(rows);
+                    state = 'incomplete';
+                    value = 'Watermark partly verified';
+                    copy = coverage.total
+                        ? `${coverage.matched} of ${coverage.total} declared watermark blocks match the pixels. Recovery may still be possible, but durable coverage is incomplete.`
+                        : 'At least one declared watermark partly matches the pixels, but durable coverage is incomplete.';
+                } else if (detections.includes('mismatch')) {
+                    state = 'attention';
+                    value = 'Watermark payload mismatch';
+                    copy = 'A watermark decodes in the pixels, but its payload does not match the signed declaration. Recovery evidence is uncertain.';
+                } else if (detections.every((d) => d === 'not_detected')) {
+                    state = 'attention';
+                    value = 'Declared watermark not detected';
+                    copy = 'The signed record declares a watermark, but none was detected in these pixels. It may never have been embedded, or it may not have survived recompression.';
+                } else {
+                    state = 'incomplete';
+                    value = 'Durability check incomplete';
+                    copy = incompleteDurabilityHint(rows);
+                }
+            }
+        }
+    }
+
+    card.classList.add(state);
+    label.textContent = value;
+    hint.textContent = copy;
+    section.hidden = false;
 }
 
 function renderPhotographyMetadata(metadata) {
@@ -984,6 +1118,8 @@ async function loadC2PAMetadataFromApi(uri) {
             digital_source_type: data.digital_source_type || null,
             inferred_hints: data.inferred_hints || [],
             ai_disclosure: data.ai_disclosure ?? null,
+            soft_bindings: data.soft_bindings || [],
+            durability: data.durability ?? null,
             linked_resources: data.linked_resources ?? null,
             identity: data.identity ?? null,
             revocation: data.revocation ?? null,
@@ -1168,10 +1304,18 @@ function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null, verifi
                 </li>
             `;
         } else if (item.verification) {
+            const verified = item.verification === 'Signature Valid';
+            const attention = !verified && (
+                item.verification.includes('Invalid')
+                || item.verification.includes('Failed')
+                || item.verification.includes('Not Trusted')
+            );
+            const marker = verified ? '✓' : attention ? '⚠' : '?';
             return `
-                <li class="provenance-item ${item.verification.includes('Valid') ? 'verified' : ''} ${collapsedClass}" ${hiddenClass}>
-                    <strong>✓ Verification</strong>
+                <li class="provenance-item ${verified ? 'verified' : ''} ${attention ? 'attention' : ''} ${collapsedClass}" ${hiddenClass}>
+                    <strong>${marker} Verification</strong>
                     <p>${escHtml(item.verification)}</p>
+                    ${item.verification_note ? `<p class="timestamp">${escHtml(item.verification_note)}</p>` : ''}
                     ${item.issuer ? `<p class="timestamp">Issuer: ${escHtml(item.issuer)}</p>` : ''}
                 </li>
             `;
@@ -1895,6 +2039,7 @@ function clearAllMetadata() {
     renderProvenanceChain(null);
     renderAiInvolvement(null, null, null);
     renderNamedActor(null);
+    renderCredentialDurability({ hasCredentials: false });
     
     // Clear Description
     const imageDescription = document.getElementById('imageDescription');
@@ -1960,8 +2105,13 @@ async function uploadImageFile(file) {
             renderAuthorInfo(metadata.author_info);
         }
         
-        // Update digital source type badge
+        // Update digital source type badge and durability evidence
         updateDigitalSourceType(metadata.digital_source_type, metadata.inferred_hints);
+        renderCredentialDurability({
+            softBindings: metadata.soft_bindings,
+            durability: metadata.durability,
+            hasCredentials: hasProvenance,
+        });
         
         // Load and display C2PA metadata
         if (metadata.thumbnails && metadata.thumbnails.ingredient_thumbnail) {
@@ -2117,8 +2267,13 @@ async function init() {
                 renderAuthorInfo(c2paData.author_info);
             }
             
-            // Update digital source type badge
+            // Update digital source type badge and durability evidence
             updateDigitalSourceType(c2paData?.digital_source_type, c2paData?.inferred_hints);
+            renderCredentialDurability({
+                softBindings: c2paData?.soft_bindings,
+                durability: c2paData?.durability,
+                hasCredentials: !!(c2paData && c2paData.provenance && c2paData.provenance.length > 0),
+            });
             
             // Render thumbnails from C2PA data
             renderSourceThumbnail(c2paData?.thumbnails);
