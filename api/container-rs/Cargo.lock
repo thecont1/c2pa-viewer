@@ -567,6 +567,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "c2pa",
+ "c2pa_cbor",
  "chrono",
  "futures",
  "http-body-util",

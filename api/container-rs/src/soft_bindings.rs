@@ -9,16 +9,48 @@
 
 use serde_json::{json, Value};
 
-fn watermarked_action(actions: &[&Value]) -> Option<&'static str> {
-    for action in actions {
-        match action.get("action").and_then(|v| v.as_str()) {
-            Some("c2pa.watermarked.bound") => return Some("bound"),
-            Some("c2pa.watermarked.unbound") => return Some("unbound"),
-            Some("c2pa.watermarked") => return Some("legacy"),
-            _ => continue,
-        }
+// c2pa.watermarked[.bound|.unbound] action kinds, in the spec's reading:
+// bound means the watermark was inserted for the purpose of creating a soft
+// binding, unbound means watermarking explicitly without one. Attribution to
+// a specific soft-binding assertion exists ONLY through the action's
+// parameters.relatedAssertions hashed URIs — the spec's validation rules
+// resolve those references within the manifest, and nothing else in the
+// signed record establishes the link.
+fn watermarked_kind(action: &Value) -> Option<&'static str> {
+    match action.get("action").and_then(|v| v.as_str()) {
+        Some("c2pa.watermarked.bound") => Some("bound"),
+        Some("c2pa.watermarked.unbound") => Some("unbound"),
+        Some("c2pa.watermarked") => Some("legacy"),
+        _ => None,
     }
-    None
+}
+
+// Assertion labels inside a relatedAssertions hashed URI — the same
+// self#jumbf=...c2pa.assertions/<label> shape c2pa_extract resolves for
+// AI-disclosure references. Kept as a small local copy so this module stays
+// dependency-free; the parsing rule is identical in both lanes.
+fn assertion_label_from_url(url: Option<&str>) -> Option<String> {
+    let url = url?;
+    let marker = "c2pa.assertions/";
+    let label = url
+        .rfind(marker)
+        .map(|at| &url[at + marker.len()..])
+        .unwrap_or(url)
+        .trim_end_matches('/');
+    if label.is_empty() { None } else { Some(label.to_string()) }
+}
+
+fn action_related_labels(action: &Value) -> Vec<String> {
+    action
+        .get("parameters")
+        .and_then(|p| p.get("relatedAssertions"))
+        .and_then(|v| v.as_array())
+        .map(|refs| {
+            refs.iter()
+                .filter_map(|r| assertion_label_from_url(r.get("url").and_then(|v| v.as_str())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 // Both lanes already flatten the actions assertions into c2pa_data.actions
@@ -44,9 +76,12 @@ pub fn extract_soft_bindings(c2pa_data: &Value, algorithm_index: &Value) -> Vec<
     let empty = json!({});
     let algorithms = algorithm_index.get("algorithms").unwrap_or(&empty);
     let actions = action_list(c2pa_data);
-    let watermarked = watermarked_action(&actions);
-    let mut bindings = Vec::new();
 
+    // Collect the soft-binding assertions with their full instance-aware
+    // labels first — row identity IS the assertion label, and attribution
+    // matches on it exactly (c2pa.soft-binding__1 is a different assertion
+    // than c2pa.soft-binding).
+    let mut rows: Vec<(String, Value)> = Vec::new();
     if let Some(Value::Array(assertions)) = c2pa_data.get("assertions") {
         for assertion in assertions {
             let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
@@ -54,35 +89,67 @@ pub fn extract_soft_bindings(c2pa_data: &Value, algorithm_index: &Value) -> Vec<
                 continue;
             }
             let data = assertion.get("data").cloned().unwrap_or(Value::Null);
-            if !data.is_object() {
-                bindings.push(json!({
-                    "alg": null, "list_id": null, "type": null, "listed": false,
-                    "name": null, "block_count": 0, "watermarked_action": watermarked,
-                }));
-                continue;
-            }
             let alg = data.get("alg").and_then(|v| v.as_str());
             let listing = alg.and_then(|a| algorithms.get(a));
             let block_count = data.get("blocks").and_then(|v| v.as_array()).map(|b| b.len()).unwrap_or(0);
-            bindings.push(json!({
-                "alg": alg,
+            rows.push((label.to_string(), json!({
+                "alg": if data.is_object() { alg.map(Value::from).unwrap_or(Value::Null) } else { Value::Null },
                 "list_id": listing.and_then(|l| l.get("id")).cloned().unwrap_or(Value::Null),
                 "type": listing.and_then(|l| l.get("type")).cloned().unwrap_or(Value::Null),
                 "listed": listing.is_some(),
                 "name": data.get("name").and_then(|v| v.as_str()),
                 "block_count": block_count,
-                "watermarked_action": watermarked,
-            }));
+                "watermarked_action": Value::Null,
+            })));
         }
     }
 
-    // A watermarked action with no soft-binding assertion is a malformed
-    // manifest — but the declaration still happened, and hiding it would
-    // misreport the signed record.
-    if bindings.is_empty() && watermarked.is_some() {
+    // Attribute actions to binding rows ONLY through explicit
+    // parameters.relatedAssertions references — ordering or co-presence in
+    // the same manifest establishes nothing. Unbound actions are never
+    // attributed: the kind means watermarking without a soft binding, so
+    // attaching one to a binding row would contradict the declaration. An
+    // action referencing an absent assertion never attributes either (the
+    // spec rejects such claims as malformed, but extraction still reports
+    // what the record says).
+    let mut unattributed: Vec<&'static str> = Vec::new();
+    for action in &actions {
+        let Some(kind) = watermarked_kind(action) else { continue };
+        let mut attributed = false;
+        if kind != "unbound" {
+            let refs = action_related_labels(action);
+            for (label, row) in rows.iter_mut() {
+                if refs.iter().any(|r| r == label) {
+                    // A bound reference outranks a legacy one; otherwise the
+                    // first attribution stands.
+                    let current = row.get("watermarked_action").cloned().unwrap_or(Value::Null);
+                    let replace = current.is_null() || (kind == "bound" && current == "legacy");
+                    if replace {
+                        if let Value::Object(map) = row {
+                            map.insert("watermarked_action".into(), kind.into());
+                        }
+                    }
+                    attributed = true;
+                }
+            }
+        }
+        if !attributed {
+            unattributed.push(kind);
+        }
+    }
+
+    let mut bindings: Vec<Value> = rows.into_iter().map(|(_, row)| row).collect();
+
+    // Actions the record does not link to any binding still appear — as
+    // their own rows, never smeared across binding rows. An unbound-only
+    // action with no assertion is a VALID declaration (unbound means
+    // watermarking without a soft binding); a bound or legacy action with
+    // no assertion is the spec's assertion.action.softBindingMissing case —
+    // either way the declaration happened and extraction reports it.
+    for kind in unattributed {
         bindings.push(json!({
             "alg": null, "list_id": null, "type": null, "listed": false,
-            "name": null, "block_count": 0, "watermarked_action": watermarked,
+            "name": null, "block_count": 0, "watermarked_action": kind,
         }));
     }
 
@@ -105,19 +172,91 @@ mod tests {
 
     #[test]
     fn listed_watermark_binding_extracts() {
+        // the canonical spec form: the bound action carries an explicit
+        // parameters.relatedAssertions reference to the binding assertion
         let c = extract_soft_bindings(&json!({
             "assertions": [
                 {"label": "c2pa.soft-binding", "data": {"alg": "com.adobe.trustmark.Q", "blocks": [{"scope": {}, "value": [1,2,3]}]}},
             ],
-            "actions": [{"action": "c2pa.watermarked.bound"}],
+            "actions": [{"action": "c2pa.watermarked.bound", "parameters": {"relatedAssertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"}]}}],
         }), &index());
-        assert_eq!(c.len(), 1);
+        assert_eq!(c.len(), 1, "an attributed action joins the binding row — no standalone row");
         assert_eq!(c[0]["alg"], "com.adobe.trustmark.Q");
         assert_eq!(c[0]["list_id"], 4);
         assert_eq!(c[0]["type"], "watermark");
         assert_eq!(c[0]["listed"], true);
         assert_eq!(c[0]["block_count"], 1);
         assert_eq!(c[0]["watermarked_action"], "bound");
+    }
+
+    #[test]
+    fn unreferenced_action_stays_separate_from_the_binding() {
+        // the terse-producer form: no relatedAssertions, so the record
+        // establishes no link — the binding row carries no action and the
+        // action surfaces as its own row
+        let c = extract_soft_bindings(&json!({
+            "assertions": [
+                {"label": "c2pa.soft-binding", "data": {"alg": "com.adobe.trustmark.Q", "blocks": [{"scope": {}, "value": [1,2,3]}]}},
+            ],
+            "actions": [{"action": "c2pa.watermarked.bound"}],
+        }), &index());
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0]["alg"], "com.adobe.trustmark.Q");
+        assert_eq!(c[0]["watermarked_action"], Value::Null);
+        assert_eq!(c[1]["alg"], Value::Null);
+        assert_eq!(c[1]["watermarked_action"], "bound");
+    }
+
+    #[test]
+    fn unbound_action_never_attributes_even_when_it_comes_first() {
+        // the review scenario: an unbound action preceding a bound action
+        // that references the assertion must not paint the binding unbound
+        let c = extract_soft_bindings(&json!({
+            "assertions": [
+                {"label": "c2pa.soft-binding", "data": {"alg": "com.adobe.trustmark.Q", "blocks": [{"scope": {}, "value": [1,2,3]}]}},
+            ],
+            "actions": [
+                {"action": "c2pa.watermarked.unbound"},
+                {"action": "c2pa.watermarked.bound", "parameters": {"relatedAssertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"}]}},
+            ],
+        }), &index());
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0]["watermarked_action"], "bound", "the explicit reference attributes");
+        assert_eq!(c[1]["watermarked_action"], "unbound");
+        assert_eq!(c[1]["alg"], Value::Null, "the unbound action is its own row");
+    }
+
+    #[test]
+    fn instance_suffixed_references_hit_only_the_named_assertion() {
+        let c = extract_soft_bindings(&json!({
+            "assertions": [
+                {"label": "c2pa.soft-binding", "data": {"alg": "com.adobe.trustmark.Q", "blocks": []}},
+                {"label": "c2pa.soft-binding__1", "data": {"alg": "com.adobe.trustmark.P", "blocks": []}},
+            ],
+            "actions": [{"action": "c2pa.watermarked.bound", "parameters": {"relatedAssertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.soft-binding__1"}]}}],
+        }), &index());
+        assert_eq!(c.len(), 2, "the attributed action joins its row — no standalone");
+        assert_eq!(c[0]["watermarked_action"], Value::Null, "the first binding is not referenced");
+        assert_eq!(c[1]["watermarked_action"], "bound", "the second binding carries the action");
+    }
+
+    #[test]
+    fn legacy_reference_attributes_and_bound_outranks_it() {
+        let legacy_only = extract_soft_bindings(&json!({
+            "assertions": [{"label": "c2pa.soft-binding", "data": {"alg": "com.adobe.trustmark.Q", "blocks": []}}],
+            "actions": [{"action": "c2pa.watermarked", "parameters": {"relatedAssertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"}]}}],
+        }), &index());
+        assert_eq!(legacy_only[0]["watermarked_action"], "legacy");
+
+        let both = extract_soft_bindings(&json!({
+            "assertions": [{"label": "c2pa.soft-binding", "data": {"alg": "com.adobe.trustmark.Q", "blocks": []}}],
+            "actions": [
+                {"action": "c2pa.watermarked", "parameters": {"relatedAssertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"}]}},
+                {"action": "c2pa.watermarked.bound", "parameters": {"relatedAssertions": [{"url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"}]}},
+            ],
+        }), &index());
+        assert_eq!(both.len(), 1, "both actions attribute to the same row");
+        assert_eq!(both[0]["watermarked_action"], "bound", "bound outranks legacy on the same row");
     }
 
     #[test]
@@ -131,7 +270,9 @@ mod tests {
     }
 
     #[test]
-    fn orphaned_watermarked_action_surfaces_as_broken_declaration() {
+    fn unbound_action_without_assertion_is_a_valid_standalone_declaration() {
+        // unbound MEANS watermarking without a soft binding — no assertion
+        // is required, and the row is not a broken declaration
         let c = extract_soft_bindings(&json!({
             "assertions": [],
             "actions": [{"action": "c2pa.watermarked.unbound"}],
@@ -139,6 +280,19 @@ mod tests {
         assert_eq!(c.len(), 1);
         assert_eq!(c[0]["alg"], Value::Null);
         assert_eq!(c[0]["watermarked_action"], "unbound");
+    }
+
+    #[test]
+    fn bound_action_without_assertion_still_surfaces() {
+        // the spec's assertion.action.softBindingMissing case — invalid
+        // claim, but the declaration happened and extraction reports it
+        let c = extract_soft_bindings(&json!({
+            "assertions": [],
+            "actions": [{"action": "c2pa.watermarked.bound"}],
+        }), &index());
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0]["alg"], Value::Null);
+        assert_eq!(c[0]["watermarked_action"], "bound");
     }
 
     #[test]

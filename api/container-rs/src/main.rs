@@ -12,6 +12,7 @@ mod dimensions;
 mod dst;
 mod exif;
 mod format;
+mod jumbf;
 mod photo;
 mod social;
 mod soft_bindings;

@@ -2,8 +2,11 @@
 // Unknown bytes are an error. Do not pretend they are JPEG.
 
 pub fn detect_format(bytes: &[u8], content_type: &str, uri: &str) -> Result<&'static str, &'static str> {
-    let u8s = &bytes[..bytes.len().min(12)];
+    let u8s = &bytes[..bytes.len().min(256)];
     let b = |i: usize| u8s.get(i).copied().unwrap_or(0);
+    let brand = |offset: usize, name: &[u8; 4]| {
+        b(offset) == name[0] && b(offset + 1) == name[1] && b(offset + 2) == name[2] && b(offset + 3) == name[3]
+    };
     if b(0) == 0xFF && b(1) == 0xD8 {
         return Ok("JPEG");
     }
@@ -18,6 +21,30 @@ pub fn detect_format(bytes: &[u8], content_type: &str, uri: &str) -> Result<&'st
     }
     if (b(0) == 0x49 && b(1) == 0x49 && b(2) == 0x2A) || (b(0) == 0x4D && b(1) == 0x4D && b(2) == 0x00) {
         return Ok("TIFF");
+    }
+    // ISO-BMFF file-type brands. The major brand is authoritative, and the
+    // compatible-brand list matters because conforming AVIFs may use mif1 as
+    // their major brand. heic/heix stay unsupported rather than mislabeled.
+    if brand(4, b"ftyp") && u8s.len() >= 12 {
+        let declared_size = u32::from_be_bytes([b(0), b(1), b(2), b(3)]) as usize;
+        let large_size = declared_size == 1;
+        let major_offset = if large_size { 16 } else { 8 };
+        if brand(major_offset, b"avif") || brand(major_offset, b"avis") {
+            return Ok("AVIF");
+        }
+        let brands_start = if large_size { 24 } else { 16 };
+        let box_end = if declared_size >= brands_start {
+            declared_size.min(u8s.len())
+        } else {
+            u8s.len()
+        };
+        let mut offset = brands_start;
+        while offset + 4 <= box_end {
+            if brand(offset, b"avif") || brand(offset, b"avis") {
+                return Ok("AVIF");
+            }
+            offset += 4;
+        }
     }
     let ct = content_type.to_lowercase();
     if ct.contains("png") {
@@ -35,6 +62,9 @@ pub fn detect_format(bytes: &[u8], content_type: &str, uri: &str) -> Result<&'st
     if ct.contains("tiff") {
         return Ok("TIFF");
     }
+    if ct.contains("avif") {
+        return Ok("AVIF");
+    }
     let path = uri.split('?').next().unwrap_or("").to_lowercase();
     if path.ends_with(".png") {
         return Ok("PNG");
@@ -44,6 +74,9 @@ pub fn detect_format(bytes: &[u8], content_type: &str, uri: &str) -> Result<&'st
     }
     if path.ends_with(".gif") {
         return Ok("GIF");
+    }
+    if path.ends_with(".avif") {
+        return Ok("AVIF");
     }
     if path.ends_with(".tif") || path.ends_with(".tiff") || path.ends_with(".dng") {
         return Ok("TIFF");
@@ -60,4 +93,46 @@ pub fn image_mime(format: &str) -> String {
             format.to_lowercase()
         }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_format;
+
+    fn bmff(major: &[u8; 4], compatible: &[&[u8; 4]]) -> Vec<u8> {
+        let size = 16 + compatible.len() * 4;
+        let mut out = Vec::new();
+        out.extend_from_slice(&(size as u32).to_be_bytes());
+        out.extend_from_slice(b"ftyp");
+        out.extend_from_slice(major);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        for brand in compatible {
+            out.extend_from_slice(*brand);
+        }
+        out
+    }
+
+    #[test]
+    fn detects_avif_major_brand() {
+        assert_eq!(detect_format(&bmff(b"avif", &[]), "", "x.bin"), Ok("AVIF"));
+        assert_eq!(detect_format(&bmff(b"avis", &[]), "", "x.bin"), Ok("AVIF"));
+    }
+
+    #[test]
+    fn detects_avif_compatible_brand() {
+        let bytes = bmff(b"mif1", &[b"mif1", b"avif"]);
+        assert_eq!(detect_format(&bytes, "application/octet-stream", "x.bin"), Ok("AVIF"));
+    }
+
+    #[test]
+    fn heic_is_not_mislabeled_avif() {
+        let bytes = bmff(b"heic", &[b"mif1", b"heic"]);
+        assert_eq!(detect_format(&bytes, "", "x.bin"), Err("unsupported_format"));
+    }
+
+    #[test]
+    fn content_type_and_filename_fallbacks_detect_avif() {
+        assert_eq!(detect_format(&[1, 2, 3], "image/avif", "x.bin"), Ok("AVIF"));
+        assert_eq!(detect_format(&[1, 2, 3], "", "photo.avif"), Ok("AVIF"));
+    }
 }

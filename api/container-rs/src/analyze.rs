@@ -4,8 +4,8 @@ use serde_json::{json, Map, Value};
 use sha2::Digest;
 
 use crate::c2pa_extract::{empty_c2pa_result, read_c2pa_asset_from};
-use crate::durability::{detect_declared_bindings, DeclaredBinding};
-use crate::detect::{detect_format, image_mime};
+use crate::durability::{detect_declared_bindings, DeclaredBinding, DeclaredBlock};
+use crate::detect::detect_format;
 use crate::dimensions::header_dimensions;
 use crate::exif::parse_exif;
 use crate::photo::format_photography_metadata;
@@ -226,8 +226,6 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         None => Value::Null,
     };
 
-    let _image_mime_hint = image_mime(detect_format(bytes, args.content_type, args.filename)?);
-
     let mut out = json!({
         "exif": Value::Object(exif_entry),
         "c2pa": outcome.result,
@@ -317,24 +315,43 @@ fn declared_bindings(out: &Value) -> Option<Vec<DeclaredBinding>> {
         let Some(alg) = data.get("alg").and_then(|v| v.as_str()) else {
             continue;
         };
-        let mut block_values = Vec::new();
+        let mut blocks_out = Vec::new();
         if let Some(blocks) = data.get("blocks").and_then(|v| v.as_array()) {
             for block in blocks {
-                if let Some(value) = block.get("value").and_then(|v| v.as_str()) {
-                    if let Some(b64) = value.strip_prefix("b64'") {
+                // The scope decides what the decoder can even attempt: a
+                // region or timespan means the payload covers part of the
+                // asset, and a whole-image decode cannot corroborate it.
+                // Unparseable values stay in the list as None — dropping
+                // them here would undercount the declaration's coverage.
+                let scope = match block.get("scope") {
+                    Some(Value::Object(map)) => {
+                        if map.get("region").is_some_and(|r| !r.is_null()) {
+                            crate::durability::BlockScope::Region
+                        } else if map.get("timespan").is_some_and(|t| !t.is_null()) {
+                            crate::durability::BlockScope::Timespan
+                        } else {
+                            crate::durability::BlockScope::Whole
+                        }
+                    }
+                    _ => crate::durability::BlockScope::Whole,
+                };
+                let mut value = None;
+                if let Some(text) = block.get("value").and_then(|v| v.as_str()) {
+                    if let Some(b64) = text.strip_prefix("b64'") {
                         // c2pa-rs renders CBOR bstr as b64'<base64>' — quoted
                         // on both sides, so strip the closing quote too.
                         let b64 = b64.trim_end_matches('\'');
                         if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) {
-                            block_values.push(raw);
+                            value = Some(raw);
                         }
                     }
                 }
+                blocks_out.push(DeclaredBlock { value, scope });
             }
         }
         declared.push(DeclaredBinding {
             alg: alg.to_string(),
-            block_values,
+            blocks: blocks_out,
         });
     }
     if declared.is_empty() {
@@ -362,15 +379,19 @@ fn registry_section(out: &Value, bytes: &[u8], mime: &str) -> Option<Value> {
     // what they can use.
     let declarations: Vec<Value> = declared
         .iter()
-        .filter(|d| !d.block_values.is_empty())
         .map(|d| {
+            let values: Vec<String> = d
+                .blocks
+                .iter()
+                .filter_map(|b| b.value.as_ref())
+                .map(|v| base64::engine::general_purpose::STANDARD.encode(v))
+                .collect();
             json!({
                 "alg": d.alg,
-                "values_b64": d.block_values.iter()
-                    .map(|v| base64::engine::general_purpose::STANDARD.encode(v))
-                    .collect::<Vec<_>>(),
+                "values_b64": values,
             })
         })
+        .filter(|d| !d["values_b64"].as_array().map(|v| v.is_empty()).unwrap_or(true))
         .collect();
     if declarations.is_empty() {
         return None;
@@ -423,4 +444,51 @@ fn registry_section(out: &Value, bytes: &[u8], mime: &str) -> Option<Value> {
         "declarations": declarations,
         "meta": meta,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{analyze, AnalyzeArgs};
+    use crate::trust::Anchors;
+    use base64::Engine as _;
+    use serde_json::json;
+
+    // 16×16 unsigned AVIF generated with ffmpeg/libsvtav1 for the format-gate
+    // regression. It is intentionally unsigned: the test proves the container
+    // reaches the C2PA reader and receives its ordinary no-manifest answer,
+    // rather than failing before verification with unsupported_format.
+    const MINIMAL_AVIF_B64: &str = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAkAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAQAAAAEAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAsbWRhdAoKAgAABUz/xq+QBDIWEACXgBBAggAAEABcEytNbG+TY8nR6A==";
+
+    fn empty_anchors() -> Anchors {
+        Anchors {
+            c2pa: String::new(),
+            tsa: String::new(),
+            itl: String::new(),
+            config: String::new(),
+            meta: json!({}),
+            cpl: json!({}),
+            softbinding: json!({}),
+        }
+    }
+
+    #[tokio::test]
+    async fn avif_reaches_c2pa_reader_instead_of_failing_format_detection() {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(MINIMAL_AVIF_B64)
+            .expect("avif fixture decodes");
+        let anchors = empty_anchors();
+        let args = AnalyzeArgs {
+            bytes: &bytes,
+            mime: "image/avif",
+            filename: "photo.avif",
+            content_type: "image/avif",
+            anchors: &anchors,
+            trust_profile: "c2pa",
+            include_crjson: false,
+            sidecar_store: None,
+        };
+        let out = analyze(&args).await.expect("avif analysis reaches the c2pa reader");
+        assert_eq!(out.get("exif").and_then(|e| e.get("format")).and_then(|v| v.as_str()), Some("AVIF"));
+        assert!(out.get("c2pa").and_then(|c| c.get("c2pa_data")).is_some_and(|v| v.is_null()));
+    }
 }

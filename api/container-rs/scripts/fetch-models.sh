@@ -23,11 +23,11 @@ for spec in \
   "decoder_B.onnx d0e25bb6925f1b92c321996cf4ec4961f38de711099b9a289000db4fcd51aa8d" \
 ; do
   set -- $spec
-  if [ -f "$1" ] && echo "$2  $1" | sha256sum -c - >/dev/null 2>&1; then
+  if [ -f "$1" ] && echo "$2  $1" | shasum -a 256 -c - >/dev/null 2>&1; then
     echo "$1 already present and valid — skipping"
     continue
   fi
   echo "fetching $1…"
   curl -fsSL -o "$1" "$BASE_URL/$1"
-  echo "$2  $1" | sha256sum -c -
+  echo "$2  $1" | shasum -a 256 -c -
 done
