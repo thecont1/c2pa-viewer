@@ -239,18 +239,23 @@ fn main() {
                 let t = Instant::now();
                 let r = tm.decode(input.clone());
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
-                if i > 0 { latencies.push(ms); }
+                // Classification precedes measurement in EVERY iteration, not
+                // just the warmup: an operational error means the decode never
+                // ran its course, so its elapsed time is not a rejection
+                // measurement — recording it would let a broken decoder report
+                // percentiles for work it did not do.
+                let outcome = match &r {
+                    Ok(_) => "FALSE POSITIVE",
+                    Err(trustmark::Error::CorruptWatermark) => "rejected (completed negative)",
+                    Err(e) => {
+                        println!("  decode iteration {i} outcome: OPERATIONAL-ERROR — not a rejection measurement: {e}");
+                        std::process::exit(1);
+                    }
+                };
                 if i == 0 {
-                    let outcome = match &r {
-                        Ok(_) => "FALSE POSITIVE",
-                        Err(trustmark::Error::CorruptWatermark) => "rejected (completed negative)",
-                        Err(e) => {
-                            println!("  first decode outcome: OPERATIONAL-ERROR — not a rejection measurement: {e}");
-                            std::process::exit(1);
-                        }
-                    };
                     println!("  first decode outcome: {outcome}");
                 }
+                if i > 0 { latencies.push(ms); }
             }
             latencies.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let pct = |p: f64| latencies[((latencies.len() as f64 - 1.0) * p) as usize];
@@ -347,7 +352,16 @@ fn main() {
                         pos_ms.push(t.elapsed().as_secs_f64() * 1000.0);
                         if d == payload { detected += 1; }
                     }
-                    Err(_) => {}
+                    // CorruptWatermark is a completed negative — the watermark
+                    // genuinely did not survive the roundtrip; that is a FAILED
+                    // positive control, already counted by omission from
+                    // `detected`. Anything else is operational: the decoder
+                    // itself broke, the control never completed, and the gate
+                    // must fail rather than report a quietly degraded rate.
+                    Err(trustmark::Error::CorruptWatermark) => {}
+                    Err(e) => {
+                        operational_errors.push(format!("positive-control {}: {e}", f.display()));
+                    }
                 }
             }
 
