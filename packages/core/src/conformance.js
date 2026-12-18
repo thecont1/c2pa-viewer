@@ -81,10 +81,16 @@ export function extractRevocation(store) {
 function boundedTime(raw) {
     if (typeof raw === 'string') return { value: raw, type: 'absolute' };
     if (raw && typeof raw === 'object' && typeof raw.value === 'string') {
-        const type = raw.timeStampType === 'lowerBound' || raw.timeStampType === 'upperBound'
-            ? raw.timeStampType
-            : 'absolute';
-        return { value: raw.value, type };
+        // The spec default is absolute ONLY when the type is omitted — a
+        // present but unrecognized type is not an absolute timestamp, and
+        // publishing it as one would invent precision the signer never
+        // declared. The invalid endpoint is omitted; a valid endpoint on
+        // the same assertion survives because each field parses independently.
+        if (!('timeStampType' in raw)) return { value: raw.value, type: 'absolute' };
+        if (raw.timeStampType === 'absolute' || raw.timeStampType === 'lowerBound' || raw.timeStampType === 'upperBound') {
+            return { value: raw.value, type: raw.timeStampType };
+        }
+        return null;
     }
     return null;
 }

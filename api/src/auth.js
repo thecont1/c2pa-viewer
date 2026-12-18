@@ -195,7 +195,7 @@ export async function authMw(c, next) {
 // checkRateLimit returns null when
 // the request may proceed, otherwise a response-independent error object that
 // both Hono middleware and MCP tool dispatch can shape appropriately.
-export async function checkRateLimit(env, keyRow) {
+export async function checkRateLimit(env, keyRow, { noun = 'key' } = {}) {
     if (!env.RATELIMIT) {
         console.error('RATELIMIT binding missing — worker misconfigured');
         return { status: 500, code: 'internal_error', detail: 'Rate limiting is not configured.', headers: {} };
@@ -211,7 +211,7 @@ export async function checkRateLimit(env, keyRow) {
         return {
             status: 429,
             code: 'rate_limited',
-            detail: 'Rate limit exceeded — 60 requests per minute per key.',
+            detail: `Rate limit exceeded — 60 requests per minute per ${noun}.`,
             headers: {
                 'Retry-After': '30',
                 'RateLimit-Policy': RATELIMIT_POLICY,
@@ -224,6 +224,23 @@ export async function checkRateLimit(env, keyRow) {
 
 export async function rateLimitMw(c, next) {
     const failure = await checkRateLimit(c.env, c.get('keyRow'));
+    if (failure) {
+        return problem(failure.status, failure.code, {
+            detail: failure.detail,
+            headers: failure.headers,
+        });
+    }
+    await next();
+}
+
+// Unauthenticated public reads share the same binding, keyed on the client
+// address rather than an API key. The synthetic id is namespaced so it can
+// never collide with a real key id, and the limit is identical — the point
+// is bounding per-client amplification of D1/R2 reads, not shaping a
+// different policy for the public surface.
+export async function publicRateLimitMw(c, next) {
+    const ip = c.req.header('cf-connecting-ip') || 'unknown';
+    const failure = await checkRateLimit(c.env, { id: `public:${ip}` }, { noun: 'address' });
     if (failure) {
         return problem(failure.status, failure.code, {
             detail: failure.detail,

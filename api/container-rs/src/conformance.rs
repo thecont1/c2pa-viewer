@@ -96,12 +96,20 @@ fn bounded_time(raw: &Value) -> Option<(String, &'static str)> {
         return Some((s.to_string(), "absolute"));
     }
     let value = raw.get("value").and_then(|v| v.as_str())?;
-    let kind = match raw.get("timeStampType").and_then(|v| v.as_str()) {
-        Some("lowerBound") => "lowerBound",
-        Some("upperBound") => "upperBound",
-        _ => "absolute",
-    };
-    Some((value.to_string(), kind))
+    // The spec default is absolute ONLY when the type is omitted — a present
+    // but unrecognized type is not an absolute timestamp, and publishing it
+    // as one would invent precision the signer never declared. The invalid
+    // endpoint is omitted; a valid endpoint on the same assertion survives
+    // because each field is parsed independently.
+    match raw.get("timeStampType") {
+        None => Some((value.to_string(), "absolute")),
+        Some(kind) => match kind.as_str() {
+            Some("absolute") => Some((value.to_string(), "absolute")),
+            Some("lowerBound") => Some((value.to_string(), "lowerBound")),
+            Some("upperBound") => Some((value.to_string(), "upperBound")),
+            _ => None,
+        },
+    }
 }
 
 pub fn extract_bounded_times(store: &Value) -> Value {
@@ -192,5 +200,46 @@ mod tests {
         assert_eq!(out["ranges"][0]["end_type"], "absolute");
         let empty = json!({"active_manifest": "m", "manifests": {"m": {"assertions": []}}});
         assert_eq!(extract_bounded_times(&empty), Value::Null);
+    }
+
+    #[test]
+    fn unrecognized_timestamp_type_is_never_absolute() {
+        // lockstep with conformance-regression.mjs: a present invalid type
+        // omits only that endpoint; omission defaults absolute; explicit
+        // absolute parses.
+        let store = json!({
+            "active_manifest": "m",
+            "manifests": {"m": {"assertions": [
+                {"label": "c2pa.actions.v2", "data": {"metadata": {
+                    "processStart": {"value": "2026-03-03T14:00:00Z", "timeStampType": "lowerbound"},
+                    "processEnd": {"value": "2026-03-03T14:30:00Z", "timeStampType": "upperBound"}
+                }}}
+            ]}}
+        });
+        let out = extract_bounded_times(&store);
+        assert_eq!(out["ranges"][0]["start"], Value::Null, "the invalid endpoint is omitted");
+        assert_eq!(out["ranges"][0]["start_type"], Value::Null);
+        assert_eq!(out["ranges"][0]["end"], "2026-03-03T14:30:00Z", "the valid endpoint survives");
+        assert_eq!(out["ranges"][0]["end_type"], "upperBound");
+
+        let explicit = json!({
+            "active_manifest": "m",
+            "manifests": {"m": {"assertions": [
+                {"label": "x", "data": {"metadata": {
+                    "processStart": {"value": "2026-03-03T14:00:00Z", "timeStampType": "absolute"}
+                }}}
+            ]}}
+        });
+        assert_eq!(extract_bounded_times(&explicit)["ranges"][0]["start_type"], "absolute");
+
+        let omitted = json!({
+            "active_manifest": "m",
+            "manifests": {"m": {"assertions": [
+                {"label": "x", "data": {"metadata": {
+                    "processStart": {"value": "2026-03-03T14:00:00Z"}
+                }}}
+            ]}}
+        });
+        assert_eq!(extract_bounded_times(&omitted)["ranges"][0]["start_type"], "absolute");
     }
 }

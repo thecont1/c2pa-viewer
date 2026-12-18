@@ -13,10 +13,11 @@
 
 import { readFileSync, statSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { Builder, LocalSigner, Reader } from '@contentauth/c2pa-node';
 
-const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'fixtures/softbinding.jpg');
 
 function sha256File(path) {
@@ -46,7 +47,25 @@ const actions = {
     allActionsIncluded: true,
     actions: [
         { action: 'c2pa.created', digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture' },
-        { action: 'c2pa.watermarked.bound' },
+        {
+            // The spec links a bound action to its soft-binding assertion
+            // through parameters.relatedAssertions — without the explicit
+            // reference the record establishes no attribution.
+            action: 'c2pa.watermarked.bound',
+            parameters: {
+                relatedAssertions: [{
+                    url: 'self#jumbf=c2pa.assertions/c2pa.soft-binding',
+                    // HashedUri requires a hash field structurally. The correct
+                    // value is the claim's salted assertion hash, which c2pa-rs
+                    // never exposes through its public API — so this is the
+                    // sha256 of the empty string as a recognizable placeholder.
+                    // Validation passes because c2pa-rs 0.92.x resolves the
+                    // reference by URL without verifying the hash content, and
+                    // nothing in the extraction pipeline consumes the hash.
+                    hash: sha256Bytes(Buffer.alloc(0)),
+                }],
+            },
+        },
     ],
 };
 

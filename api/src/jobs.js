@@ -209,10 +209,12 @@ export async function createJobRecord(env, keyRow, keyKind, body, idempotencyKey
     }
 
     // Fail fast before any reservation or charge when the caller asked for a
-    // receipt this deployment cannot mint — the completion path cannot
-    // recover, and the submission charge is not refunded on job failure.
+    // receipt this deployment cannot mint. New submissions can still be
+    // turned away for free; jobs already accepted cannot — their settlement
+    // is the consumer's patient deferral, which holds the job until signing
+    // is restored rather than stranding the charge.
     if (input.receipt && !(await receiptsAvailable(env))) {
-        throw new ApiError('not_configured', 'verification receipts are not configured on this deployment');
+        throw new ApiError('receipts_not_configured', 'verification receipts are not configured on this deployment');
     }
 
     // Fail fast before persisting an upload job when the optional R2 signing
@@ -336,6 +338,9 @@ export async function createJobHandler(c) {
             return billingProblem(e);
         }
         if (e instanceof ApiError) {
+            if (e.kind === 'receipts_not_configured') {
+                return problem(503, 'receipts_not_configured', { detail: e.message });
+            }
             if (e.kind === 'not_configured') {
                 return problem(503, 'internal_error', { detail: 'direct upload not yet configured' });
             }
@@ -362,6 +367,46 @@ export class ResultExpiredError extends Error {
     }
 }
 
+function emptyLegacyAiDisclosure() {
+    return {
+        disclosures: [],
+        questions: {
+            original_generated: { answer: 'not_declared', basis: null, code: null },
+            subsequent_ai_edits: { answer: 'not_declared', actions: [], agents: [] },
+            ai_ingredients: { answer: 'not_declared', ingredients: [] },
+            publisher_disclosure: { answer: 'not_declared', count: 0 },
+            established: { answer: 'unknown' },
+        },
+    };
+}
+
+// Normalize full results written before the evidence fields shipped. Null or
+// an empty collection asserts nothing — it is the schema-valid absence of
+// evidence, not a claim about the asset. Only absent keys are filled; newly
+// completed jobs keep exactly what the engine produced.
+function normalizeLegacyFullResult(result) {
+    if (!result || typeof result !== 'object') return;
+    if (!('durability' in result)) result.durability = null;
+    if (!('recovery' in result)) result.recovery = null;
+    const manifest = result.active_manifest;
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return;
+
+    for (const key of ['label', 'claim_generator', 'digital_source_type', 'actions_completeness', 'linked_resources', 'revocation', 'conforming_product', 'bounded_times', 'author']) {
+        if (!(key in manifest)) manifest[key] = null;
+    }
+    for (const key of ['inferred_hints', 'identity', 'soft_bindings', 'actions', 'ingredients']) {
+        if (!(key in manifest)) manifest[key] = [];
+    }
+    if (!('ai_disclosure' in manifest)) manifest.ai_disclosure = emptyLegacyAiDisclosure();
+    if (!manifest.signer || typeof manifest.signer !== 'object' || Array.isArray(manifest.signer)) {
+        manifest.signer = { issuer: null, common_name: null, serial_number: null, signed_at: null };
+    } else {
+        for (const key of ['issuer', 'common_name', 'serial_number', 'signed_at']) {
+            if (!(key in manifest.signer)) manifest.signer[key] = null;
+        }
+    }
+}
+
 // Assemble the public Job object. Reads the stored VerifyResult only for a
 // succeeded job; error is the stored problem+json object for a failed job.
 export async function jobPayload(env, row) {
@@ -375,14 +420,11 @@ export async function jobPayload(env, row) {
         const obj = await env.JOBS_BUCKET.get(`results/${row.job_id}.json`);
         if (!obj) throw new ResultExpiredError(row.job_id);
         out.result = await obj.json();
-        // Normalize pre-deployment results: jobs completed before durability
-        // and recovery shipped carry no such keys, but VerifyResult requires
-        // them present. Null asserts nothing — it is the schema-valid absence
-        // of evidence, not a claim about the asset.
-        if (out.result && typeof out.result === 'object') {
-            if (!('durability' in out.result)) out.result.durability = null;
-            if (!('recovery' in out.result)) out.result.recovery = null;
-        }
+        // Rows whose format column predates the migration are full results.
+        // Mini and crJSON results must pass through byte-for-byte: adding
+        // VerifyResult-only evidence keys would make them fail their own
+        // schemas.
+        if ((row.format || 'full') === 'full') normalizeLegacyFullResult(out.result);
     }
     if (row.status === 'failed' && row.error) {
         try { out.error = JSON.parse(row.error); } catch {

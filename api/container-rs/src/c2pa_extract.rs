@@ -22,17 +22,40 @@ pub enum ReadOutcome {
     Store(EngineRead),
 }
 
+/// Where the manifest store comes from: embedded in the asset bytes (the
+/// normal read) or supplied externally as recovered sidecar bytes (Phase 6
+/// stripped-manifest recovery — the asset in hand no longer embeds it).
+#[derive(Clone, Copy)]
+pub enum ManifestSource<'a> {
+    Embedded,
+    Sidecar(&'a [u8]),
+}
+
 /// engine.read equivalent: returns None for no-manifest, or the store + live
 /// reader (kept for resource extraction).
-pub async fn engine_read(bytes: &[u8], mime: &str, settings_json: &str) -> Result<Option<EngineRead>, String> {
+pub async fn engine_read_from(
+    bytes: &[u8],
+    mime: &str,
+    settings_json: &str,
+    source: ManifestSource<'_>,
+) -> Result<Option<EngineRead>, String> {
     let context = Context::new()
         .with_settings(settings_json)
         .map_err(|e| format!("settings rejected: {e}"))?;
     let buf = bytes.to_vec();
     let cursor = Cursor::new(buf);
-    let result = Reader::from_context(context)
-        .with_stream_async(mime, cursor)
-        .await;
+    let result = match source {
+        ManifestSource::Embedded => {
+            Reader::from_context(context)
+                .with_stream_async(mime, cursor)
+                .await
+        }
+        ManifestSource::Sidecar(store_bytes) => {
+            Reader::from_context(context)
+                .with_manifest_data_and_stream_async(store_bytes, mime, cursor)
+                .await
+        }
+    };
     match result {
         Ok(reader) => {
             // json() silently degrades to "{}" when conversion fails, which is
@@ -62,15 +85,19 @@ pub struct TrustResult {
 
 /// readWithTrustProfiles — first read on the C2PA list; conditional ITL
 /// fallback for Valid-but-untrusted manifests.
-pub async fn read_with_trust_profiles(
+pub async fn read_with_trust_profiles_from(
     bytes: &[u8],
     mime: &str,
     anchors: &Anchors,
     profile: &str,
+    source: ManifestSource<'_>,
 ) -> Result<TrustResult, String> {
+    // The source is consumed by the FIRST read; the ITL fallback re-reads
+    // from the same origin. Sidecar bytes are Copy references, so threading
+    // them through both reads is free.
     let remote_fetch = !has_blocked_remote_url(bytes);
     let first_settings = build_settings_json(anchors, "c2pa", remote_fetch);
-    let first = engine_read(bytes, mime, &first_settings).await?;
+    let first = engine_read_from(bytes, mime, &first_settings, source).await?;
     let first = match first {
         None => return Ok(TrustResult { handle: None, state: None, basis: None }),
         Some(f) => f,
@@ -93,7 +120,7 @@ pub async fn read_with_trust_profiles(
     }
     if state1.as_deref() == Some("Valid") {
         let second_settings = build_settings_json(anchors, "c2pa_and_itl", remote_fetch);
-        let second = engine_read(bytes, mime, &second_settings).await?;
+        let second = engine_read_from(bytes, mime, &second_settings, source).await?;
         let state2 = second.as_ref().and_then(|s| validation_state_of(&s.store));
         if state2.as_deref() == Some("Trusted") {
             return Ok(TrustResult {
@@ -340,37 +367,41 @@ fn parse_assertion_uri(uri: &str) -> Option<(String, String)> {
     Some((manifest_label, assertion_label))
 }
 
-// Instance number of an ingredient-base assertion label, mirroring c2pa-rs
-// labels::instance: c2pa.ingredient -> 0, c2pa.ingredient.v3__2 -> 2.
-fn ingredient_assertion_instance(label: &str) -> Option<usize> {
-    let rest = label.strip_prefix("c2pa.ingredient")?;
-    let rest = if let Some(v) = rest.strip_prefix(".v") {
-        let digits: String = v.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if digits.is_empty() {
-            return None;
+// Every reference to a manifest through any ingredient in the store:
+// child label -> [(parent label, ingredient assertion label)]. The assertion
+// labels come from the projected ingredients, which preserve the exact label
+// of the ingredient assertion they were read from. Scanning the whole store
+// once makes the chain rows independent of traversal order: a manifest
+// reached through several references reports the current failures of every
+// incoming reference, not just the one the walk happened to follow first.
+fn incoming_references(store: &Value) -> std::collections::HashMap<String, Vec<(String, Option<String>)>> {
+    let mut edges: std::collections::HashMap<String, Vec<(String, Option<String>)>> = std::collections::HashMap::new();
+    let Some(manifests) = store.get("manifests").and_then(|m| m.as_object()) else { return edges };
+    for (manifest_label, manifest) in manifests {
+        let Some(ingredients) = manifest.get("ingredients").and_then(|i| i.as_array()) else { continue };
+        for ingredient in ingredients {
+            let Some(hop) = ingredient.get("active_manifest").and_then(|v| v.as_str()) else { continue };
+            if hop.is_empty() {
+                continue;
+            }
+            let assertion_label = ingredient.get("label").and_then(|v| v.as_str()).map(|s| s.to_string());
+            edges.entry(hop.to_string()).or_default().push((manifest_label.clone(), assertion_label));
         }
-        &v[digits.len()..]
-    } else {
-        rest
-    };
-    if rest.is_empty() {
-        return Some(0);
     }
-    let inst = rest.strip_prefix("__")?;
-    if inst.is_empty() || !inst.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    inst.parse().ok()
+    edges
 }
 
 // Current validation failures concerning a hop. Two independent conservative
-// correlations mirroring the JS: instance match on the parent assertion URI,
-// and a url scan for failures targeting the hop's own manifest namespace.
+// correlations mirroring the JS: assertion-identity match on the parent
+// manifest label plus the exact ingredient assertion label of any reference
+// to the hop, and a url scan for failures targeting the hop's own manifest
+// namespace. Matching by array position instead of identity would misassign
+// failures whenever the projection skips an absent ingredient assertion and
+// compresses the array.
 fn current_hop_failures(
     store: &Value,
     hop_label: &str,
-    parent_label: Option<&str>,
-    ingredient_index: Option<usize>,
+    references: &[(String, Option<String>)],
 ) -> Vec<String> {
     let Some(Value::Array(deltas)) = store
         .get("validation_results")
@@ -391,20 +422,47 @@ fn current_hop_failures(
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
-        let entry_matches = delta
+        let mut entry_matches = false;
+        let mut ambiguous_match = false;
+        if let Some((manifest_label, assertion_label)) = delta
             .get("ingredientAssertionURI")
             .and_then(|v| v.as_str())
             .and_then(parse_assertion_uri)
-            .is_some_and(|(manifest_label, assertion_label)| {
-                ingredient_assertion_instance(&assertion_label).is_some_and(|instance| {
-                    Some(manifest_label.as_str()) == parent_label && ingredient_index == Some(instance)
-                })
+        {
+            entry_matches = references.iter().any(|(parent_label, ingredient_label)| {
+                manifest_label == *parent_label && ingredient_label.as_deref() == Some(assertion_label.as_str())
             });
+            if !entry_matches {
+                // Fail closed on attribution ambiguity, in lockstep with the
+                // JS lane: when no reference in the parent carries the
+                // entry's assertion label, the exact edge is invisible to
+                // the projection, and a reference whose own label is omitted
+                // can never be exonerated. The failures poison every hop
+                // reached from that parent through an unlabeled reference —
+                // ambiguity never resolves in favor of validity.
+                let parent_claims_entry_label = store
+                    .get("manifests")
+                    .and_then(|m| m.get(&manifest_label))
+                    .and_then(|m| m.get("ingredients"))
+                    .and_then(|i| i.as_array())
+                    .is_some_and(|ings| {
+                        ings.iter().any(|ing| {
+                            ing.get("label").and_then(|v| v.as_str()) == Some(assertion_label.as_str())
+                        })
+                    });
+                if !parent_claims_entry_label {
+                    ambiguous_match = references.iter().any(|(parent_label, ingredient_label)| {
+                        manifest_label == *parent_label && ingredient_label.is_none()
+                    });
+                }
+            }
+        }
         for status in &failure {
             let Some(code) = validation_code(status) else {
                 continue;
             };
             let matches = entry_matches
+                || ambiguous_match
                 || hop_segment.as_ref().is_some_and(|seg| {
                     status
                         .get("url")
@@ -431,18 +489,18 @@ pub fn manifest_chain(store: &Value) -> Value {
     // packages/core/src/c2pa.js: a node first reached at the depth cap must
     // still expand when later reached more shallowly.
     let mut expanded_at: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    let references = incoming_references(store);
     fn walk<'a>(
         label: &str,
         depth: i64,
         via: Option<&str>,
         source_ingredient: Option<&'a Value>,
-        parent_label: Option<&str>,
-        ingredient_index: Option<usize>,
         store: &Value,
         manifests: &'a Value,
         nodes: &mut Vec<Value>,
         seen: &mut std::collections::HashSet<String>,
         expanded_at: &mut std::collections::HashMap<String, i64>,
+        references: &std::collections::HashMap<String, Vec<(String, Option<String>)>>,
     ) {
         if label.is_empty() || depth > 16 {
             return;
@@ -489,7 +547,9 @@ pub fn manifest_chain(store: &Value) -> Value {
             // current failure for this hop prevents a valid or trusted
             // outcome. Lockstep with packages/core/src/c2pa.js.
             if depth > 0 {
-                for code in current_hop_failures(store, label, parent_label, ingredient_index) {
+                let empty = Vec::new();
+                let refs = references.get(label).unwrap_or(&empty);
+                for code in current_hop_failures(store, label, refs) {
                     if !failure.contains(&code) {
                         failure.push(code);
                     }
@@ -516,23 +576,22 @@ pub fn manifest_chain(store: &Value) -> Value {
         }));
         }
         expanded_at.insert(label.to_string(), depth);
-        let next: Vec<(String, Option<String>, &'a Value, usize)> = raw_ingredients
+        let next: Vec<(String, Option<String>, &'a Value)> = raw_ingredients
             .iter()
-            .enumerate()
-            .filter_map(|(index, ing)| {
+            .filter_map(|ing| {
                 let hop = ing.get("active_manifest").and_then(|v| v.as_str())?;
                 if hop.is_empty() {
                     return None;
                 }
                 let rel = ing.get("relationship").and_then(|v| v.as_str()).map(|s| s.to_string());
-                Some((hop.to_string(), rel, *ing, index))
+                Some((hop.to_string(), rel, *ing))
             })
             .collect();
-        for (hop, rel, ingredient, index) in next {
-            walk(&hop, depth + 1, rel.as_deref(), Some(ingredient), Some(label), Some(index), store, manifests, nodes, seen, expanded_at);
+        for (hop, rel, ingredient) in next {
+            walk(&hop, depth + 1, rel.as_deref(), Some(ingredient), store, manifests, nodes, seen, expanded_at, references);
         }
     }
-    walk(active, 0, None, None, None, None, store, manifests, &mut nodes, &mut seen, &mut expanded_at);
+    walk(active, 0, None, None, store, manifests, &mut nodes, &mut seen, &mut expanded_at, &references);
     Value::Array(nodes)
 }
 
@@ -547,14 +606,17 @@ fn base_assertion_label(label: &str) -> String {
     label.to_string()
 }
 
-fn display_assertion_label(assertion: &Value) -> String {
+pub(crate) fn display_assertion_label(assertion: &Value) -> String {
     let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
     if base_assertion_label(label) != label {
         return label.to_string();
     }
+    // Only a positive instance contributes a suffix: the first occurrence
+    // of a label is the bare label itself, and a non-positive instance is
+    // not a spec instance suffix.
     match assertion.get("instance").and_then(|v| v.as_i64()) {
-        Some(instance) => format!("{label}__{instance}"),
-        None => label.to_string(),
+        Some(instance) if instance > 0 => format!("{label}__{instance}"),
+        _ => label.to_string(),
     }
 }
 
@@ -622,19 +684,13 @@ fn has_ai_related_assertion(owner: &Value, nested_parameters: bool) -> bool {
 }
 
 fn established_from_chain(store: &Value) -> &'static str {
-    let chain = manifest_chain(store);
-    let Some(root) = chain.as_array().and_then(|rows| rows.first()) else {
-        return "unknown";
-    };
-    match root.get("signature").and_then(|v| v.as_str()) {
-        Some("invalid") => "invalid",
-        Some("valid") => {
-            if root.get("signer_trust").and_then(|v| v.as_str()) == Some("trusted") {
-                "valid_trusted"
-            } else {
-                "valid_untrusted"
-            }
-        }
+    // The engine's store verdict already accounts for the active manifest and
+    // every current ingredient delta. Root-row signature/trust remain chain
+    // details; they are not a substitute for the whole-asset verdict.
+    match store.get("validation_state").and_then(|v| v.as_str()) {
+        Some("Trusted") => "valid_trusted",
+        Some("Valid") => "valid_untrusted",
+        Some("Invalid") => "invalid",
         _ => "unknown",
     }
 }
@@ -1030,6 +1086,95 @@ fn ingredient_deltas(store: &Value) -> Value {
     Value::Array(out)
 }
 
+// Resolve one v2 action against the templates in its own actions assertion.
+// Lockstep with packages/core/src/c2pa.js: wildcard template first, matching
+// templates in array order, then the action itself. Parameters merge
+// key-by-key under the same precedence; softwareAgentIndex resolves only
+// when no inline softwareAgent survives the merge.
+fn resolve_action_template(assertion_data: &Value, action: &Value) -> Value {
+    let empty = Vec::new();
+    let templates = assertion_data
+        .get("templates")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty);
+    let action_name = action.get("action").and_then(|v| v.as_str());
+    let mut ordered: Vec<&Value> = templates.iter().filter(|template| {
+        template.get("action").and_then(|v| v.as_str()) == Some("*")
+    }).collect();
+    ordered.extend(templates.iter().filter(|template| {
+        action_name.is_some() && template.get("action").and_then(|v| v.as_str()) == action_name
+    }));
+
+    let mut merged = Map::new();
+    let mut merged_parameters = Map::new();
+    for template in ordered {
+        for key in ["softwareAgent", "softwareAgentIndex", "digitalSourceType", "description"] {
+            if let Some(value) = template.get(key) {
+                merged.insert(key.to_string(), value.clone());
+            }
+        }
+        for key in ["templateParameters", "parameters"] {
+            if let Some(Value::Object(parameters)) = template.get(key) {
+                for (name, value) in parameters {
+                    merged_parameters.insert(name.clone(), value.clone());
+                }
+            }
+        }
+    }
+    if let Some(Value::Object(own)) = action.get("parameters") {
+        for (name, value) in own {
+            merged_parameters.insert(name.clone(), value.clone());
+        }
+    }
+
+    // The agent resolution is source-aware: the action's own declaration
+    // outranks template inheritance at every step, and only within the same
+    // source does the inline form outrank the index. A template's inline
+    // agent must not silence the action's own softwareAgentIndex — the
+    // action is the more specific declaration.
+    let inherited_agent = merged.get("softwareAgent").cloned();
+    let inherited_index = merged.get("softwareAgentIndex").cloned();
+    merged.remove("softwareAgent");
+    merged.remove("softwareAgentIndex");
+
+    if let Value::Object(own) = action {
+        for (key, value) in own {
+            if key != "parameters" {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    let resolve_index = |index: &Value| -> Option<Value> {
+        index
+            .as_u64()
+            .and_then(|i| {
+                assertion_data
+                    .get("softwareAgents")
+                    .and_then(|v| v.as_array())
+                    .and_then(|agents| agents.get(i as usize))
+                    .cloned()
+            })
+    };
+    let own_agent = merged.get("softwareAgent").filter(|v| !v.is_null()).cloned();
+    let own_index = merged.get("softwareAgentIndex").cloned();
+    let agent = if let Some(inline) = own_agent {
+        Some(inline)
+    } else if let Some(index) = own_index.as_ref() {
+        resolve_index(index).or(Some(Value::Null))
+    } else if inherited_agent.as_ref().is_some_and(|v| !v.is_null()) {
+        inherited_agent
+    } else if let Some(index) = inherited_index.as_ref() {
+        resolve_index(index).or(Some(Value::Null))
+    } else {
+        Some(Value::Null)
+    };
+    merged.insert("softwareAgent".into(), agent.unwrap_or(Value::Null));
+    merged.remove("softwareAgentIndex");
+    merged.insert("parameters".into(), Value::Object(merged_parameters));
+    Value::Object(merged)
+}
+
 fn extract_manifest_data(store: &Value) -> Option<Value> {
     let manifest = active_manifest(store)?;
 
@@ -1081,31 +1226,42 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
     let actions_sources: std::collections::HashSet<usize> = selected_idxs.into_iter().collect();
 
     for (i, assertion) in assertions.iter().enumerate() {
-        let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("Unknown");
+        let raw_label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("Unknown");
+        // The projection's label is the assertion's true instance-aware
+        // label: the SDK can split a repeated assertion into a base label
+        // and a separate positive instance, and emitting the base alone
+        // would collapse distinct assertions onto one indistinguishable
+        // string. The instance is folded in here, before it is discarded.
+        let label = if raw_label == "Unknown" {
+            raw_label.to_string()
+        } else {
+            display_assertion_label(assertion)
+        };
         let mut data = assertion.get("data").cloned().unwrap_or(json!({}));
         // The JS original mutates the CreativeWork assertion data in place
         // (adding social_links) and shares that reference between
         // result.assertions and result.author_info — replicate by mutating
         // BEFORE pushing to the assertions list.
-        if label == "stds.schema-org.CreativeWork" && !actions_sources.contains(&i) {
+        if raw_label == "stds.schema-org.CreativeWork" && !actions_sources.contains(&i) {
             let links = extract_social_links(&data);
             if let Value::Object(ref mut obj) = data {
                 obj.insert("social_links".into(), Value::Object(links));
             }
             author_info = data.clone();
         }
-        assertions_out.push(json!({"label": label, "data": data}));
+        assertions_out.push(json!({"label": label.clone(), "data": data}));
 
         if actions_sources.contains(&i) {
             if let Some(Value::Array(actions)) = data.get("actions") {
                 for action in actions {
+                    let resolved = resolve_action_template(&data, action);
                     let mut row = json!({
-                        "action": action.get("action").cloned().unwrap_or(Value::Null),
-                        "when": action.get("when").cloned().unwrap_or(Value::Null),
-                        "softwareAgent": action.get("softwareAgent").cloned().unwrap_or(Value::Null),
-                        "parameters": action.get("parameters").cloned().unwrap_or(json!({})),
+                        "action": resolved.get("action").cloned().unwrap_or(Value::Null),
+                        "when": resolved.get("when").cloned().unwrap_or(Value::Null),
+                        "softwareAgent": resolved.get("softwareAgent").cloned().unwrap_or(Value::Null),
+                        "parameters": resolved.get("parameters").cloned().unwrap_or(json!({})),
                     });
-                    if let Some(dst) = action.get("digitalSourceType") {
+                    if let Some(dst) = resolved.get("digitalSourceType") {
                         if !dst.is_null() {
                             if let Value::Object(map) = &mut row {
                                 map.insert("digitalSourceType".into(), dst.clone());
@@ -1148,7 +1304,7 @@ fn extract_manifest_data(store: &Value) -> Option<Value> {
                 "relationship": ingredient.get("relationship").cloned().unwrap_or(Value::Null),
                 "instance_id": ingredient.get("instance_id").cloned().unwrap_or(Value::Null),
             });
-            if let Some(dst) = ingredient.get("digitalSourceType") {
+            if let Some(dst) = ingredient.get("digitalSourceType").or_else(|| ingredient.get("digital_source_type")) {
                 if !dst.is_null() {
                     if let Value::Object(map) = &mut row {
                         map.insert("digitalSourceType".into(), dst.clone());
@@ -1444,8 +1600,20 @@ pub struct C2paOutcome {
 }
 
 /// readC2paAsset — the full c2pa extraction for one asset.
-pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_profile: &str, include_crjson: bool) -> Result<C2paOutcome, String> {
-    let res = read_with_trust_profiles(bytes, mime, anchors, trust_profile).await?;
+/// readC2paAsset with an explicit manifest source. The sidecar variant is
+/// the recovery path: the manifest store bytes arrive externally (fetched
+/// from the resolution registry) and the asset stream validates against
+/// them — the hard-binding state then reflects however the asset was
+/// transformed downstream, which is evidence detail, not fatal.
+pub async fn read_c2pa_asset_from(
+    bytes: &[u8],
+    mime: &str,
+    anchors: &Anchors,
+    trust_profile: &str,
+    source: ManifestSource<'_>,
+    include_crjson: bool,
+) -> Result<C2paOutcome, String> {
+    let res = read_with_trust_profiles_from(bytes, mime, anchors, trust_profile, source).await?;
     let state = res.state.clone();
     let basis = res.basis.clone();
     let mut trust_info = json!({
@@ -1482,7 +1650,24 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
         None
     };
 
-    let store = handle.store.clone();
+    let mut store = handle.store.clone();
+    // The high-level Ingredient projection drops the spec-permitted
+    // relatedAssertions field, and no public reader representation preserves
+    // it. Recover those references from the raw assertion boxes — the same
+    // signed bytes the engine just validated — so ingredient-scoped
+    // disclosures can find their applies_to target. Recovery is best-effort:
+    // a parse failure leaves the store exactly as the engine projected it.
+    let jumbf_bytes = match &source {
+        ManifestSource::Embedded => c2pa::jumbf_io::load_jumbf_from_memory(mime, bytes).ok(),
+        ManifestSource::Sidecar(store_bytes) => Some(store_bytes.to_vec()),
+    };
+    if let Some(jumbf) = jumbf_bytes {
+        crate::jumbf::inject_ingredient_related_assertions(&mut store, &jumbf);
+        // Same recovery for the actions assertions: the typed projection
+        // drops canonical template parameters, and the raw signed bytes are
+        // the only faithful source for the template resolver.
+        crate::jumbf::inject_action_template_data(&mut store, &jumbf);
+    }
     let manifest_label = store.get("active_manifest").and_then(|v| v.as_str()).map(|s| s.to_string());
     let validation = extract_validation(&store);
 
@@ -1519,7 +1704,10 @@ pub async fn read_c2pa_asset(bytes: &[u8], mime: &str, anchors: &Anchors, trust_
     // Soft-binding declarations are pure signed-record extraction — computed
     // unconditionally; only the algorithm lookup degrades when the vendored
     // list is absent.
-    let soft_bindings = extract_soft_bindings(&c2pa_data, &anchors.softbinding);
+    let active_label = store
+        .get("active_manifest")
+        .and_then(|v| v.as_str());
+    let soft_bindings = extract_soft_bindings(&c2pa_data, &anchors.softbinding, active_label);
     if let Value::Object(obj) = &mut c2pa_data {
         obj.insert("soft_bindings".into(), json!(soft_bindings));
     }
@@ -1633,6 +1821,7 @@ mod tests {
                     "signature_info": {"issuer": "Root CA", "common_name": "Root Signer", "time": "2024-01-02T03:04:05Z"},
                     "ingredients": [{
                         "title": "parent.jpg",
+                        "label": "c2pa.ingredient",
                         "relationship": "parentOf",
                         "active_manifest": "parent",
                         "validation_results": {
@@ -1733,7 +1922,7 @@ mod tests {
         assert_eq!(chain[0]["signature"], "valid");
         assert_eq!(chain[0]["signer_trust"], "trusted");
 
-        // instance indexing: the failure keyed to c2pa.ingredient.v3__1 hits
+        // assertion identity: the failure keyed to c2pa.ingredient.v3__1 hits
         // only the second ingredient's hop, not the first's.
         let two = json!({
             "active_manifest": "outer",
@@ -1751,9 +1940,9 @@ mod tests {
                 "outer": {
                     "title": "outer.jpg",
                     "ingredients": [
-                        {"title": "first.jpg", "relationship": "componentOf", "active_manifest": "first",
+                        {"title": "first.jpg", "label": "c2pa.ingredient.v3", "relationship": "componentOf", "active_manifest": "first",
                          "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}}},
-                        {"title": "second.jpg", "relationship": "componentOf", "active_manifest": "second",
+                        {"title": "second.jpg", "label": "c2pa.ingredient.v3__1", "relationship": "componentOf", "active_manifest": "second",
                          "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}}}
                     ]
                 },
@@ -1777,6 +1966,100 @@ mod tests {
         assert_eq!(second["signature"], "invalid");
         assert_eq!(first["signature"], "valid");
 
+        // URI-only identification under position compression: the failure
+        // status url points at the parent's ingredient assertion, never at
+        // either child, and the survivors of an absent unsuffixed assertion
+        // compress into array positions 0/1. Only assertion identity can
+        // assign the failure to the right hop.
+        let compressed = json!({
+            "active_manifest": "outer",
+            "validation_results": {
+                "activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []},
+                "ingredientDeltas": [{
+                    "ingredientAssertionURI": "self#jumbf=/c2pa/outer/c2pa.assertions/c2pa.ingredient.v3__1",
+                    "validationDeltas": {
+                        "success": [], "informational": [],
+                        "failure": [{"code": "claimSignature.mismatch", "url": "self#jumbf=/c2pa/outer/c2pa.assertions/c2pa.ingredient.v3__1"}]
+                    }
+                }]
+            },
+            "manifests": {
+                "outer": {
+                    "title": "outer.jpg",
+                    "ingredients": [
+                        {"title": "a.jpg", "label": "c2pa.ingredient.v3__1", "relationship": "componentOf", "active_manifest": "survivorA",
+                         "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}}},
+                        {"title": "b.jpg", "label": "c2pa.ingredient.v3__2", "relationship": "componentOf", "active_manifest": "survivorB",
+                         "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}}}
+                    ]
+                },
+                "survivorA": {"title": "a.jpg", "ingredients": []},
+                "survivorB": {"title": "b.jpg", "ingredients": []}
+            }
+        });
+        let chain = manifest_chain(&compressed);
+        let surv_a = chain.as_array().unwrap().iter().find(|n| n["label"] == "survivorA").unwrap();
+        let surv_b = chain.as_array().unwrap().iter().find(|n| n["label"] == "survivorB").unwrap();
+        assert_eq!(surv_a["signature"], "invalid", "the assertion-identified hop takes the failure");
+        assert_eq!(surv_b["signature"], "valid", "the failure must not move to the compressed-position sibling");
+
+        // Multi-reference merging: X is an ingredient of two parents; the
+        // current failure is keyed to the reference inside parentB only.
+        // Whichever reference the walk follows first, the row merges every
+        // incoming reference's current failures.
+        let multi = json!({
+            "active_manifest": "root",
+            "validation_results": {
+                "activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []},
+                "ingredientDeltas": [{
+                    "ingredientAssertionURI": "self#jumbf=/c2pa/parentB/c2pa.assertions/c2pa.ingredient.v3",
+                    "validationDeltas": {
+                        "success": [], "informational": [],
+                        "failure": [{"code": "claimSignature.mismatch", "url": "self#jumbf=/c2pa/parentB/c2pa.assertions/c2pa.ingredient.v3"}]
+                    }
+                }]
+            },
+            "manifests": {
+                "root": {
+                    "title": "root.jpg",
+                    "ingredients": [
+                        {"title": "pa", "label": "c2pa.ingredient.v3", "relationship": "componentOf", "active_manifest": "parentA"},
+                        {"title": "pb", "label": "c2pa.ingredient.v3__1", "relationship": "componentOf", "active_manifest": "parentB"}
+                    ]
+                },
+                "parentA": {
+                    "title": "pa.jpg",
+                    "ingredients": [{"title": "x-via-a", "label": "c2pa.ingredient.v3", "relationship": "componentOf", "active_manifest": "X",
+                        "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}}}]
+                },
+                "parentB": {
+                    "title": "pb.jpg",
+                    "ingredients": [{"title": "x-via-b", "label": "c2pa.ingredient.v3", "relationship": "componentOf", "active_manifest": "X",
+                        "validation_results": {"activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []}}}]
+                },
+                "X": {"title": "x.jpg", "ingredients": []}
+            }
+        });
+        let chain = manifest_chain(&multi);
+        let x_rows: Vec<&Value> = chain.as_array().unwrap().iter().filter(|n| n["label"] == "X").collect();
+        assert_eq!(x_rows.len(), 1, "multi-referenced manifest rows exactly once");
+        assert_eq!(x_rows[0]["signature"], "invalid", "row merges the unfollowed reference's failure");
+        assert!(x_rows[0]["failure_codes"].as_array().unwrap().contains(&json!("claimSignature.mismatch")));
+
+        let mut flipped = multi.clone();
+        flipped["validation_results"]["ingredientDeltas"][0]["ingredientAssertionURI"] = json!("self#jumbf=/c2pa/parentA/c2pa.assertions/c2pa.ingredient.v3");
+        flipped["validation_results"]["ingredientDeltas"][0]["validationDeltas"]["failure"][0]["url"] = json!("self#jumbf=/c2pa/parentA/c2pa.assertions/c2pa.ingredient.v3");
+        let chain = manifest_chain(&flipped);
+        let x_rows: Vec<&Value> = chain.as_array().unwrap().iter().filter(|n| n["label"] == "X").collect();
+        assert_eq!(x_rows[0]["signature"], "invalid", "merging is symmetric in either direction");
+
+        let mut unrelated = multi.clone();
+        unrelated["validation_results"]["ingredientDeltas"][0]["ingredientAssertionURI"] = json!("self#jumbf=/c2pa/root/c2pa.assertions/c2pa.ingredient.v3");
+        unrelated["validation_results"]["ingredientDeltas"][0]["validationDeltas"]["failure"][0]["url"] = json!("self#jumbf=/c2pa/root/c2pa.assertions/c2pa.ingredient.v3");
+        let chain = manifest_chain(&unrelated);
+        let x_rows: Vec<&Value> = chain.as_array().unwrap().iter().filter(|n| n["label"] == "X").collect();
+        assert_eq!(x_rows[0]["signature"], "valid", "a failure on an unrelated reference never reaches the row");
+
         // trust dominance: recorded trusted plus current untrusted resolves
         // untrusted, and the tolerated failure does not invalidate the sig.
         let mut trust = store.clone();
@@ -1796,6 +2079,87 @@ mod tests {
     }
 
     #[test]
+    fn chain_unattributed_current_failure_fails_closed() {
+        // Lockstep with chain-regression.mjs: an unlabeled ingredient
+        // reference can never match an entry by assertion identity — yet the
+        // entry validates SOME child of the parent. The failure poisons the
+        // unlabeled suspect: ambiguity never resolves in favor of validity.
+        let store = json!({
+            "active_manifest": "outer",
+            "validation_results": {
+                "activeManifest": {"success": [{"code": "claimSignature.validated"}], "failure": []},
+                "ingredientDeltas": [{
+                    "ingredientAssertionURI": "self#jumbf=/c2pa/outer/c2pa.assertions/c2pa.ingredient",
+                    "validationDeltas": {
+                        "success": [], "informational": [],
+                        "failure": [{"code": "assertion.dataHash.mismatch", "url": "self#jumbf=/c2pa/outer/c2pa.assertions/c2pa.ingredient"}]
+                    }
+                }]
+            },
+            "manifests": {
+                "outer": {
+                    "title": "outer.jpg",
+                    "ingredients": [{
+                        "title": "child.jpg",
+                        // label deliberately omitted — the projection shape under test
+                        "relationship": "parentOf",
+                        "active_manifest": "child",
+                        "validation_results": {
+                            "activeManifest": {
+                                "success": [{"code": "claimSignature.validated"}],
+                                "informational": [],
+                                "failure": []
+                            }
+                        }
+                    }]
+                },
+                "child": {"title": "child.jpg", "ingredients": []}
+            }
+        });
+        let chain = manifest_chain(&store);
+        assert_eq!(
+            chain[1]["signature"], "invalid",
+            "the child's recorded valid signature must not be presented as current truth: {chain}"
+        );
+        assert!(chain[1]["failure_codes"].as_array().unwrap().contains(&json!("assertion.dataHash.mismatch")));
+
+        // control: when the parent carries a reference claiming the entry's
+        // exact assertion label, attribution is exact — the unlabeled hop is
+        // exonerated and the failure lands only on the labeled edge's hop.
+        let control = json!({
+            "active_manifest": "outer",
+            "validation_results": store["validation_results"].clone(),
+            "manifests": {
+                "outer": {
+                    "title": "outer.jpg",
+                    "ingredients": [
+                        store["manifests"]["outer"]["ingredients"][0].clone(),
+                        {
+                            "title": "sibling.jpg",
+                            "label": "c2pa.ingredient",
+                            "relationship": "parentOf",
+                            "active_manifest": "sibling",
+                            "validation_results": {
+                                "activeManifest": {
+                                    "success": [{"code": "claimSignature.validated"}],
+                                    "informational": [],
+                                    "failure": []
+                                }
+                            }
+                        }
+                    ]
+                },
+                "child": {"title": "child.jpg", "ingredients": []},
+                "sibling": {"title": "sibling.jpg", "ingredients": []}
+            }
+        });
+        let chain = manifest_chain(&control);
+        let child = chain.as_array().unwrap().iter().find(|n| n["label"] == "child").unwrap();
+        let sibling = chain.as_array().unwrap().iter().find(|n| n["label"] == "sibling").unwrap();
+        assert_ne!(child["signature"], "invalid", "the unlabeled hop is exonerated by exact attribution elsewhere: {chain}");
+        assert_eq!(sibling["signature"], "invalid", "the exactly-attributed hop carries the failure: {chain}");
+    }
+
     fn cawg_failures_do_not_invalidate_claim_signature() {
         let chain = manifest_chain(&json!({
             "active_manifest": "cawg",
@@ -1819,6 +2183,7 @@ mod tests {
         m.insert("title".into(), json!("m.jpg"));
         json!({
             "active_manifest": "m",
+            "validation_state": "Valid",
             "validation_results": {
                 "activeManifest": {
                     "success": [{"code": "claimSignature.validated"}],
@@ -1914,6 +2279,70 @@ mod tests {
             })));
             assert_eq!(out["questions"]["original_generated"]["answer"], answer);
         }
+    }
+
+    #[test]
+    fn action_templates_and_agent_indexes_resolve_before_ai_answers() {
+        let store = ai_test_store(json!({
+            "assertions": [{
+                "label": "c2pa.actions.v2",
+                "data": {
+                    "allActionsIncluded": true,
+                    "softwareAgents": [{"name": "Firefly", "version": "1.0"}],
+                    "templates": [{
+                        "action": "c2pa.edited",
+                        "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
+                        "softwareAgentIndex": 0,
+                        "parameters": {"templateOnly": "kept", "shared": "template"}
+                    }],
+                    "actions": [{"action": "c2pa.edited", "when": "2025-01-01T00:00:00Z", "parameters": {"shared": "action"}}]
+                }
+            }],
+            "ingredients": []
+        }));
+        let out = extract_manifest_data(&store).expect("manifest data");
+        assert_eq!(out["ai_disclosure"]["questions"]["subsequent_ai_edits"]["answer"], "yes");
+        assert_eq!(out["ai_disclosure"]["questions"]["subsequent_ai_edits"]["agents"], json!(["Firefly"]));
+        assert_eq!(out["actions"][0]["parameters"]["templateOnly"], "kept");
+        assert_eq!(out["actions"][0]["parameters"]["shared"], "action");
+
+        let direct_store = ai_test_store(json!({
+            "assertions": [{
+                "label": "c2pa.actions.v2",
+                "data": {
+                    "softwareAgents": [{"name": "Direct Editor"}],
+                    "actions": [{
+                        "action": "c2pa.edited",
+                        "softwareAgentIndex": 0,
+                        "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+                    }]
+                }
+            }],
+            "ingredients": []
+        }));
+        let direct = extract_manifest_data(&direct_store).expect("direct manifest data");
+        assert_eq!(direct["actions"][0]["softwareAgent"]["name"], "Direct Editor");
+
+        let snake_store = ai_test_store(json!({
+            "assertions": [],
+            "ingredients": [{"title": "ai-layer.png", "digital_source_type": "trainedAlgorithmicMedia"}]
+        }));
+        let snake = extract_manifest_data(&snake_store).expect("snake-case ingredient data");
+        assert_eq!(snake["ingredients"][0]["digitalSourceType"], "trainedAlgorithmicMedia");
+        assert_eq!(snake["ai_disclosure"]["questions"]["ai_ingredients"]["answer"], "yes");
+    }
+
+    #[test]
+    fn ai_disclosure_established_uses_engine_store_verdict() {
+        let mut invalid_store = ai_test_store(json!({"assertions": [], "ingredients": []}));
+        invalid_store["validation_state"] = json!("Invalid");
+        let invalid = extract_ai_disclosure(&invalid_store, &ai_test_data(json!({})));
+        assert_eq!(invalid["questions"]["established"]["answer"], "invalid");
+
+        let mut trusted_store = ai_test_store(json!({"assertions": [], "ingredients": []}));
+        trusted_store["validation_state"] = json!("Trusted");
+        let trusted = extract_ai_disclosure(&trusted_store, &ai_test_data(json!({})));
+        assert_eq!(trusted["questions"]["established"]["answer"], "valid_trusted");
     }
 
     #[test]
@@ -2124,4 +2553,107 @@ mod tests {
         let no_identity = extract_identity(&identity_store(json!([]), json!([]), json!([]), json!([])));
         assert_eq!(no_identity, json!([]));
     }
+
+    /// The signed ingredient-related.jpg fixture carries a c2pa.ingredient
+    /// assertion whose only AI evidence is a relatedAssertions reference to a
+    /// c2pa.ai-disclosure.ingredient assertion. The engine's high-level
+    /// projection drops that field; the end-to-end answer is possible only if
+    /// the raw-box recovery in crate::jumbf reinjects it.
+    #[tokio::test]
+    async fn signed_fixture_recovers_ingredient_related_assertions() {
+        let bytes = std::fs::read("../../fixtures/ingredient-related.jpg").expect("fixture");
+        let anchors = crate::trust::Anchors {
+            c2pa: String::new(),
+            tsa: String::new(),
+            itl: String::new(),
+            config: String::new(),
+            meta: json!({}),
+            cpl: json!({}),
+            softbinding: json!({}),
+        };
+        let outcome = read_c2pa_asset_from(&bytes, "image/jpeg", &anchors, "c2pa", ManifestSource::Embedded, false)
+            .await
+            .expect("read");
+        let ai = outcome.result.get("c2pa_data").and_then(|d| d.get("ai_disclosure")).cloned().unwrap_or(json!({}));
+        assert_eq!(
+            ai.pointer("/questions/ai_ingredients/answer").and_then(|v| v.as_str()),
+            Some("yes"),
+            "recovered references must feed the ingredient answer: {ai}"
+        );
+        let applies = ai.pointer("/disclosures/0/applies_to").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        assert!(
+            applies.iter().any(|t| t.get("kind").and_then(|v| v.as_str()) == Some("ingredient")
+                && t.get("title").and_then(|v| v.as_str()) == Some("ai-layer.png")),
+            "the disclosure must resolve its referencing ingredient: {applies:?}"
+        );
+        assert_eq!(
+            ai.pointer("/questions/publisher_disclosure/answer").and_then(|v| v.as_str()),
+            Some("not_declared"),
+            "ingredient-scoped disclosure is not asset-level publisher disclosure: {ai}"
+        );
+    }
+
+    /// The signed canonical-template.jpg fixture carries an actions.v2
+    /// assertion whose template uses the CANONICAL `parameters` spelling.
+    /// The engine's typed projection drops that key structurally (proven:
+    /// an unknown same-length key patched into the bytes never appears in
+    /// the projection), so the only path to the resolver is the raw-bytes
+    /// recovery in crate::jumbf. This test is the proof the review asked
+    /// for: parameters.relatedAssertions survives conversion and remains
+    /// available to the resolver — end to end through read_c2pa_asset_from.
+    #[tokio::test]
+    async fn signed_fixture_canonical_template_parameters_reach_the_resolver() {
+        let bytes = std::fs::read("tests/fixtures/canonical-template.jpg").expect("fixture");
+        let anchors = crate::trust::Anchors {
+            c2pa: String::new(),
+            tsa: String::new(),
+            itl: String::new(),
+            config: String::new(),
+            meta: json!({}),
+            cpl: json!({}),
+            softbinding: json!({"algorithms": {"com.adobe.trustmark.Q": {"id": 4, "type": "watermark"}}}),
+        };
+        let outcome = read_c2pa_asset_from(&bytes, "image/jpeg", &anchors, "c2pa", ManifestSource::Embedded, false)
+            .await
+            .expect("read");
+        let data = outcome.result.get("c2pa_data").cloned().unwrap_or(json!({}));
+        let actions = data.get("actions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let bound = actions
+            .iter()
+            .find(|a| a.get("action").and_then(|v| v.as_str()) == Some("c2pa.watermarked.bound"))
+            .expect("the watermarked.bound action is projected");
+        let refs = bound
+            .pointer("/parameters/relatedAssertions")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            refs.iter().any(|r| r
+                .get("url")
+                .and_then(|v| v.as_str())
+                .map(|u| u.contains("c2pa.soft-binding"))
+                .unwrap_or(false)),
+            "canonical template parameters.relatedAssertions must survive conversion: {}",
+            serde_json::to_string_pretty(&bound).unwrap()
+        );
+        // The template-declared agent index resolves through the ladder too.
+        assert_eq!(
+            bound.get("softwareAgent").and_then(|a| a.get("name")).and_then(|v| v.as_str()),
+            Some("TemplateSigner"),
+            "the template's softwareAgentIndex resolves on the resolved action"
+        );
+        // End to end: the recovered reference is exactly what soft-binding
+        // attribution consumes, so the binding row carries the action.
+        let bindings = data.get("soft_bindings").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let binding = bindings
+            .iter()
+            .find(|b| b.get("alg").and_then(|v| v.as_str()) == Some("com.adobe.trustmark.Q"))
+            .expect("the soft-binding row is projected");
+        assert_eq!(
+            binding.get("watermarked_action").and_then(|v| v.as_str()),
+            Some("bound"),
+            "the attribution chain closes end to end: {bindings:?}"
+        );
+    }
+
 }

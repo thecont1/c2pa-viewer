@@ -3,9 +3,9 @@
 use serde_json::{json, Map, Value};
 use sha2::Digest;
 
-use crate::c2pa_extract::{empty_c2pa_result, read_c2pa_asset};
-use crate::durability::{detect_declared_bindings, DeclaredBinding};
-use crate::detect::{detect_format, image_mime};
+use crate::c2pa_extract::{empty_c2pa_result, read_c2pa_asset_from};
+use crate::durability::{detect_declared_bindings, DeclaredBinding, DeclaredBlock};
+use crate::detect::detect_format;
 use crate::dimensions::header_dimensions;
 use crate::exif::parse_exif;
 use crate::photo::format_photography_metadata;
@@ -59,6 +59,11 @@ pub struct AnalyzeArgs<'a> {
     pub anchors: &'a Anchors,
     pub trust_profile: &'a str,
     pub include_crjson: bool,
+    /// Recovered manifest store bytes for sidecar validation (Phase 6.3).
+    /// When present, the c2pa read binds the asset to this externally
+    /// supplied store instead of anything embedded — the normal analysis
+    /// then IS the validation report for the recovered provenance.
+    pub sidecar_store: Option<&'a [u8]>,
 }
 
 /// buildExifEntry — EXIF/dimensions/IPTC/GPS extraction entry object.
@@ -210,14 +215,16 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
 
     let exif_entry = build_exif_entry(bytes, args.mime, args.filename, args.content_type)?;
 
-    let outcome = read_c2pa_asset(bytes, args.mime, args.anchors, args.trust_profile, args.include_crjson).await?;
+    let source = match args.sidecar_store {
+        Some(store) => crate::c2pa_extract::ManifestSource::Sidecar(store),
+        None => crate::c2pa_extract::ManifestSource::Embedded,
+    };
+    let outcome = read_c2pa_asset_from(bytes, args.mime, args.anchors, args.trust_profile, source, args.include_crjson).await?;
 
     let manifest = match outcome.manifest_label {
         Some(label) => json!({"label": label}),
         None => Value::Null,
     };
-
-    let _image_mime_hint = image_mime(detect_format(bytes, args.content_type, args.filename)?);
 
     let mut out = json!({
         "exif": Value::Object(exif_entry),
@@ -234,6 +241,49 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
         if let Some(durability) = detect_declared_bindings(&declared, bytes) {
             if let Value::Object(obj) = &mut out {
                 obj.insert("durability".into(), durability);
+            }
+        }
+    }
+
+    // Registry emission (Phase 6.2) — internal consumer input, never part
+    // of the user-facing result projection. When the signed record declares
+    // soft bindings, the container extracts the embedded manifest store
+    // bytes verbatim and normalizes the declared block values so the
+    // worker can ingest them into the resolution registry without parsing
+    // c2pa-rs's tagged JSON forms. Extraction is symmetric with recovery:
+    // the exact bytes a resolution client will validate later.
+    //
+    // Embedded mode only: a sidecar-driven analysis validates an externally
+    // supplied store, and the declarations extracted belong to THAT store —
+    // pairing them with bytes loaded from the asset's embedded container
+    // would index one manifest's declarations under another's bytes. The
+    // sidecar store itself needs no indexing either: it came from the
+    // registry in the first place.
+    if args.sidecar_store.is_none() {
+        if let Some(registry) = registry_section(&out, bytes, args.mime) {
+            if let Value::Object(obj) = &mut out {
+                obj.insert("registry".into(), registry);
+            }
+        }
+    }
+
+    // Recovery decode (Phase 6.3) — internal consumer input, never evidence.
+    // Only when the asset carries no embedded manifest: unsigned assets are
+    // exactly the population where stripping may have destroyed provenance,
+    // and a signed asset takes the correlation path instead. The decoded
+    // payloads are lookup-key material for the resolution registry; the
+    // worker decides what they resolve to.
+    {
+        let has_manifest = out
+            .get("c2pa")
+            .and_then(|c| c.get("c2pa_data"))
+            .map(|d| !d.is_null())
+            .unwrap_or(false);
+        if !has_manifest {
+            if let Some(recovery) = crate::durability::recovery_decode(bytes) {
+                if let Value::Object(obj) = &mut out {
+                    obj.insert("recovery_decode".into(), recovery);
+                }
             }
         }
     }
@@ -274,29 +324,180 @@ fn declared_bindings(out: &Value) -> Option<Vec<DeclaredBinding>> {
         let Some(alg) = data.get("alg").and_then(|v| v.as_str()) else {
             continue;
         };
-        let mut block_values = Vec::new();
+        let mut blocks_out = Vec::new();
         if let Some(blocks) = data.get("blocks").and_then(|v| v.as_array()) {
             for block in blocks {
-                if let Some(value) = block.get("value").and_then(|v| v.as_str()) {
-                    if let Some(b64) = value.strip_prefix("b64'") {
+                // The scope decides what the decoder can even attempt: a
+                // region or timespan means the payload covers part of the
+                // asset, and a whole-image decode cannot corroborate it.
+                // Unparseable values stay in the list as None — dropping
+                // them here would undercount the declaration's coverage.
+                let scope = match block.get("scope") {
+                    Some(Value::Object(map)) => {
+                        if map.get("region").is_some_and(|r| !r.is_null()) {
+                            crate::durability::BlockScope::Region
+                        } else if map.get("timespan").is_some_and(|t| !t.is_null()) {
+                            crate::durability::BlockScope::Timespan
+                        } else {
+                            crate::durability::BlockScope::Whole
+                        }
+                    }
+                    _ => crate::durability::BlockScope::Whole,
+                };
+                let mut value = None;
+                if let Some(text) = block.get("value").and_then(|v| v.as_str()) {
+                    if let Some(b64) = text.strip_prefix("b64'") {
                         // c2pa-rs renders CBOR bstr as b64'<base64>' — quoted
                         // on both sides, so strip the closing quote too.
                         let b64 = b64.trim_end_matches('\'');
                         if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) {
-                            block_values.push(raw);
+                            value = Some(raw);
                         }
                     }
                 }
+                blocks_out.push(DeclaredBlock { value, scope });
             }
         }
         declared.push(DeclaredBinding {
             alg: alg.to_string(),
-            block_values,
+            blocks: blocks_out,
         });
     }
     if declared.is_empty() {
         None
     } else {
         Some(declared)
+    }
+}
+
+/// Cap on embedded store extraction. Manifest stores are typically tens of
+/// kilobytes; beyond this the base64 payload would dominate the
+/// container→consumer response for no realistic indexing gain.
+const REGISTRY_MAX_STORE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Build the internal registry ingestion section: raw embedded manifest
+/// store bytes plus the declared soft-binding block values in normalized
+/// base64, or None when the asset has no indexable declaration. The worker
+/// layer owns the indexing policy decision (signature validation grading);
+/// this section is pure extraction.
+fn registry_section(out: &Value, bytes: &[u8], mime: &str) -> Option<Value> {
+    use base64::Engine as _;
+    let declared = declared_bindings(out)?;
+    // Any algorithm is indexable — even ones this deployment cannot decode.
+    // The registry is algorithm-agnostic storage; resolution clients decide
+    // what they can use.
+    let declarations: Vec<Value> = declared
+        .iter()
+        .map(|d| {
+            let values: Vec<String> = d
+                .blocks
+                .iter()
+                .filter_map(|b| b.value.as_ref())
+                .map(|v| base64::engine::general_purpose::STANDARD.encode(v))
+                .collect();
+            json!({
+                "alg": d.alg,
+                "values_b64": values,
+            })
+        })
+        .filter(|d| !d["values_b64"].as_array().map(|v| v.is_empty()).unwrap_or(true))
+        .collect();
+    if declarations.is_empty() {
+        return None;
+    }
+
+    // The embedded store bytes exactly as they sit in the asset — verbatim
+    // bytes are what a recovery consumer validates later, and what the
+    // content-addressed manifest_id is computed over. A remote-manifest
+    // asset or an unparseable container yields nothing: degraded, not fatal.
+    let store = c2pa::jumbf_io::load_jumbf_from_memory(mime, bytes).ok()?;
+    if store.is_empty() || store.len() > REGISTRY_MAX_STORE_BYTES {
+        return None;
+    }
+
+    let c2pa_data = out.get("c2pa").and_then(|c| c.get("c2pa_data"));
+    let basic = c2pa_data.and_then(|d| d.get("basic_info"));
+    let sig = c2pa_data.and_then(|d| d.get("signature_info"));
+    // c2pa 2.x moved the generator identity into the claim_generator_info
+    // list; the flat claim_generator field is null on modern claims.
+    let generator = basic
+        .and_then(|b| b.get("claim_generator"))
+        .cloned()
+        .filter(|v| !v.is_null())
+        .or_else(|| {
+            basic
+                .and_then(|b| b.get("claim_generator_info"))
+                .and_then(|info| info.get(0))
+                .map(|g| {
+                    let name = g.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                    let version = g.get("version").and_then(|v| v.as_str());
+                    match version {
+                        Some(v) => json!(format!("{}/{}", name, v)),
+                        None => json!(name),
+                    }
+                })
+        })
+        .unwrap_or(Value::Null);
+    let meta = json!({
+        "active_label": out.get("manifest").and_then(|m| m.get("label")).cloned().unwrap_or(Value::Null),
+        "instance_id": basic.and_then(|b| b.get("instance_id")).cloned().unwrap_or(Value::Null),
+        "claim_generator": generator,
+        "signer_cn": sig.and_then(|g| g.get("common_name")).cloned().unwrap_or(Value::Null),
+        "signed_at": sig.and_then(|g| g.get("time")).cloned().unwrap_or(Value::Null),
+        "validation_state": c2pa_data.and_then(|d| d.get("validation_state")).cloned().unwrap_or(Value::Null),
+        "trust_basis": out.get("c2pa").and_then(|c| c.get("trust")).and_then(|t| t.get("basis")).cloned().unwrap_or(Value::Null),
+    });
+
+    Some(json!({
+        "store_b64": base64::engine::general_purpose::STANDARD.encode(store),
+        "declarations": declarations,
+        "meta": meta,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{analyze, AnalyzeArgs};
+    use crate::trust::Anchors;
+    use base64::Engine as _;
+    use serde_json::json;
+
+    // 16×16 unsigned AVIF generated with ffmpeg/libsvtav1 for the format-gate
+    // regression. It is intentionally unsigned: the test proves the container
+    // reaches the C2PA reader and receives its ordinary no-manifest answer,
+    // rather than failing before verification with unsupported_format.
+    const MINIMAL_AVIF_B64: &str = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAkAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAQAAAAEAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAsbWRhdAoKAgAABUz/xq+QBDIWEACXgBBAggAAEABcEytNbG+TY8nR6A==";
+
+    fn empty_anchors() -> Anchors {
+        Anchors {
+            c2pa: String::new(),
+            tsa: String::new(),
+            itl: String::new(),
+            config: String::new(),
+            meta: json!({}),
+            cpl: json!({}),
+            softbinding: json!({}),
+        }
+    }
+
+    #[tokio::test]
+    async fn avif_reaches_c2pa_reader_instead_of_failing_format_detection() {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(MINIMAL_AVIF_B64)
+            .expect("avif fixture decodes");
+        let anchors = empty_anchors();
+        let args = AnalyzeArgs {
+            bytes: &bytes,
+            mime: "image/avif",
+            filename: "photo.avif",
+            content_type: "image/avif",
+            anchors: &anchors,
+            trust_profile: "c2pa",
+            include_crjson: false,
+            sidecar_store: None,
+        };
+        let out = analyze(&args).await.expect("avif analysis reaches the c2pa reader");
+        assert_eq!(out.get("exif").and_then(|e| e.get("format")).and_then(|v| v.as_str()), Some("AVIF"));
+        assert!(out.get("c2pa").and_then(|c| c.get("c2pa_data")).is_some_and(|v| v.is_null()));
     }
 }

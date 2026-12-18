@@ -218,6 +218,496 @@ function establishedAnswerOf(aiDisclosure) {
     return established && typeof established.answer === 'string' ? established.answer : null;
 }
 
+// ---------------------------------------------------------------------------
+// Stripped-manifest recovery (Phase 7)
+//
+// When local verification finds no embedded credentials, the viewer offers a
+// free server-side recovery check: the jobs lane decodes watermark lookup
+// keys from the pixels, resolves them against the manifest registry, and
+// cryptographically validates any candidate. The offer is explicit consent —
+// local verification never sends bytes anywhere, and this is the one flow
+// that does, so the small print says exactly that. Result rendering reuses
+// the standard provenance pipeline: the API projection passes the same
+// provenance rows through verbatim, so recovered history renders with the
+// full richness of embedded credentials, framed by an honest banner.
+// ---------------------------------------------------------------------------
+
+const RECOVERY_MAX_BYTES = 10 * 1024 * 1024;
+const RECOVERY_POLL_MS = 2500;
+const RECOVERY_TIMEOUT_MS = 3 * 60 * 1000;
+
+let currentRecoverySource = null;
+let recoveryPollTimer = null;
+
+// — Ultra HDR (JPEG gain map) display mode —
+// Ultra HDR JPEGs are ordinary baseline/progressive JPEGs — the SDR
+// rendition — followed by a gain-map secondary image in an MPF container,
+// signalled by hdrgm:Version in the primary XMP packet. HDR-capable browsers
+// reconstruct the HDR rendition automatically. Because the SDR rendition is
+// already in the file verbatim, showing it is not tone-mapping: strip the
+// HDR signalling and the secondary image, and what remains IS the SDR image,
+// byte-exact. The stripped copy is display-only — metadata panels keep
+// reading the original file.
+const hdrView = {
+    source: null,        // File/Blob or URL string the bytes come from
+    bytes: null,         // full source bytes, fetched lazily
+    sdrUrl: null,        // object URL of the stripped SDR copy
+    originalSrc: null,   // what mainImage.src held before the first toggle
+    sdrMode: false,
+};
+
+function asciiAt(u8, offset, text) {
+    if (offset + text.length > u8.length) return false;
+    for (let i = 0; i < text.length; i++) {
+        if (u8[offset + i] !== text.charCodeAt(i)) return false;
+    }
+    return true;
+}
+
+function detectUltraHdrJPEG(u8) {
+    if (u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return false;
+    // The hdrgm signalling lives in the primary XMP packet, which cameras
+    // write early (immediately after EXIF). 256 KiB of head covers even
+    // large embedded thumbnails; the scan is a one-pass byte compare.
+    const needle = 'hdrgm:Version';
+    const end = Math.min(u8.length, 256 * 1024) - needle.length;
+    outer: for (let i = 0; i < end; i++) {
+        if (u8[i] !== 104) continue; // 'h'
+        for (let j = 1; j < needle.length; j++) {
+            if (u8[i + j] !== needle.charCodeAt(j)) continue outer;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Walk the JPEG segment structure and copy everything except the HDR
+// signalling (XMP packets, the MPF directory) and everything past the first
+// image's EOI (the gain map). ICC and EXIF stay — color and orientation are
+// part of the SDR rendition.
+function extractSdrJpeg(u8) {
+    if (u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return null;
+    const chunks = [];
+    let size = 0;
+    const push = (start, end) => { chunks.push(u8.subarray(start, end)); size += end - start; };
+    push(0, 2);
+    let pos = 2;
+    while (pos + 3 < u8.length) {
+        if (u8[pos] !== 0xFF) return null;
+        const marker = u8[pos + 1];
+        if (marker === 0xFF) { push(pos, pos + 1); pos += 1; continue; } // padding byte
+        if (marker === 0xD8) return null; // second SOI before EOI — malformed primary
+        if (marker === 0xD9) {
+            push(pos, pos + 2);
+            const out = new Uint8Array(size);
+            let at = 0;
+            for (const c of chunks) { out.set(c, at); at += c.length; }
+            return out;
+        }
+        if (marker === 0x01) { push(pos, pos + 2); pos += 2; continue; } // TEM
+        if (marker === 0xDA) {
+            // Scan data: entropy bytes run until the first real marker — FF
+            // in entropy data is always stuffed (FF00) or a restart (FFD0-D7).
+            const len = (u8[pos + 2] << 8) | u8[pos + 3];
+            let p = pos + 2 + len;
+            while (p + 1 < u8.length) {
+                if (u8[p] === 0xFF && u8[p + 1] !== 0x00 && !(u8[p + 1] >= 0xD0 && u8[p + 1] <= 0xD7)) break;
+                p++;
+            }
+            push(pos, p);
+            pos = p;
+            continue;
+        }
+        const len = (u8[pos + 2] << 8) | u8[pos + 3];
+        const end = pos + 2 + len;
+        if (end > u8.length) return null;
+        const isXmp = marker === 0xE1
+            && (asciiAt(u8, pos + 4, 'http://ns.adobe.com/xap/1.0/')
+                || asciiAt(u8, pos + 4, 'http://ns.adobe.com/xmp/extension/'));
+        const isMpf = marker === 0xE2 && asciiAt(u8, pos + 4, 'MPF');
+        if (!isXmp && !isMpf) push(pos, end);
+        pos = end;
+    }
+    return null;
+}
+
+async function hdrSourceBytes() {
+    if (hdrView.bytes) return hdrView.bytes;
+    const src = hdrView.source;
+    if (!src) return null;
+    try {
+        if (typeof src === 'string') {
+            const resp = await fetch(src);
+            if (!resp.ok) return null;
+            hdrView.bytes = new Uint8Array(await resp.arrayBuffer());
+        } else {
+            hdrView.bytes = new Uint8Array(await src.arrayBuffer());
+        }
+        return hdrView.bytes;
+    } catch {
+        return null;
+    }
+}
+
+function resetHdrToggle() {
+    if (hdrView.sdrUrl) { URL.revokeObjectURL(hdrView.sdrUrl); }
+    hdrView.source = null;
+    hdrView.bytes = null;
+    hdrView.sdrUrl = null;
+    hdrView.originalSrc = null;
+    hdrView.sdrMode = false;
+    const btn = document.getElementById('hdrToggle');
+    if (btn) {
+        btn.style.display = 'none';
+        btn.setAttribute('aria-pressed', 'false');
+    }
+}
+
+function renderHdrToggle() {
+    const btn = document.getElementById('hdrToggle');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', hdrView.sdrMode ? 'true' : 'false');
+    btn.setAttribute('aria-label', hdrView.sdrMode ? 'Show HDR version' : 'Show SDR version');
+    btn.title = hdrView.sdrMode ? 'Show HDR version' : 'Show SDR version';
+}
+
+// Called by both image flows once the image is displayed. Detection reads
+// only the head of the file; the full bytes are fetched lazily on the first
+// toggle. Failures degrade silently to no button — HDR display is an
+// enhancement, never a blocker.
+async function setupHdrToggle(source) {
+    resetHdrToggle();
+    const btn = document.getElementById('hdrToggle');
+    if (!btn || !source) return;
+    try {
+        let head;
+        if (typeof source === 'string') {
+            // data:/blob:/http(s) — fetch the head; servers may ignore Range,
+            // in which case the whole body arrives and the scan still only
+            // reads the head. data: URLs are already in memory either way.
+            const resp = await fetch(source, { headers: { Range: 'bytes=0-262143' } });
+            if (!resp.ok) return;
+            head = new Uint8Array(await resp.arrayBuffer());
+        } else {
+            head = new Uint8Array(await source.slice(0, 256 * 1024).arrayBuffer());
+        }
+        if (!detectUltraHdrJPEG(head)) return;
+        hdrView.source = source;
+        btn.style.display = '';
+        renderHdrToggle();
+    } catch {
+        // unreadable bytes — no HDR affordance
+    }
+}
+
+function initHdrToggle() {
+    const btn = document.getElementById('hdrToggle');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+        const mainImage = document.getElementById('mainImage');
+        if (!mainImage || !hdrView.source) return;
+        if (!hdrView.sdrUrl) {
+            const bytes = await hdrSourceBytes();
+            const sdr = bytes && extractSdrJpeg(bytes);
+            if (!sdr) return; // malformed — stay in HDR, no state change
+            hdrView.sdrUrl = URL.createObjectURL(new Blob([sdr], { type: 'image/jpeg' }));
+        }
+        if (!hdrView.originalSrc) hdrView.originalSrc = mainImage.src;
+        hdrView.sdrMode = !hdrView.sdrMode;
+        mainImage.src = hdrView.sdrMode ? hdrView.sdrUrl : hdrView.originalSrc;
+        renderHdrToggle();
+    });
+}
+
+function resetRecoveryPanel() {
+    currentRecoverySource = null;
+    if (recoveryPollTimer) { clearTimeout(recoveryPollTimer); recoveryPollTimer = null; }
+    const panel = document.getElementById('recoveryPanel');
+    if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+}
+
+function recoveryPanel() {
+    return document.getElementById('recoveryPanel');
+}
+
+function offerRecovery(source) {
+    const panel = recoveryPanel();
+    if (!panel) return;
+    currentRecoverySource = source;
+    const disclosure = source.type === 'upload'
+        ? 'The image file is uploaded to c2pa.creds.im for this check — local verification never sends it anywhere.'
+        : 'The image is fetched and checked on c2pa.creds.im servers.';
+    panel.innerHTML = `
+        <div class="recovery-offer">
+            <p class="recovery-lead">No credentials are embedded in this image.</p>
+            <p class="recovery-copy">If it reached you through social media or messaging apps, credentials may have been stripped along the way. A free check can look for a signed original through the watermark in the pixels.</p>
+            <button type="button" class="recovery-action" id="recoveryStartBtn">Check for recovered provenance</button>
+            <p class="recovery-smallprint">${escHtml(disclosure)} Free checks are limited per day.</p>
+        </div>
+    `;
+    panel.style.display = 'block';
+    const btn = document.getElementById('recoveryStartBtn');
+    if (btn) btn.addEventListener('click', startRecoveryCheck);
+}
+
+function renderRecoveryState(html) {
+    const panel = recoveryPanel();
+    if (!panel) return;
+    panel.innerHTML = html;
+    panel.style.display = 'block';
+}
+
+function renderRecoveryPending() {
+    renderRecoveryState(`
+        <div class="recovery-pending">
+            <p class="recovery-lead">Checking for a signed original…</p>
+            <p class="recovery-copy">This can take up to a minute. The pixels are examined for a watermark, and any hit is verified cryptographically against the signed original.</p>
+            <div class="recovery-spinner" aria-hidden="true"></div>
+        </div>
+    `);
+}
+
+function renderRecoveryTerminal(title, copy, tone) {
+    renderRecoveryState(`
+        <div class="recovery-result recovery-${tone}">
+            <p class="recovery-lead">${escHtml(title)}</p>
+            <p class="recovery-copy">${escHtml(copy)}</p>
+        </div>
+    `);
+}
+
+async function startRecoveryCheck() {
+    const source = currentRecoverySource;
+    if (!source) return;
+    renderRecoveryPending();
+    try {
+        if (source.type === 'upload' && source.file.size > RECOVERY_MAX_BYTES) {
+            renderRecoveryTerminal(
+                'This image is too large for the free check',
+                'The free recovery check accepts images up to 10 MB. Larger images can be verified programmatically with an API key.',
+                'negative',
+            );
+            return;
+        }
+        let resp;
+        if (source.type === 'upload') {
+            resp = await fetch('/v1/recovery', {
+                method: 'POST',
+                headers: { 'content-type': source.file.type || 'application/octet-stream' },
+                body: source.file,
+            });
+        } else {
+            resp = await fetch('/v1/recovery', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ url: source.uri }),
+            });
+        }
+        if (resp.status === 429) {
+            const body = await resp.json().catch(() => null);
+            if (body && body.code === 'free_allowance_exhausted') {
+                renderRecoveryTerminal(
+                    'You\u2019ve used today\u2019s free recovery checks',
+                    'The free allowance resets at midnight UTC. Verification with an API key is never limited by the free budget — see c2pa.creds.im/integrate.',
+                    'negative',
+                );
+            } else {
+                renderRecoveryTerminal(
+                    'Today\u2019s free recovery budget is spent',
+                    'The free service resets at midnight UTC. This cap only exists because watermark recovery is real computing cost — verification with an API key is never affected by it.',
+                    'negative',
+                );
+            }
+            return;
+        }
+        if (resp.status === 403) {
+            renderRecoveryTerminal('Server check unavailable here', 'The recovery check is only available on c2pa.creds.im.', 'negative');
+            return;
+        }
+        if (!resp.ok) {
+            const body = await resp.json().catch(() => null);
+            renderRecoveryTerminal('The check could not be started', (body && body.detail) || 'Something went wrong — try again later.', 'negative');
+            return;
+        }
+        const created = await resp.json();
+        pollRecoveryJob(created.job_id, Date.now());
+    } catch (e) {
+        renderRecoveryTerminal('The check is unavailable', 'The recovery service could not be reached — it may not be deployed in this environment.', 'negative');
+    }
+}
+
+async function pollRecoveryJob(jobId, startedAt) {
+    const remaining = RECOVERY_TIMEOUT_MS - (Date.now() - startedAt);
+    if (remaining <= 0) {
+        renderRecoveryTerminal('The check is taking unusually long', 'The service is busy — try again later.', 'negative');
+        return;
+    }
+    // The deadline binds the in-flight work too, not just the polling loop:
+    // a fetch — or a response body that never finishes — would otherwise
+    // suspend the deadline indefinitely. The abort signal reaches both the
+    // request and the pending body read; expiry renders the same timeout
+    // outcome as an expired loop.
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), remaining);
+    try {
+        const resp = await fetch(`/v1/recovery/${jobId}`, { signal: controller.signal });
+        if (!resp.ok) {
+            renderRecoveryTerminal('The check result is unavailable', 'Something went wrong — try again later.', 'negative');
+            return;
+        }
+        const job = await resp.json();
+        if (job.status === 'succeeded') {
+            renderRecoveryOutcome(job.result);
+            return;
+        }
+        if (job.status === 'failed') {
+            renderRecoveryTerminal('The check failed', 'The image could not be processed — it may be corrupt or in an unsupported format.', 'negative');
+            return;
+        }
+        recoveryPollTimer = setTimeout(() => pollRecoveryJob(jobId, startedAt), RECOVERY_POLL_MS);
+    } catch (e) {
+        if (controller.signal.aborted && Date.now() - startedAt >= RECOVERY_TIMEOUT_MS) {
+            renderRecoveryTerminal('The check is taking unusually long', 'The service is busy — try again later.', 'negative');
+            return;
+        }
+        recoveryPollTimer = setTimeout(() => pollRecoveryJob(jobId, startedAt), RECOVERY_POLL_MS * 2);
+    } finally {
+        clearTimeout(abortTimer);
+    }
+}
+
+// The API VerifyResult and the browser-lane metadata share their core shapes
+// by construction — both are projections of the same core analysis, and the
+// provenance rows pass through verbatim. The mapping is therefore thin; what
+// differs is nesting, not structure.
+function apiResultToViewerMetadata(result) {
+    const am = result.active_manifest || {};
+    const trustLists = (result.engine && result.engine.trust_lists) || null;
+    const thumbs = result.thumbnails || {};
+    const ingredient = Array.isArray(thumbs.ingredient_thumbnails) && thumbs.ingredient_thumbnails[0];
+    return {
+        provenance: result.provenance || [],
+        trust: trustLists ? { lists: trustLists, warnings: (result.trust && result.trust.warnings) || [] } : null,
+        digital_source_type: am.digital_source_type || null,
+        inferred_hints: am.inferred_hints || [],
+        ai_disclosure: am.ai_disclosure || null,
+        revocation: am.revocation ?? null,
+        conforming_product: am.conforming_product ?? null,
+        identity: am.identity ?? null,
+        author_info: am.author || null,
+        chain: [],
+        thumbnails: ingredient ? { ingredient_thumbnail: ingredient.data_base64 } : {},
+    };
+}
+
+function renderRecoveryOutcome(result) {
+    if (!result || typeof result !== 'object') {
+        renderRecoveryTerminal('The check returned nothing usable', 'Something went wrong — try again later.', 'negative');
+        return;
+    }
+
+    // Edge case before everything else: the server engine found embedded
+    // credentials the browser lane could not read — no recovery involved.
+    const recovery = result.recovery || null;
+    if (!recovery && result.status && result.status !== 'no_manifest') {
+        renderViewerMetadataFromApi(result);
+        // The browser lane already wrote its status card — most likely "No
+        // Credentials Found", since it could not read these credentials at
+        // all — and nothing has corrected it. The API verdict vocabulary is
+        // the same verdict in different words; the mapping is explicit
+        // rather than a passthrough so an unrecognized API status degrades
+        // to the unknown-outcome card instead of a false pass.
+        const apiVerdict = { trusted: 'valid_trusted', valid_untrusted: 'valid_untrusted', invalid: 'invalid' }[result.status] || null;
+        updateC2PAStatus(true, (result.provenance || []).length, apiVerdict);
+        renderRecoveryBanner(
+            'Credentials found by the server engine',
+            'This image does carry credentials — the server-side engine reads formats the browser engine cannot. Everything below is embedded in this copy.',
+            'positive',
+        );
+        return;
+    }
+
+    if (!recovery || !recovery.status) {
+        renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.', 'negative');
+        return;
+    }
+
+    if (recovery.status === 'recovered' && recovery.recovered_result) {
+        renderViewerMetadataFromApi(recovery.recovered_result);
+        renderRecoveryBanner(
+            'Signed original recovered',
+            'This copy had its credentials stripped in transit — typically by a platform re-save or screenshot — but the pixels carry a watermark that led back to the original signed record. That record\u2019s signature checks out cryptographically. Everything below is the recovered original provenance, not evidence embedded in this copy.',
+            'positive',
+        );
+        updateC2PAStatusRecovered();
+        return;
+    }
+
+    if (recovery.status === 'unresolved') {
+        renderRecoveryTerminal(
+            'Watermark lookup unresolved',
+            'A watermark payload decoded from this image was used as a lookup key, but the registry search is unresolved — no record declares it. The record may never have been verified through this service, or the watermark reading was noise — extraction occasionally produces plausible-looking bits from ordinary images.',
+            'inconclusive',
+        );
+        return;
+    }
+
+    if (recovery.status === 'check_incomplete') {
+        renderRecoveryTerminal(
+            'Watermark check did not complete',
+            'The watermark recovery check could not finish — the image pixels or the decoder did not survive the attempt. An incomplete check is not a negative result: this image may or may not carry a watermark.',
+            'inconclusive',
+        );
+        return;
+    }
+
+    if (recovery.status === 'resolved_unvalidated') {
+        renderRecoveryTerminal(
+            'Inconclusive watermark evidence',
+            'The watermark reading led to candidate records, but none cryptographically matches this image. Most likely the reading was noise — this says nothing about whether the image was ever signed.',
+            'inconclusive',
+        );
+        return;
+    }
+
+    // no_lookup_keys and anything else: the honest negative.
+    renderRecoveryTerminal('No evidence of prior signing', 'No credentials are embedded, and no watermark evidence of a signed original was found. Either this image was never signed, or its watermark did not survive.', 'negative');
+}
+
+function renderViewerMetadataFromApi(result) {
+    const meta = apiResultToViewerMetadata(result);
+    const hasProvenance = meta.provenance.length > 0;
+    renderC2PAMetadata(hasProvenance ? meta.provenance : null, hasProvenance, meta.trust, { revocation: meta.revocation, conforming_product: meta.conforming_product });
+    renderAiInvolvement(meta.ai_disclosure, meta.digital_source_type, meta.provenance);
+    renderNamedActor(meta.identity);
+    if (meta.author_info) renderAuthorInfo(meta.author_info);
+    updateDigitalSourceType(meta.digital_source_type, meta.inferred_hints);
+    if (meta.thumbnails && meta.thumbnails.ingredient_thumbnail) renderSourceThumbnail(meta.thumbnails);
+}
+
+function renderRecoveryBanner(title, copy, tone) {
+    const panel = recoveryPanel();
+    if (!panel) return;
+    panel.innerHTML = `
+        <div class="recovery-result recovery-${tone}">
+            <p class="recovery-lead">${escHtml(title)}</p>
+            <p class="recovery-copy">${escHtml(copy)}</p>
+        </div>
+    `;
+    panel.style.display = 'block';
+}
+
+function updateC2PAStatusRecovered() {
+    const statusCard = document.getElementById('ccStatusCard');
+    const statusValue = document.getElementById('ccStatusValue');
+    const statusSubline = document.getElementById('ccStatusSubline');
+    if (!statusCard || !statusValue) return;
+    statusCard.classList.remove('verified', 'unverified', 'invalid', 'empty');
+    statusCard.dataset.state = 'recovered';
+    statusValue.textContent = 'Credentials Recovered';
+    if (statusSubline) statusSubline.textContent = 'Stripped in transit — the signed original checks out.';
+}
+
 function updateC2PAStatus(hasC2PA, provenanceCount = 0, verdictState = null) {
     const statusCard = document.getElementById('ccStatusCard');
     const statusValue = document.getElementById('ccStatusValue');
@@ -237,7 +727,7 @@ function updateC2PAStatus(hasC2PA, provenanceCount = 0, verdictState = null) {
     if (verdictState === 'invalid') {
         statusCard.dataset.state = 'invalid';
         statusValue.textContent = 'Verification Failed';
-        if (statusSubline) statusSubline.textContent = 'The file does not match its signed record. Treat every claim in it as untrustworthy.';
+        if (statusSubline) statusSubline.textContent = 'The credential failed validation. Treat every claim in it as untrustworthy.';
         return;
     }
 
@@ -814,7 +1304,7 @@ function disclosureLine(disclosure) {
 // credit: a generative c2pa.edited and an ordinary c2pa.edited share the
 // action name, so the join cannot exclude the ordinary editor's software.
 function aiEditAgents(editActionNames, provenance, producerAgents) {
-    if (Array.isArray(producerAgents) && producerAgents.length) {
+    if (Array.isArray(producerAgents)) {
         const distinct = [];
         for (const agent of producerAgents) {
             const name = typeof agent === 'string' ? agent.trim() : '';
@@ -1409,6 +1899,7 @@ function clearAllMetadata() {
 async function uploadImageFile(file) {
     // Clear previous metadata before loading new image
     clearAllMetadata();
+    resetRecoveryPanel();
     
     showLoading();
     
@@ -1421,6 +1912,7 @@ async function uploadImageFile(file) {
         const mainImage = document.getElementById('mainImage');
         mainImage.src = metadata.image_data;
         mainImage.style.display = 'block';
+        setupHdrToggle(file);
         
         // Hide drag and drop zone completely to reveal main image
         const dragDropZone = document.getElementById('dragDropZone');
@@ -1452,6 +1944,7 @@ async function uploadImageFile(file) {
             renderC2PAMetadata(metadata.provenance, true, metadata.trust, { revocation: metadata.revocation, conforming_product: metadata.conforming_product });
         } else {
             renderC2PAMetadata(null, false);
+            offerRecovery({ type: 'upload', file });
         }
         renderProvenanceChain(metadata.chain);
         renderAiInvolvement(metadata.ai_disclosure, metadata.digital_source_type, metadata.provenance);
@@ -1577,6 +2070,7 @@ async function init() {
                 mainImage.src = params.imageUri;
             }
             mainImage.style.display = 'block';
+            setupHdrToggle(metadata.image_data || params.imageUri);
             
             // Hide the welcome zone completely when image loads
             const dragDropZone = document.getElementById('dragDropZone');
@@ -1607,6 +2101,7 @@ async function init() {
             } else {
                 updateC2PAStatus(false, 0, null);
                 renderC2PAMetadata(null, false);
+                offerRecovery({ type: 'uri', uri: params.imageUri });
             }
             renderProvenanceChain(c2paData && c2paData.chain);
             renderAiInvolvement(c2paData && c2paData.ai_disclosure, c2paData && c2paData.digital_source_type, c2paData && c2paData.provenance);
@@ -1691,6 +2186,9 @@ function initResetButton() {
         
         // Reset digital source type
         updateDigitalSourceType(null);
+        
+        // Reset HDR display mode
+        resetHdrToggle();
     });
 }
 
@@ -1749,7 +2247,8 @@ function setImageMetadataVisible(visible) {
 // Initialize theme when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
-        initTheme();
+        initHdrToggle();
+    initTheme();
         initResetButton();
         initInfoButton();
         init();

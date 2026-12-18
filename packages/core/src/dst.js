@@ -59,11 +59,15 @@ function sourceTypeResult(value) {
 function declaredSourceType(data) {
     if (!data || typeof data !== 'object') return null;
     if (Object.prototype.hasOwnProperty.call(data, 'digitalSourceType')) {
-        return sourceTypeResult(data.digitalSourceType);
+        const flat = sourceTypeResult(data.digitalSourceType);
+        if (flat) return flat;
     }
     for (const [key, value] of Object.entries(data)) {
         const local = key.toLowerCase().split(':').pop();
-        if (local === 'digitalsourcetype') return sourceTypeResult(value);
+        if (local === 'digitalsourcetype') {
+            const namespaced = sourceTypeResult(value);
+            if (namespaced) return namespaced;
+        }
     }
     return null;
 }
@@ -90,13 +94,21 @@ function selectedActionsAssertions(assertions) {
 }
 
 function actionListFrom(c2paData) {
+    // A projected input carries the RESOLVED action list — templates already
+    // merged in by extraction — and classification must read it: a template
+    // that supplies the source type is part of the signed declaration, and
+    // the raw per-assertion actions simply do not carry it. Key presence is
+    // the projection signal: even an empty resolved list is authoritative
+    // over raw assertions, or extraction would disagree with itself.
+    if (Array.isArray(c2paData && c2paData.actions)) return c2paData.actions;
+    // Inputs without a projection (synthetic harness inputs) carry only raw
+    // assertions — select them with the v2-supersedes-v1 precedence.
     const selected = selectedActionsAssertions(c2paData && c2paData.assertions);
     if (selected.length) {
         return selected.flatMap((assertion) => (
             assertion && assertion.data && Array.isArray(assertion.data.actions) ? assertion.data.actions : []
         ));
     }
-    if (Array.isArray(c2paData && c2paData.actions)) return c2paData.actions;
     return [];
 }
 

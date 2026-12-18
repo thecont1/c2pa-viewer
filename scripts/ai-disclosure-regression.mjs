@@ -13,6 +13,7 @@ function check(name, cond) {
 function makeStore(manifest) {
     return {
         active_manifest: 'm',
+        validation_state: 'Valid',
         validation_results: {
             activeManifest: {
                 success: [{ code: 'claimSignature.validated' }],
@@ -209,12 +210,6 @@ check('linked resources absent is null', extractLinkedResources(makeStore({})) =
     const undeclaredThenTrue = extractManifestData(mk(undefined, true));
     check('explicit true beats an undeclared instance', undeclaredThenTrue.actions_completeness.all_actions_included === true);
 }
-if (failed) {
-    console.error(`${failed} failed`);
-    process.exit(1);
-}
-console.log('ai disclosure regression passed');
-
 // Producer-emitted agents: the qualifying action's own softwareAgent is the
 // only honest source — a name-join against provenance rows cannot separate
 // a generative c2pa.edited from an ordinary same-named edit.
@@ -241,6 +236,118 @@ const noAgent = extractAiDisclosure(makeStore({}), data({
 check('missing softwareAgent yields an empty agent list, not a fabrication',
     JSON.stringify(noAgent.questions.subsequent_ai_edits.agents) === JSON.stringify([]));
 
+// v2 templates are part of the signed action declaration. They must be
+// resolved before classification and before the agent answer: the template
+// can carry both the generative source type and the agent index.
+const templated = extractManifestData(makeStore({
+    assertions: [{
+        label: 'c2pa.actions.v2',
+        data: {
+            allActionsIncluded: true,
+            softwareAgents: [{ name: 'Firefly', version: '1.0' }],
+            templates: [{
+                action: 'c2pa.edited',
+                digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
+                softwareAgentIndex: 0,
+                parameters: { templateOnly: 'kept', shared: 'template' },
+            }],
+            actions: [{ action: 'c2pa.edited', when: '2025-01-01T00:00:00Z', parameters: { shared: 'action' } }],
+        },
+    }],
+}));
+check('action template digitalSourceType answers yes despite complete history',
+    templated.ai_disclosure.questions.subsequent_ai_edits.answer === 'yes');
+check('softwareAgentIndex resolves against the enclosing assertion agents',
+    JSON.stringify(templated.ai_disclosure.questions.subsequent_ai_edits.agents) === JSON.stringify(['Firefly']));
+check('template parameters merge with action parameters taking precedence',
+    templated.actions[0].parameters.templateOnly === 'kept' && templated.actions[0].parameters.shared === 'action');
+
+const directIndex = extractManifestData(makeStore({
+    assertions: [{
+        label: 'c2pa.actions.v2',
+        data: {
+            softwareAgents: [{ name: 'Direct Editor' }],
+            actions: [{
+                action: 'c2pa.edited',
+                softwareAgentIndex: 0,
+                digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+            }],
+        },
+    }],
+}));
+check('direct action softwareAgentIndex resolves to an inline agent',
+    directIndex.actions[0].softwareAgent && directIndex.actions[0].softwareAgent.name === 'Direct Editor');
+
+// — softwareAgent precedence ladder: own-inline > own-index > inherited-inline > inherited-index —
+{
+    // the review case: the template carries an inline agent, the action its
+    // own index — the action is the more specific declaration and must win
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Indexed Agent' }],
+                templates: [{ action: 'c2pa.edited', softwareAgent: { name: 'Template Inline' } }],
+                actions: [{ action: 'c2pa.edited', softwareAgentIndex: 0 }],
+            },
+        }],
+    }));
+    check('action own index outranks inherited inline agent',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Indexed Agent',
+        JSON.stringify(out.actions[0].softwareAgent));
+}
+{
+    // action providing both its own inline agent and an index: inline wins
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Indexed Agent' }],
+                actions: [{ action: 'c2pa.edited', softwareAgent: { name: 'Own Inline' }, softwareAgentIndex: 0 }],
+            },
+        }],
+    }));
+    check('action own inline agent outranks its own index',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Own Inline');
+}
+{
+    // inherited index still resolves when the action declares nothing
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Inherited Indexed' }],
+                templates: [{ action: 'c2pa.edited', softwareAgentIndex: 0 }],
+                actions: [{ action: 'c2pa.edited' }],
+            },
+        }],
+    }));
+    check('inherited index resolves when the action declares no agent',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Inherited Indexed');
+}
+{
+    // inherited inline is the fallback when the action has neither form
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Indexed Agent' }],
+                templates: [{ action: 'c2pa.edited', softwareAgent: { name: 'Inherited Inline' }, softwareAgentIndex: 0 }],
+                actions: [{ action: 'c2pa.edited' }],
+            },
+        }],
+    }));
+    check('inherited inline outranks inherited index',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Inherited Inline');
+}
+
+const snakeIngredient = extractManifestData(makeStore({
+    ingredients: [{ title: 'ai-layer.png', digital_source_type: 'trainedAlgorithmicMedia' }],
+}));
+check('reader-shaped snake_case ingredient source type reaches the classifier',
+    snakeIngredient.ingredients[0].digitalSourceType === 'trainedAlgorithmicMedia'
+        && snakeIngredient.ai_disclosure.questions.ai_ingredients.answer === 'yes');
+
 // Ingredient-scoped disclosure (c2pa.ai-disclosure.ingredient, C2PA 2.5):
 // recognized for ingredient owners, produces a scoped row, and does not
 // count as asset-level publisher disclosure.
@@ -265,3 +372,22 @@ const mixed = extractAiDisclosure(makeStore({
 }), data());
 check('asset-level row carries asset scope', mixed.disclosures[0].scope === 'asset');
 check('publisher count ignores ingredient-scoped rows', mixed.questions.publisher_disclosure.count === 1);
+
+// The established answer is the engine's whole-store verdict, not a root-row
+// reconstruction: a valid root signature cannot launder an ingredient failure.
+const invalidStore = makeStore({});
+invalidStore.validation_state = 'Invalid';
+const invalidEstablished = extractAiDisclosure(invalidStore, data());
+check('engine-invalid store answers invalid even when the root signature validates',
+    invalidEstablished.questions.established.answer === 'invalid');
+const trustedStore = makeStore({});
+trustedStore.validation_state = 'Trusted';
+const trustedEstablished = extractAiDisclosure(trustedStore, data());
+check('engine-trusted store answers valid_trusted',
+    trustedEstablished.questions.established.answer === 'valid_trusted');
+
+if (failed) {
+    console.error(`${failed} failed`);
+    process.exit(1);
+}
+console.log('ai disclosure regression passed');

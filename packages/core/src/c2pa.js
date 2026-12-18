@@ -18,6 +18,7 @@ import { formatClaimGenerator, formatDatetimeFull } from './format.js';
 import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentation, itlFreezeWarnings } from './trust.js';
 import { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
 import { extractSoftBindings } from './soft-bindings.js';
+import { baseAssertionLabel, displayAssertionLabel } from './assertion-labels.js';
 
 export function bytesToBase64(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -156,24 +157,49 @@ function parseAssertionUri(uri) {
     return { manifestLabel: m[1], assertionLabel: m[2] };
 }
 
-// The instance number of an ingredient-base assertion label, mirroring
-// c2pa-rs labels::instance: c2pa.ingredient -> 0, c2pa.ingredient.v3__2 -> 2.
-// Returns null for labels outside the ingredient family.
-function ingredientAssertionInstance(assertionLabel) {
-    if (typeof assertionLabel !== 'string') return null;
-    if (!/^c2pa\.ingredient(\.v\d+)?(__\d+)?$/.test(assertionLabel)) return null;
-    const m = /__(\d+)$/.exec(assertionLabel);
-    return m ? parseInt(m[1], 10) : 0;
+// Every reference to a manifest through any ingredient in the store:
+// child label -> [{ parentLabel, assertionLabel }]. The assertion labels come
+// from the projected ingredients, which preserve the exact label of the
+// ingredient assertion they were read from. Scanning the whole store once
+// makes the chain rows independent of traversal order: a manifest reached
+// through several references reports the current failures of every incoming
+// reference, not just the one the walk happened to follow first.
+// Manifest-store iteration that matches lookupManifest's dual backing: a
+// Map-backed store enumerates with .entries(), a plain object store with
+// Object.entries. Object.entries on a Map yields NOTHING — iterating it
+// anyway would index zero references and silently drop every current
+// failure attribution, the fail-open direction.
+function manifestEntries(manifests) {
+    if (!manifests) return [];
+    if (typeof manifests.entries === 'function') return [...manifests.entries()];
+    return Object.entries(manifests);
+}
+
+function incomingReferences(store) {
+    const edges = new Map();
+    const manifests = (store && store.manifests) || {};
+    for (const [manifestLabel, manifest] of manifestEntries(manifests)) {
+        const ingredients = (manifest && manifest.ingredients) || [];
+        for (const ingredient of ingredients) {
+            const hop = ingredient && ingredient.active_manifest;
+            if (!hop) continue;
+            if (!edges.has(hop)) edges.set(hop, []);
+            edges.get(hop).push({ parentLabel: manifestLabel, assertionLabel: ingredient.label ?? null });
+        }
+    }
+    return edges;
 }
 
 // Current validation failures that concern a hop, from the store-level
 // ingredientDeltas. Two independent correlations, both conservative (they
 // only ever add failures, never remove them):
-//   1. instance match — the entry keyed by the ingredient assertion URI of
-//      the exact parent label + array position that led to this hop;
+//   1. assertion-identity match — the entry keyed by the exact parent
+//      manifest label + ingredient assertion label of any reference to the
+//      hop (array position would misassign failures whenever the projection
+//      skips an absent ingredient assertion and compresses the array);
 //   2. url scan — any failure status whose url targets inside the hop's own
 //      manifest namespace, at any depth, regardless of which entry holds it.
-function currentHopFailures(store, hopLabel, parentLabel, ingredientIndex) {
+function currentHopFailures(store, hopLabel, references) {
     const raw = store && store.validation_results && store.validation_results.ingredientDeltas;
     if (!Array.isArray(raw) || !raw.length) return [];
     const codes = new Set();
@@ -183,15 +209,34 @@ function currentHopFailures(store, hopLabel, parentLabel, ingredientIndex) {
         const failure = delta.validationDeltas && Array.isArray(delta.validationDeltas.failure)
             ? delta.validationDeltas.failure : [];
         let entryMatches = false;
+        let ambiguousMatch = false;
         const parsed = parseAssertionUri(delta.ingredientAssertionURI);
-        if (parsed && parentLabel && ingredientIndex != null) {
-            const instance = ingredientAssertionInstance(parsed.assertionLabel);
-            if (parsed.manifestLabel === parentLabel && instance === ingredientIndex) entryMatches = true;
+        if (parsed) {
+            entryMatches = (references || []).some((ref) =>
+                ref.parentLabel === parsed.manifestLabel && ref.assertionLabel != null && ref.assertionLabel === parsed.assertionLabel);
+            if (!entryMatches) {
+                // Fail closed on attribution ambiguity. The entry validates an
+                // ingredient assertion of the parent manifest; when NO reference
+                // in that parent carries the entry's assertion label, the exact
+                // edge is invisible to the projection — and a reference whose own
+                // label is omitted can never be exonerated. The failures therefore
+                // poison every hop reached from that parent through an unlabeled
+                // reference: ambiguity never resolves in favor of validity, and a
+                // recorded valid signature is never presented as current truth
+                // when current validation says otherwise about a suspect edge.
+                const parent = lookupManifest(store.manifests, parsed.manifestLabel);
+                const parentClaimsEntryLabel = ((parent && parent.ingredients) || [])
+                    .some((ing) => ing && ing.label != null && ing.label === parsed.assertionLabel);
+                if (!parentClaimsEntryLabel) {
+                    ambiguousMatch = (references || []).some((ref) =>
+                        ref.parentLabel === parsed.manifestLabel && ref.assertionLabel == null);
+                }
+            }
         }
         for (const status of failure) {
             const code = validationCode(status);
             if (!code) continue;
-            if (entryMatches) { codes.add(code); continue; }
+            if (entryMatches || ambiguousMatch) { codes.add(code); continue; }
             const url = status && typeof status.url === 'string' ? status.url : null;
             if (url && hopSegment && url.includes(hopSegment)) codes.add(code);
         }
@@ -211,7 +256,8 @@ export function manifestChain(store) {
     // depends on ingestion order. Re-expansion is bounded: each node expands
     // only at strictly shallower depths than before, so at most 16 times.
     const expandedAt = new Map();
-    function walk(label, depth, via, sourceIngredient, parentLabel, ingredientIndex) {
+    const references = incomingReferences(store);
+    function walk(label, depth, via, sourceIngredient) {
         if (!label || depth > 16) return;
         const firstVisit = !seen.has(label);
         if (!firstVisit) {
@@ -249,7 +295,7 @@ export function manifestChain(store) {
             // outcome. The stored success stands only when no current
             // failure exists for the hop.
             if (depth > 0) {
-                const current = currentHopFailures(store, label, parentLabel, ingredientIndex);
+                const current = currentHopFailures(store, label, references.get(label) || []);
                 for (const code of current) {
                     if (!buckets.failure.includes(code)) buckets.failure.push(code);
                 }
@@ -275,8 +321,8 @@ export function manifestChain(store) {
             });
         }
         expandedAt.set(label, depth);
-        rawIngredients.forEach((ing, index) => {
-            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing, label, index);
+        rawIngredients.forEach((ing) => {
+            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing);
         });
     }
 
@@ -294,16 +340,7 @@ const AI_SOURCE_TYPE_CODES = new Set([
     'compositeSynthetic',
 ]);
 
-function baseAssertionLabel(label) {
-    return String(label || '').replace(/__\d+$/, '');
-}
 
-function displayAssertionLabel(assertion) {
-    const label = assertion && assertion.label ? String(assertion.label) : '';
-    if (/__\d+$/.test(label)) return label;
-    const instance = assertion && assertion.instance;
-    return Number.isInteger(instance) ? `${label}__${instance}` : label;
-}
 
 function assertionLabelFromUrl(url) {
     if (typeof url !== 'string') return null;
@@ -348,11 +385,15 @@ function hasAiRelatedAssertion(owner, nestedParameters) {
 }
 
 function establishedFromChain(store) {
-    const root = manifestChain(store)[0];
-    if (!root) return 'unknown';
-    if (root.signature === 'invalid') return 'invalid';
-    if (root.signature === 'valid') return root.signer_trust === 'trusted' ? 'valid_trusted' : 'valid_untrusted';
-    return 'unknown';
+    // The engine's store verdict already accounts for the active manifest and
+    // every current ingredient delta. Deriving the answer from only the root
+    // chain row can hide an ingredient failure behind a valid root signature.
+    switch (store && store.validation_state) {
+        case 'Trusted': return 'valid_trusted';
+        case 'Valid': return 'valid_untrusted';
+        case 'Invalid': return 'invalid';
+        default: return 'unknown';
+    }
 }
 
 // Extract every c2pa.ai-disclosure assertion and answer the viewer's AI
@@ -593,6 +634,80 @@ function ingredientDeltas(store) {
 }
 
 // ---------------------------------------------------------------------------
+// Resolve one v2 action against the templates in its own actions assertion.
+// C2PA 2.5 merging is ordered: the wildcard template first, then matching
+// templates in array order, then the action itself as the final override.
+// `parameters` merge key-by-key under the same precedence. softwareAgentIndex
+// is resolved only when no inline softwareAgent survives the merge.
+function resolveActionTemplate(assertionData, action) {
+    const templates = Array.isArray(assertionData && assertionData.templates) ? assertionData.templates : [];
+    const actionName = action && action.action;
+    const wildcard = templates.filter((template) => template && template.action === '*');
+    const matching = templates.filter((template) => template && template.action === actionName);
+    const ordered = [...wildcard, ...matching];
+
+    const mergedParameters = {};
+    const merged = {};
+    for (const template of ordered) {
+        for (const key of ['softwareAgent', 'softwareAgentIndex', 'digitalSourceType', 'description']) {
+            if (template[key] !== undefined) merged[key] = template[key];
+        }
+        const templateParameters = template.templateParameters && typeof template.templateParameters === 'object'
+            ? template.templateParameters : null;
+        const parameters = template.parameters && typeof template.parameters === 'object'
+            ? template.parameters : null;
+        // Deprecated templateParameters are treated as parameters. Canonical
+        // parameters win when both spellings carry the same key.
+        //
+        // Lane note: the wasm engine's typed projection drops canonical-
+        // spelling template keys before this resolver ever sees them, exactly
+        // as c2pa-rs did before the container lane added its raw-bytes
+        // recovery (api/container-rs/src/jumbf.rs inject_action_template_data).
+        // The browser lane has no such recovery — raw JUMBF/CBOR walking does
+        // not exist in this package — so canonical template parameters resolve
+        // in the container lane only. This is the one documented divergence.
+        if (templateParameters) Object.assign(mergedParameters, templateParameters);
+        if (parameters) Object.assign(mergedParameters, parameters);
+    }
+
+    const ownParameters = action && action.parameters && typeof action.parameters === 'object'
+        ? action.parameters : {};
+
+    // The agent resolution is source-aware: the action's own declaration
+    // outranks template inheritance at every step, and only within the same
+    // source does the inline form outrank the index. A template's inline
+    // agent must not silence the action's own softwareAgentIndex — the
+    // action is the more specific declaration.
+    const inheritedAgent = merged.softwareAgent;
+    const inheritedIndex = merged.softwareAgentIndex;
+    delete merged.softwareAgent;
+    delete merged.softwareAgentIndex;
+
+    const out = {
+        ...merged,
+        ...action,
+        parameters: { ...mergedParameters, ...ownParameters },
+    };
+
+    const agents = Array.isArray(assertionData && assertionData.softwareAgents) ? assertionData.softwareAgents : [];
+    const resolveIndex = (index) => (Number.isInteger(index) && index >= 0 && agents[index] !== undefined ? agents[index] : null);
+    const ownAgent = out.softwareAgent !== undefined && out.softwareAgent !== null ? out.softwareAgent : null;
+    const ownIndex = out.softwareAgentIndex;
+    if (ownAgent) {
+        out.softwareAgent = ownAgent;
+    } else if (ownIndex !== undefined && ownIndex !== null) {
+        out.softwareAgent = resolveIndex(ownIndex);
+    } else if (inheritedAgent !== undefined && inheritedAgent !== null) {
+        out.softwareAgent = inheritedAgent;
+    } else if (inheritedIndex !== undefined && inheritedIndex !== null) {
+        out.softwareAgent = resolveIndex(inheritedIndex);
+    } else {
+        out.softwareAgent = null;
+    }
+    delete out.softwareAgentIndex;
+    return out;
+}
+
 // ManifestStore -> c2paData (was extractC2paData)
 // ---------------------------------------------------------------------------
 
@@ -639,18 +754,24 @@ export function extractManifestData(store) {
     const actionsSourceSet = new Set(actionsSources);
 
     for (const assertion of manifest.assertions || []) {
-        const label = assertion.label || 'Unknown';
+        // The projection's label is the assertion's true instance-aware
+        // label: the SDK can split a repeated assertion into a base label
+        // and a separate positive instance, and emitting the base alone
+        // would collapse distinct assertions onto one indistinguishable
+        // string. The instance is folded in here, before it is discarded.
+        const label = assertion.label ? displayAssertionLabel(assertion) : 'Unknown';
         const assertionData = assertion.data || {};
         result.assertions.push({ label, data: assertionData });
 
         if (actionsSourceSet.has(assertion)) {
             for (const action of assertionData.actions || []) {
+                const resolved = resolveActionTemplate(assertionData, action);
                 result.actions.push({
-                    action: action.action ?? null,
-                    when: action.when ?? null,
-                    softwareAgent: action.softwareAgent ?? null,
-                    parameters: action.parameters || {},
-                    ...(action.digitalSourceType != null ? { digitalSourceType: action.digitalSourceType } : {}),
+                    action: resolved.action ?? null,
+                    when: resolved.when ?? null,
+                    softwareAgent: resolved.softwareAgent ?? null,
+                    parameters: resolved.parameters || {},
+                    ...(resolved.digitalSourceType != null ? { digitalSourceType: resolved.digitalSourceType } : {}),
                 });
             }
             // Completeness merges order-independently: a signed false
@@ -682,7 +803,8 @@ export function extractManifestData(store) {
             relationship: ingredient.relationship ?? null,
             instance_id: ingredient.instance_id ?? null,
         };
-        if (ingredient.digitalSourceType != null) row.digitalSourceType = ingredient.digitalSourceType;
+        const ingredientDst = ingredient.digitalSourceType ?? ingredient.digital_source_type;
+        if (ingredientDst != null) row.digitalSourceType = ingredientDst;
         result.ingredients.push(row);
     }
 
@@ -882,7 +1004,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
         // exist with or without trust anchors, so unlike the CPL join they
         // are computed unconditionally and only the algorithm lookup degrades
         // when the vendored list is absent.
-        c2paData.soft_bindings = extractSoftBindings(c2paData, anchors && anchors.softbinding);
+        c2paData.soft_bindings = extractSoftBindings(c2paData, anchors && anchors.softbinding, manifestLabel);
 
         const result = {
             provenance: formatProvenanceForWeb(c2paData),

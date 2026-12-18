@@ -33,6 +33,7 @@ const WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
 
 const PORT_A = 8871;      // api, ALLOW_LOCAL_UPSTREAM=1
 const PORT_B = 8881;      // api, SSRF guard fully active
+const PORT_C = 8891;      // api, malformed receipt secret fail-closed check
 const PORT_UPSTREAM = 8872; // fixture static server
 const BASE_A = `http://localhost:${PORT_A}`;
 const BASE_B = `http://localhost:${PORT_B}`;
@@ -172,7 +173,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ------------------------------------------------------------------ main --
 
 async function main() {
-    for (const p of [PORT_A, PORT_B, PORT_UPSTREAM]) {
+    for (const p of [PORT_A, PORT_B, PORT_UPSTREAM, PORT_C]) {
         if (!(await portFree(p))) {
             console.error(`port ${p} is not free — refusing to start`);
             process.exit(1);
@@ -219,6 +220,7 @@ async function main() {
         const tampered = readFileSync(join(FIXTURES, 'tampered.jpg'));
         const dscf = readFileSync(join(FIXTURES, 'DSCF9243.jpg'));
         const gps = readFileSync(join(FIXTURES, 'gps.jpg'));
+        const signedGps = readFileSync(join(FIXTURES, 'signed-gps.jpg'));
         const upstreamC = `http://127.0.0.1:${PORT_UPSTREAM}/C.jpg`;
 
         // -- 1. verify multipart C.jpg (server key) ------------------------
@@ -625,6 +627,41 @@ async function main() {
                 `gps=${JSON.stringify(r4.json && r4.json.metadata && r4.json.metadata.gps)}`);
         }
 
+        // -- 11b. crjson strip_gps on a signed GPS-bearing manifest ------------
+        // signed-gps.jpg carries exif:GPSLatitude/GPSLongitude inside a signed
+        // stds.exif assertion. The control row must see them; the default row
+        // must remove them from the engine-native whole-store export.
+        {
+            const control = await req('POST', `${BASE_A}/v1/verify?format=crjson&strip_gps=false`, {
+                key: server.key,
+                form: multipart(signedGps, 'signed-gps.jpg', 'image/jpeg'),
+            });
+            const controlText = control.text || '';
+            row('crjson signed-gps control → signed GPS assertion present',
+                control.status === 200
+                && control.json && Array.isArray(control.json.manifests) && control.json.manifests.length === 1
+                && controlText.includes('exif:GPSLatitude')
+                && controlText.includes('12,58.296N')
+                && controlText.includes('77,35.676E')
+                && controlText.includes('C2PA Viewer Test'),
+                `status=${control.status} manifests=${control.json && control.json.manifests && control.json.manifests.length} gps-key=${controlText.includes('exif:GPSLatitude')}`);
+
+            const stripped = await req('POST', `${BASE_A}/v1/verify?format=crjson`, {
+                key: server.key,
+                form: multipart(signedGps, 'signed-gps.jpg', 'image/jpeg'),
+            });
+            const strippedText = stripped.text || '';
+            row('crjson signed-gps default strip_gps → no GPS keys/values survive',
+                stripped.status === 200
+                && stripped.json && Array.isArray(stripped.json.manifests) && stripped.json.manifests.length === 1
+                && !strippedText.includes('GPSLatitude')
+                && !strippedText.includes('GPSLongitude')
+                && !strippedText.includes('12,58.296N')
+                && !strippedText.includes('77,35.676E')
+                && strippedText.includes('C2PA Viewer Test'),
+                `status=${stripped.status} leak=${strippedText.includes('GPSLatitude') || strippedText.includes('12,58.296N')} make-kept=${strippedText.includes('C2PA Viewer Test')}`);
+        }
+
         // -- 12. public endpoints ---------------------------------------------
         {
             const r1 = await req('GET', `${BASE_A}/v1/trust-lists`);
@@ -697,6 +734,12 @@ async function main() {
             });
             row('test key + corpus fixture → 200', r1.status === 200, `status=${r1.status}`);
 
+            const r1b = await req('POST', `${BASE_A}/v1/verify`, {
+                key: test.key,
+                form: multipart(signedGps, 'signed-gps.jpg', 'image/jpeg'),
+            });
+            row('test key + signed-gps corpus fixture → 200', r1b.status === 200, `status=${r1b.status}`);
+
             const png = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ...Buffer.alloc(64)]);
             const r2 = await req('POST', `${BASE_A}/v1/verify`, {
                 key: test.key,
@@ -708,8 +751,9 @@ async function main() {
         }
 
         // -- 14b. strip_gps raw_manifest redaction rule (pure-logic unit row) ----
-        // No signed fixture embeds GPS in its assertions, so the recursive
-        // redaction is verified directly on a synthetic manifest shape.
+        // signed-gps.jpg covers the end-to-end crjson path above; this
+        // synthetic row additionally covers nested schema.org latitude keys
+        // that the fixture does not carry.
         {
             const synthetic = {
                 assertions: [
@@ -758,6 +802,38 @@ async function main() {
         row(`boot B harness error: ${e.message}`, false);
     } finally {
         await stopChild(childB);
+        await sleep(500);
+    }
+
+    // ---- boot C: malformed receipt secret must fail closed -----------------
+    // Workers cannot validate secrets at deploy/build time, so the contract is
+    // isolate-first-request validation. /health is intentionally behind that
+    // middleware: a malformed signing secret must make the deployment unhealthy
+    // instead of surfacing later as a per-request receipt failure.
+    console.log('== boot C: malformed receipt secret fail-closed check ==');
+    const childC = startWrangler(PORT_C, ['--var', 'RECEIPT_SIGNING_KEY:not-json'], wranglerConfig);
+    children.push(childC);
+    try {
+        let status = 0;
+        let body = '';
+        const deadline = Date.now() + 30000;
+        while (Date.now() < deadline) {
+            if (childC.exitCode !== null) throw new Error(`wrangler exited early (code ${childC.exitCode})\n${childC.log.slice(-1200)}`);
+            try {
+                const r = await fetch(`http://localhost:${PORT_C}/health`, { signal: AbortSignal.timeout(1000) });
+                status = r.status;
+                body = await r.text();
+                break;
+            } catch { }
+            await sleep(400);
+        }
+        row('malformed RECEIPT_SIGNING_KEY → /health fails closed with 500',
+            status === 500 && body.includes('internal_error'),
+            `status=${status} body=${body.slice(0, 100)}`);
+    } catch (e) {
+        row(`boot C harness error: ${e.message}`, false);
+    } finally {
+        await stopChild(childC);
         await sleep(500);
     }
 

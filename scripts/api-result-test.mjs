@@ -120,4 +120,45 @@ assert.equal('ingredient_validation' in chainlessResult, false);
   assert.equal(r2.durability, null);
 }
 
-console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, durability passthrough, and status mapping pass');
+// — recovery projection (6.4): the runner-assembled verdict survives, and
+// a recovered analysis projects recursively into the same shape consumers
+// already parse. null when no recovery was attempted (the sync lane always).
+{
+  const recoveredAnalysis = JSON.parse(JSON.stringify(chainAnalysis));
+  const withRecovery = {
+    ...chainAnalysis,
+    recovery: {
+      status: 'recovered',
+      manifest_id: 'a'.repeat(64),
+      alg: 'com.adobe.trustmark.Q',
+      candidates_tested: 1,
+      candidates_validated: [
+          { manifest_id: 'a'.repeat(64), hard_binding_validated: false, validation: { state: 'Invalid', success_codes: ['claimSignature.validated'] } },
+          { manifest_id: 'b'.repeat(64), hard_binding_validated: true, validation: { state: 'Valid', success_codes: ['claimSignature.validated', 'assertion.dataHash.match'] } },
+      ],
+      detail: 'x',
+      validation: { state: 'Invalid', success_codes: ['claimSignature.validated'] },
+      analysis: recoveredAnalysis,
+    },
+  };
+  const r1 = toApiResult(withRecovery, { include: ['exif'] });
+  assert.equal(r1.recovery.status, 'recovered');
+  assert.equal(r1.recovery.manifest_id, 'a'.repeat(64));
+  assert.equal(r1.recovery.candidates_validated.length, 2, 'every validated candidate projects');
+  assert.equal(r1.recovery.candidates_validated[1].hard_binding_validated, true, 'binding state survives projection');
+  assert.ok(r1.recovery.recovered_result, 'recovered analysis projects');
+  assert.equal(typeof r1.recovery.recovered_result.status, 'string');
+  assert.equal(r1.recovery.recovered_result.recovery, null, 'recursion structurally capped');
+  assert.equal(r1.recovery.recovered_result.id, null, 'nested results carry no independent id');
+
+  const unresolved = { ...chainAnalysis, recovery: { status: 'unresolved', candidates_tested: 0, detail: 'x' } };
+  const r2 = toApiResult(unresolved, { include: ['exif'] });
+  assert.equal(r2.recovery.status, 'unresolved');
+  assert.equal(r2.recovery.recovered_result, null);
+  assert.deepEqual(r2.recovery.candidates_validated, [], 'absent internal key projects as empty');
+
+  const r3 = toApiResult(chainAnalysis, { include: ['exif'] });
+  assert.equal(r3.recovery, null, 'no recovery attempted → null');
+}
+
+console.log('api-result: default thumbnails, narrow include, chain gating, AI/linked-resource/identity exposure, trust metadata defaults, MIME safety, durability passthrough, recovery projection, and status mapping pass');

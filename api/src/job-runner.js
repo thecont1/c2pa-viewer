@@ -3,6 +3,7 @@
 // /verify; no presigned GET and no asset bytes are buffered in the DO.
 
 import { DurableObject } from 'cloudflare:workers';
+import { maybeRecover } from './job-runner-recovery.js';
 
 const PORT = 8080;
 const INACTIVITY_TIMEOUT_MS = 2 * 60 * 1000;
@@ -70,6 +71,21 @@ export class JobRunner extends DurableObject {
         }
     }
 
+    // Recovery orchestration (Phase 6.3) lives in job-runner-recovery.js as
+    // pure logic with no workers-runtime imports, so the flow is testable
+    // outside this Durable Object. The delegation passes this DO's live
+    // bindings — the runner is the only place that owns both the container
+    // and the registry seams.
+    async maybeRecover(spec, port, verifyBody) {
+        return maybeRecover({
+            env: this.env,
+            spec,
+            port,
+            verifyBody,
+            waitUntil: (p) => this.ctx.waitUntil(p),
+        });
+    }
+
     async fetch(request) {
         let spec;
         try { spec = await request.json(); } catch {
@@ -116,7 +132,19 @@ export class JobRunner extends DurableObject {
             // Container responses are compact JSON even for a 1 GiB input. Read
             // fully before destroy so the response cannot be truncated mid-body.
             const body = await resp.arrayBuffer();
-            return new Response(body, {
+
+            // Recovery orchestration (Phase 6.3). When the asset carries no
+            // embedded manifest, the container's undeclared decode sweep
+            // emits lookup-key candidates — never evidence, only query
+            // material. The runner resolves them against the registry it
+            // shares with the verifier, fetches candidate stores, and has
+            // the same live container validate each against the asset bytes.
+            // Everything is additive: the original analysis is returned
+            // untouched apart from the recovery section, and every failure
+            // degrades to absence rather than error.
+            const augmented = await this.maybeRecover(spec, port, body);
+            const finalBody = augmented || body;
+            return new Response(finalBody, {
                 status: resp.status,
                 headers: { 'content-type': resp.headers.get('content-type') || 'application/json' },
             });

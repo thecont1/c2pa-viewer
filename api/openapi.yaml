@@ -23,6 +23,8 @@ tags:
     description: Synchronous single-asset verification (≤ 20 MiB).
   - name: jobs
     description: Asynchronous verification for larger assets or `url` inputs.
+  - name: recovery
+    description: Free public stripped-manifest recovery — unauthenticated and daily-budgeted.
   - name: trust
     description: Active trust-list provenance.
 servers:
@@ -43,6 +45,26 @@ paths:
         Input is either `multipart/form-data` (`file`), or `application/json`
         with exactly one of `data` (base64) or `url`. Options may be supplied
         as query parameters or, for JSON bodies, as body fields; query wins.
+
+        Data handling: asset bytes are processed in memory and never
+        retained — with one exception. When the signed record declares
+        soft-binding (watermark/fingerprint) assertions, the bytes are
+        transiently handed to the manifest-registry indexing pipeline so the
+        provenance they vouch for stays recoverable if the metadata is later
+        stripped downstream; the transient copy is deleted when indexing
+        completes (typically seconds) and is never part of any result.
+
+        Registry retention: the indexing pipeline stores the signed manifest
+        store itself — verbatim bytes, content-addressed — and serves it
+        publicly and permanently through the resolution API. Verbatim is a
+        cryptographic necessity (redaction inside a signed blob invalidates
+        the signature), which means every assertion the publisher signed —
+        including metadata such as embedded coordinates — becomes publicly
+        retrievable by content hash, with no deletion path and no expiry.
+        `strip_gps` is a response control only: it redacts what THIS
+        verification response carries and cannot redact the archived store.
+        Do not verify assets here whose signed metadata you are not prepared
+        to publish permanently.
       operationId: verifyAsset
       parameters:
         - $ref: '#/components/parameters/Include'
@@ -191,6 +213,7 @@ paths:
                           identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
                       warnings: []
                     durability: null
+                    recovery: null
                     validation:
                       state: Valid
                       success:
@@ -367,6 +390,7 @@ paths:
                           signed_at: "2026-01-06T10:48:19+00:00"
                           message: Signed after the Interim Trust List was frozen on 1 January 2026. Trusted for legacy support only.
                     durability: null
+                    recovery: null
                     validation:
                       state: Trusted
                       success:
@@ -573,7 +597,7 @@ paths:
                     digital_source_type: Algorithmic Media
                     issued_by: C2PA Test Signing Cert
                     issued_on: Sep 29, 2023 at 11:10 PM GMT+5:30
-                    status: Authenticity Verified
+                    status: Signature Valid
                     trust:
                       state: Valid
                       basis: none
@@ -757,6 +781,159 @@ paths:
                 code: result_expired
         '429':
           $ref: '#/components/responses/RateLimited'
+  /recovery:
+    post:
+      tags: [recovery]
+      summary: Free public stripped-manifest recovery check
+      description: |
+        The social-service surface for stripped-manifest recovery — no API
+        key. Submit an image URL or small byte upload; the job runs through
+        the standard async pipeline (verification, registry indexing,
+        watermark recovery) and is owned by an internal synthetic key.
+
+        Budgeted, not unlimited: a per-IP daily allowance and a global daily
+        budget gate creation (`429` when either is spent — the global budget
+        resets at midnight UTC), and uploads cap at 10 MiB. This lane exists
+        so casual verification of travelled images (messaging apps, social
+        platforms) can answer "was this ever signed?" — volume work belongs
+        to keyed verification, which is never affected by the free budget.
+
+        Browser access is restricted to the first-party viewer via fetch
+        metadata; no CORS headers are emitted.
+      operationId: createRecoveryCheck
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, description: Publicly fetchable image URL. }
+          image/jpeg:
+            schema: { type: string, format: binary, description: Raw image bytes — content type determines the declared format. }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '202':
+          description: Recovery check accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobCreated'
+        '403':
+          description: Not a first-party viewer request.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/forbidden
+                title: Forbidden
+                status: 403
+                code: forbidden
+        '413':
+          description: Image exceeds the free lane size cap.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/payload_too_large
+                title: Payload Too Large
+                status: 413
+                code: payload_too_large
+        '415':
+          description: Unsupported content type — POST JSON with a url field, or raw image bytes.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/unsupported_media_type
+                title: Unsupported Media Type
+                status: 415
+                code: unsupported_media_type
+        '422':
+          description: Well-formed but unprocessable input — missing url, unparsable JSON.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/invalid_request
+                title: Unprocessable Entity
+                status: 422
+                code: invalid_request
+        '429':
+          description: Free allowance or daily budget exhausted — `free_allowance_exhausted` is the per-IP daily cap, `free_budget_exhausted` the service-wide UTC-day budget. Both reset at midnight UTC; keyed verification is never affected.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                allowance:
+                  value:
+                    type: https://c2pa.creds.im/problems/free_allowance_exhausted
+                    title: Too Many Requests
+                    status: 429
+                    code: free_allowance_exhausted
+                budget:
+                  value:
+                    type: https://c2pa.creds.im/problems/free_budget_exhausted
+                    title: Too Many Requests
+                    status: 429
+                    code: free_budget_exhausted
+  /recovery/{job_id}:
+    get:
+      tags: [recovery]
+      summary: Poll a free recovery check
+      description: |
+        Returns the job status and, once succeeded, the full VerifyResult
+        including any `recovery` section. Restricted to jobs owned by the
+        free lane — keyed users' jobs are never visible here.
+      operationId: getRecoveryCheck
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Recovery check state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '403':
+          description: Not a first-party viewer request.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/forbidden
+                title: Forbidden
+                status: 403
+                code: forbidden
+        '404':
+          description: Unknown recovery check — or one not owned by the free lane.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/job_not_found
+                title: Job not found
+                status: 404
+                code: job_not_found
+        '410':
+          description: Result expired.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/result_expired
+                title: Gone
+                status: 410
+                code: result_expired
   /jwks.json:
     get:
       tags: [verify]
@@ -870,6 +1047,127 @@ paths:
           content:
             application/json:
               schema: { type: object }
+  /matches/byBinding:
+    get:
+      tags: [resolution]
+      summary: Resolve a soft binding to matching manifests
+      description: >-
+        Soft Binding Resolution API (C2PA 2.5, Decoupled.html), implemented by
+        this deployment's manifest repository. Given a base64-encoded soft
+        binding value and its algorithm identifier, returns zero or more
+        matching active manifest identifiers. Query is public by design:
+        resolution is the ecosystem's manifest-recovery mechanism, and every
+        candidate is cryptographically validated by the consumer regardless.
+
+        Retention: entries are permanent — indexed at verification time,
+        served without expiry or deletion path, because stripping can happen
+        at any point in an asset's life and the registry is the only copy
+        that survives it.
+      operationId: queryByBinding
+      security: []
+      parameters:
+        - name: alg
+          in: query
+          required: true
+          description: Soft binding algorithm identifier from the C2PA soft binding algorithm list.
+          schema: { type: string }
+        - name: value
+          in: query
+          required: true
+          description: Base64-encoded soft binding value, in the algorithm-specific format.
+          schema: { type: string }
+        - name: maxResults
+          in: query
+          required: false
+          description: Maximum number of manifest identifiers to return.
+          schema: { type: integer, minimum: 1, default: 10 }
+      responses:
+        '200':
+          description: Successful operation — zero or more matches.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoftBindingQueryResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /manifests/{manifestId}:
+    get:
+      tags: [resolution]
+      summary: Fetch a stored manifest store
+      description: >-
+        Retrieves a manifest store held by this repository — the mandatory
+        fetch route of the Soft Binding Resolution API. Bytes are the JUMBF
+        manifest store exactly as embedded when indexed: verbatim signed
+        bytes, so every assertion the publisher signed is inside — including
+        any signed metadata assertions (EXIF, coordinates, authorship).
+        Public by design, immutable, and permanent: there is no deletion
+        path, and response-level redaction controls such as `strip_gps`
+        never apply to the archive.
+      operationId: fetchManifest
+      security: []
+      parameters:
+        - name: manifestId
+          in: path
+          required: true
+          description: Content-addressed identifier (sha256 of the manifest store bytes).
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200':
+          description: The manifest store bytes.
+          content:
+            application/c2pa: {}
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /services/supportedAlgorithms:
+    get:
+      tags: [resolution]
+      summary: Algorithms this repository can resolve
+      description: Distinct soft binding algorithm identifiers currently indexed — support is data-driven.
+      operationId: resolutionSupportedAlgorithms
+      security: []
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoftBindingAlgList'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /services/status:
+    get:
+      tags: [resolution]
+      summary: Resolution service operational status
+      operationId: resolutionStatus
+      security: []
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolutionServiceStatus'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /services/capabilities:
+    get:
+      tags: [resolution]
+      summary: Resolution service capabilities
+      operationId: resolutionCapabilities
+      security: []
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolutionCapabilities'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /signup/free:
     post:
       tags: [keys]
@@ -1358,6 +1656,73 @@ components:
             detail: 'Not enough creds.im credit — top up at https://billing.creds.im'
             available_micros: 0
   schemas:
+    SoftBindingQueryResult:
+      type: object
+      required: [matches]
+      additionalProperties: false
+      description: Soft Binding Resolution API query result (C2PA 2.5, Decoupled.html).
+      properties:
+        matches:
+          type: array
+          items:
+            type: object
+            required: [manifestId]
+            additionalProperties: false
+            properties:
+              manifestId:
+                type: string
+                description: Unique identifier of a matched C2PA Manifest.
+              endpoint:
+                type: string
+                description: Resolution API endpoint the manifest may be obtained from; absent means this same service.
+              similarityScore:
+                type: integer
+                minimum: 0
+                maximum: 100
+    SoftBindingAlgList:
+      type: object
+      additionalProperties: false
+      description: Soft binding algorithms this repository currently resolves.
+      properties:
+        watermarks:
+          type: array
+          items:
+            type: object
+            required: [alg]
+            additionalProperties: false
+            properties:
+              alg: { type: string }
+        fingerprints:
+          type: array
+          items:
+            type: object
+            required: [alg]
+            additionalProperties: false
+            properties:
+              alg: { type: string }
+    ResolutionServiceStatus:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, down]
+        timestamp:
+          type: string
+          format: date-time
+    ResolutionCapabilities:
+      type: object
+      required: [c2paSpecificationVersion]
+      additionalProperties: false
+      properties:
+        c2paSpecificationVersion:
+          type: string
+          description: C2PA specification version whose resolution semantics are implemented.
+        supportedOperations:
+          type: array
+          items: { type: string }
+          description: Read-only repository — ingestion is verification-driven, not an API.
     Code:
       type: object
       required: [code, explanation]
@@ -1425,7 +1790,7 @@ components:
         carried_usage: { type: integer, minimum: 0 }
     VerifyResult:
       type: object
-      required: [id, engine, status, trust, validation, durability, active_manifest, provenance, metadata, asset]
+      required: [id, engine, status, trust, validation, durability, recovery, active_manifest, provenance, metadata, asset]
       additionalProperties: false
       properties:
         id:
@@ -1545,23 +1910,76 @@ components:
                     description: Soft-binding algorithm from the declaration.
                   detection:
                     type: string
-                    enum: [matched, not_detected, mismatch, unsupported_variant, decoder_unavailable, undecodable_asset, unverifiable_declaration]
+                    enum: [matched, partial_match, not_detected, mismatch, unsupported_variant, decoder_unavailable, undecodable_asset, unverifiable_declaration, unchecked_scope, not_checked]
                     description: |
-                      matched — decoded payload exactly equals a declared block.
-                      not_detected — nothing of this variant decodes (stripped,
-                      damaged, or never embedded). mismatch — a payload decodes
-                      but equals no declared block. unsupported_variant — the
-                      algorithm is listed by C2PA but has no published decoder
-                      models (com.adobe.trustmark.F). decoder_unavailable /
+                      matched — decoded payload exactly equals every declared
+                      block; complete coverage, the only state that reads as
+                      an intact durable layer. partial_match — some declared
+                      blocks exactly match but others are unchecked or declare
+                      a different payload; affirmative evidence, never the
+                      intact claim. not_detected — nothing of this variant
+                      decodes (stripped, damaged, or never embedded).
+                      mismatch — a payload decodes but equals no declared
+                      block. unsupported_variant — the algorithm is listed by
+                      C2PA but has no published decoder models
+                      (com.adobe.trustmark.F). decoder_unavailable /
                       undecodable_asset — degraded infrastructure states.
-                      unverifiable_declaration — decode succeeded but no
-                      declared block value could be parsed for comparison.
+                      unverifiable_declaration — no declared block value
+                      could be parsed for comparison. unchecked_scope — every
+                      declared block is region- or timespan-scoped and the
+                      decoder checks whole-image payloads only, so no block
+                      could be corroborated. not_checked — input decode
+                      safety limits deliberately prevented the check; this is
+                      never evidence of absence.
                   payload_bits:
                     type: integer
                     description: Length of the decoded payload in bits, when extraction succeeded.
                   hamming_distance:
                     type: integer
                     description: Bit distance to the nearest declared block, present only on mismatch.
+                  blocks:
+                    type: array
+                    description: |
+                      Per-block coverage evidence — which declared blocks
+                      matched, which were never checkable. A block-scoped
+                      declaration (region or timespan) is always
+                      unchecked_scope: the decoder has no regional or
+                      temporal resolution, so a whole-image decode cannot
+                      corroborate it even when the payload agrees.
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        index:
+                          type: integer
+                          description: Position of the block inside the declaration's blocks array.
+                        scope:
+                          type: string
+                          enum: [whole, region, timespan]
+                        verdict:
+                          type: string
+                          enum: [matched, not_matched, unchecked_scope, unverifiable, unchecked]
+                          description: |
+                            matched / not_matched — the decode does or does
+                            not exactly equal this block's declared value.
+                            unchecked_scope — regional or temporal scope the
+                            decoder cannot resolve. unverifiable — the
+                            declared value could not be parsed. unchecked —
+                            no comparison ran (nothing decoded).
+                        hamming_distance:
+                          type: integer
+                          description: Bit distance to this block's nearest reading, when compared.
+                  coverage:
+                    type: object
+                    additionalProperties: false
+                    description: Aggregate coverage counts — consumers reserve intact for matched equals total.
+                    properties:
+                      total:
+                        type: integer
+                        description: Number of declared blocks in the assertion.
+                      matched:
+                        type: integer
+                        description: Number of blocks the decode exactly matched.
                   detail:
                     type: string
                     description: Human-readable evidence narrative.
@@ -1572,6 +1990,106 @@ components:
                 name: { type: string }
                 version: { type: string }
                 mode: { type: string, description: decode-only — a verifier never encodes. }
+        recovery:
+          type: [object, 'null']
+          description: |
+            Stripped-manifest recovery verdict (Phase 6), present only when
+            the async container lane decoded watermark lookup keys from an
+            asset carrying no embedded manifest and resolution against the
+            registry was attempted. Null everywhere else — including every
+            sync-lane result, since the wasm engine never decodes.
+
+            The decoded payload is never evidence on its own (extraction
+            false-positives on ~5% of arbitrary images): it is a lookup key,
+            and only cryptographic validation of a recovered manifest makes
+            provenance attach to the asset.
+          required: [status, manifest_id, alg, candidates_tested, candidates_validated, detail, validation, recovered_result]
+          additionalProperties: false
+          properties:
+            status:
+              type: string
+              enum: [recovered, resolved_unvalidated, unresolved, no_lookup_keys, check_incomplete]
+              description: |
+                recovered — a registry candidate's claim signature validates;
+                the watermark in the pixels is the binding to this asset.
+                resolved_unvalidated — candidates exist in the registry but
+                none validates (noise, collision, or a poisoned entry).
+                unresolved — a payload decoded but no indexed manifest
+                declares it: the decoded value is a lookup key whose registry
+                search found nothing — the record was never indexed here, or
+                the decode is a coincidental extraction.
+                no_lookup_keys — decode output was not registry-shaped.
+                check_incomplete — the decode sweep itself did not complete
+                (pixel-load or per-variant inference failure); an incomplete
+                check is not a negative result — a watermark may or may not
+                be present.
+            manifest_id:
+              type: [string, 'null']
+              description: Content-addressed id of the recovered manifest store, when recovered.
+            alg:
+              type: [string, 'null']
+              description: Soft-binding algorithm whose declared value keyed the recovery.
+            candidates_tested:
+              type: integer
+              description: How many registry candidates were sidecar-validated.
+            candidates_validated:
+              type: array
+              description: |
+                Every registry candidate that validated — not just the one
+                attribution selected. Watermark payload bits are copyable:
+                any signer can declare a block value copied from someone
+                else's watermark, and such a colliding declaration validates
+                exactly as well as the genuine record. Attribution ranks
+                candidates (hard-binding corroboration first, then earliest
+                registration) and picks the leader; this array is the
+                transparency contract — when it holds more than one entry,
+                the attribution is a preference, never a proof.
+              items:
+                type: object
+                required: [manifest_id, hard_binding_validated, validation]
+                additionalProperties: false
+                properties:
+                  manifest_id:
+                    type: [string, 'null']
+                    description: Content-addressed id of the validated candidate manifest store.
+                  hard_binding_validated:
+                    type: boolean
+                    description: |
+                      Whether the candidate's asset hard binding still
+                      matches these bytes — only possible when the asset is
+                      byte-unmodified since signing, and the one property a
+                      copied watermark declaration cannot reproduce.
+                  validation:
+                    type: [object, 'null']
+                    description: Claim-signature validation summary (state and success codes).
+            detail:
+              type: [string, 'null']
+              description: Plain-language evidence narrative.
+            validation:
+              type: [object, 'null']
+              additionalProperties: false
+              properties:
+                state:
+                  type: [string, 'null']
+                  description: |
+                    Strict c2pa validation roll-up of the recovered manifest
+                    against the asset. Expect Invalid for transformed media:
+                    the hard binding breaks under exactly the recompression
+                    that destroys embedded manifests. The soundness gate is
+                    the claim signature, not the hard binding.
+                success_codes:
+                  type: array
+                  items: { type: string }
+                  description: Validation success codes; claimSignature.validated is the recovery gate.
+            recovered_result:
+              description: |
+                The recovered manifest's full provenance, projected exactly
+                as a top-level VerifyResult — consumers parse one shape.
+                Null unless status is recovered. Structurally non-recursive
+                in practice: a sidecar-driven analysis never emits recovery.
+              anyOf:
+                - $ref: '#/components/schemas/VerifyResult'
+                - type: 'null'
         validation:
           type: object
           required: [state, success, informational, failure]
@@ -1880,9 +2398,9 @@ components:
                     properties:
                       label: { type: [string, 'null'] }
                       start: { type: [string, 'null'] }
-                      start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+                      start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, null] }
                       end: { type: [string, 'null'] }
-                      end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+                      end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, null] }
             soft_bindings:
               type: array
               description: |
@@ -1891,10 +2409,15 @@ components:
                 vendored C2PA soft binding algorithm list. These are declarations only —
                 detection of the watermark in the pixels is the durability scan (jobs
                 `durability.detect`), and recovery is the resolver's question. An entry
-                with null `alg` and a non-null `watermarked_action` is a malformed
-                manifest declaring watermarking without the required binding assertion;
-                it is surfaced rather than hidden because the declaration is part of
-                the signed record.
+                with null `alg` and a non-null `watermarked_action` is an unattributed
+                watermarking action: the signed record declares watermarking through a
+                `c2pa.watermarked.*` action without linking it to any binding assertion.
+                That is not evidence of a malformed manifest — a valid `unbound`
+                declaration references nothing by construction, and a standalone `bound`
+                row occurs whenever the reference cannot be resolved within the record.
+                These rows are surfaced rather than hidden because the declaration is
+                part of the signed record; clients should consult validation results to
+                determine whether the claim itself failed.
               items:
                 type: object
                 required: [alg, list_id, type, listed, name, block_count, watermarked_action]
@@ -1920,7 +2443,7 @@ components:
                     description: Number of soft-binding value blocks declared. Binding values themselves are never exposed.
                   watermarked_action:
                     type: [string, 'null']
-                    enum: [bound, unbound, legacy, 'null']
+                    enum: [bound, unbound, legacy, null]
                     description: |
                       The manifest's watermarking action correlation: `bound` means the
                       watermark was inserted for the purpose of creating a soft binding,
@@ -2319,9 +2842,12 @@ components:
             - job_not_found
             - result_expired
             - internal_error
+            - receipts_not_configured
             - gone
             - conflict
             - insufficient_credits
             - billing_unavailable
+            - free_allowance_exhausted
+            - free_budget_exhausted
         detail: { type: string }
         instance: { type: string, format: uri }

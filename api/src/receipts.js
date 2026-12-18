@@ -21,6 +21,46 @@
 // time); they are published alongside the active key but never sign.
 
 const ALG = 'ES256';
+const DEFAULT_RECEIPT_ISSUER = 'https://c2pa.creds.im';
+
+function isLoopbackHostname(hostname) {
+    const h = String(hostname || '').toLowerCase();
+    if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '[::1]') return true;
+    // 127.0.0.0/8 is loopback only as a complete dotted-quad IPv4 address —
+    // a prefix test would also match hostnames like 127.attacker.example,
+    // which resolve anywhere. Non-canonical forms (octal, hex, shortforms)
+    // are not loopback here: what is not recognisably loopback stays https-only.
+    const octets = h.split('.');
+    if (octets.length !== 4 || octets[0] !== '127') return false;
+    return octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255);
+}
+
+// The issuer is part of the receipt's evidence identity. It is configurable
+// because a receipt minted on one hostname must not claim another, but it is
+// still constrained to an origin-shaped URL: recipients should be able to
+// associate iss with the verifying service rather than an arbitrary string.
+export function receiptIssuer(env = {}) {
+    const configured = typeof env.RECEIPT_ISSUER === 'string' ? env.RECEIPT_ISSUER.trim() : '';
+    const issuer = configured || DEFAULT_RECEIPT_ISSUER;
+    let url;
+    try {
+        url = new URL(issuer);
+    } catch {
+        throw new Error('RECEIPT_ISSUER must be an absolute URL');
+    }
+    const secure = url.protocol === 'https:';
+    const loopbackHttp = url.protocol === 'http:' && isLoopbackHostname(url.hostname);
+    if (!secure && !loopbackHttp) {
+        throw new Error('RECEIPT_ISSUER must be an https URL (http is allowed only for loopback development)');
+    }
+    if (url.pathname !== '/') {
+        throw new Error('RECEIPT_ISSUER must be an origin without a path');
+    }
+    if (url.username || url.password || url.search || url.hash) {
+        throw new Error('RECEIPT_ISSUER must not include credentials, query, or fragment');
+    }
+    return url.origin;
+}
 
 function b64url(bytes) {
     const bin = typeof bytes === 'string' ? bytes : String.fromCharCode(...new Uint8Array(bytes));
@@ -43,38 +83,78 @@ async function jwkThumbprint(publicJwk) {
 let cachedKey = null;
 let cachedKeyRaw = null;
 
-async function loadReceiptKey(env) {
-    const raw = env.RECEIPT_SIGNING_KEY;
-    if (!raw) return null;
-    if (cachedKey && cachedKeyRaw === raw) return cachedKey;
+async function importReceiptKey(raw) {
     let jwk;
     try {
         jwk = JSON.parse(raw);
     } catch {
-        console.error('RECEIPT_SIGNING_KEY is not valid JSON');
-        return null;
+        throw new Error('RECEIPT_SIGNING_KEY is not valid JSON');
     }
-    if (!jwk || jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.d) {
-        console.error('RECEIPT_SIGNING_KEY must be an EC P-256 private JWK');
-        return null;
+    if (!jwk || jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.d || !jwk.x || !jwk.y) {
+        throw new Error('RECEIPT_SIGNING_KEY must be an EC P-256 private JWK with x, y, and d');
     }
+    let privateKey;
     try {
-        const privateKey = await crypto.subtle.importKey(
+        privateKey = await crypto.subtle.importKey(
             'jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'],
         );
-        const publicJwk = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
-        const kid = await jwkThumbprint(publicJwk);
-        cachedKey = { privateKey, publicJwk, kid };
+    } catch (e) {
+        throw new Error(`RECEIPT_SIGNING_KEY import failed: ${e && e.message ? e.message : e}`);
+    }
+
+    // x/y are not just metadata: they are the public half published in JWKS.
+    // WebCrypto does not promise to reject a private JWK whose public
+    // coordinates do not match d, so prove the pair with a sign/verify probe
+    // before accepting the deployment configuration.
+    const publicJwk = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+    try {
+        const publicKey = await crypto.subtle.importKey(
+            'jwk', publicJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
+        );
+        const probe = new TextEncoder().encode('c2pa-receipt-key-validation');
+        const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, probe);
+        const pairValid = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, publicKey, signature, probe);
+        if (!pairValid) throw new Error('public coordinates do not match the private scalar');
+    } catch (e) {
+        throw new Error(`RECEIPT_SIGNING_KEY key-pair validation failed: ${e && e.message ? e.message : e}`);
+    }
+
+    const kid = await jwkThumbprint(publicJwk);
+    return { privateKey, publicJwk, kid };
+}
+
+async function loadReceiptKey(env) {
+    const raw = env.RECEIPT_SIGNING_KEY;
+    if (!raw) return null;
+    if (cachedKey && cachedKeyRaw === raw) return cachedKey;
+    try {
+        cachedKey = await importReceiptKey(raw);
         cachedKeyRaw = raw;
         return cachedKey;
     } catch (e) {
-        console.error('RECEIPT_SIGNING_KEY import failed:', e && e.message ? e.message : e);
+        // Never log the JWK itself — it is the private signing secret.
+        console.error(e && e.message ? e.message : e);
         return null;
     }
 }
 
 export async function receiptsAvailable(env) {
     return (await loadReceiptKey(env)) !== null;
+}
+
+// Fail-closed configuration validation. Workers do not expose secrets at
+// deploy/build time, so this cannot literally run in a platform startup hook;
+// index.js runs it before the first request of every isolate instead. That
+// makes /health fail for a malformed signing secret rather than letting the
+// misconfiguration surface only when a caller asks for a receipt. Returns
+// true when receipts are configured, false when intentionally absent.
+export async function validateReceiptConfiguration(env = {}) {
+    receiptIssuer(env);
+    if (env.RECEIPT_SIGNING_KEY === undefined || env.RECEIPT_SIGNING_KEY === null) return false;
+    if (!(await loadReceiptKey(env))) {
+        throw new Error('RECEIPT_SIGNING_KEY is configured but invalid; refusing to start with degraded receipt signing');
+    }
+    return true;
 }
 
 // Retired public halves, parsed once per isolate. Anything malformed is
@@ -126,20 +206,25 @@ function jwkEntry(publicJwk, kid) {
 
 // Public JWKS document — only public halves, never a private key. Retired
 // keys stay published so historical receipts keep resolving after rotation;
-// the active key comes first and any accidental duplicate is dropped.
-// Returns null when no key is configured; the route then 404s because there
-// is nothing to publish.
+// the active key comes first and any accidental duplicate is dropped. New
+// signing and key publication are separate questions: removing the active
+// private key disables signing, but must not unpublish receipts already
+// issued under retired keys. Returns null only when neither source provides
+// a public key.
 export async function jwksDocument(env) {
     const key = await loadReceiptKey(env);
-    if (!key) return null;
-    const seen = new Set([key.kid]);
-    const keys = [jwkEntry(key.publicJwk, key.kid)];
+    const seen = new Set();
+    const keys = [];
+    if (key) {
+        seen.add(key.kid);
+        keys.push(jwkEntry(key.publicJwk, key.kid));
+    }
     for (const retired of await loadRetiredKeys(env)) {
         if (seen.has(retired.kid)) continue;
         seen.add(retired.kid);
         keys.push(jwkEntry(retired.publicJwk, retired.kid));
     }
-    return { keys };
+    return keys.length ? { keys } : null;
 }
 
 // Sign one verification receipt. `claims` carries the evidence fields; this
@@ -151,7 +236,7 @@ export async function signReceipt(env, claims) {
     if (!key) return null;
     const now = Math.floor(Date.now() / 1000);
     const payload = {
-        iss: 'https://c2pa.creds.im',
+        iss: receiptIssuer(env),
         iat: now,
         ...claims,
     };

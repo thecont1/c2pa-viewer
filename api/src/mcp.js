@@ -112,6 +112,8 @@ const verifyResultOutputSchema = z.looseObject({
     active_manifest: z.looseObject({}).nullable(),
     durability: z.looseObject({}).nullable()
         .describe('TrustMark watermark detection correlation — present only when the async container detected a declared trustmark-family binding. Null on the sync lane or when nothing decodable was declared. The verdict is always the correlation between declaration and pixels, never raw extraction.'),
+    recovery: z.looseObject({}).nullable()
+        .describe('Stripped-manifest recovery verdict — present only when the async lane decoded watermark lookup keys from an asset with no embedded manifest and resolved them against the registry. status recovered means the original provenance was cryptographically recovered; unresolved means a watermark decodes but the record is unknown to this registry. The decoded payload is a lookup key, never evidence on its own.'),
     provenance: z.array(z.unknown()),
     metadata: z.looseObject({}),
     asset: z.looseObject({

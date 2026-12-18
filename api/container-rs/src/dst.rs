@@ -99,6 +99,17 @@ fn base_assertion_label(label: &str) -> String {
 }
 
 fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
+    // A projected input carries the RESOLVED action list — templates already
+    // merged in by extraction — and classification must read it: a template
+    // that supplies the source type is part of the signed declaration, and
+    // the raw per-assertion actions simply do not carry it. Key presence is
+    // the projection signal: even an empty resolved list is authoritative
+    // over raw assertions, or extraction would disagree with itself.
+    if let Some(Value::Array(actions)) = c2pa_data.get("actions") {
+        return actions.clone();
+    }
+    // Inputs without a projection (synthetic harness inputs) carry only raw
+    // assertions — select them with the v2-supersedes-v1 precedence.
     if let Some(Value::Array(assertions)) = c2pa_data.get("assertions") {
         let matching: Vec<&Value> = assertions
             .iter()
@@ -126,9 +137,6 @@ fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
                 })
                 .collect();
         }
-    }
-    if let Some(Value::Array(actions)) = c2pa_data.get("actions") {
-        return actions.clone();
     }
     Vec::new()
 }

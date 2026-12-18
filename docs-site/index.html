@@ -95,6 +95,7 @@
         <a href="#pricing">Pricing &amp; credits</a>
         <a href="#verify">Verify synchronously</a>
         <a href="#jobs">Async jobs</a>
+        <a href="#recovery">Free recovery</a>
         <a href="#webhooks">Webhooks</a>
         <a href="#keys">Key management</a>
         <a href="#billing">Billing &amp; accounts</a>
@@ -141,7 +142,7 @@
 </thead>
 <tbody>
 <tr><td>Sync verify — <code>POST /v1/verify</code>, <code>GET /v1/verify/mini</code></td><td>$0.0004 per image</td><td>The verification succeeds</td></tr>
-<tr><td>Async verify — <code>POST /v1/jobs</code></td><td>$0.002 per image</td><td>The job is accepted (a job that later fails is not refunded)</td></tr>
+<tr><td>Async verify — <code>POST /v1/jobs</code> — includes watermark recovery and registry indexing when relevant</td><td>$0.002 per image</td><td>The job is accepted (a job that later fails is not refunded)</td></tr>
 </tbody>
 </table>
 <p>Insufficient balance returns <strong>402 <code>insufficient_credits</code></strong> with the remaining <code>available_micros</code> — top up at <a href="https://billing.creds.im">billing.creds.im</a>. Legacy <code>c2pa_</code> keys are unaffected: they keep their monthly quota and answer 429 <code>quota_exceeded</code> on exhaustion.</p>
@@ -173,6 +174,12 @@
        "webhook_url": "https://you.example/hooks/c2pa"}'</code></pre>
 <p>States: <code>queued → processing → succeeded | failed</code>. The terminal job object embeds the full <code>VerifyResult</code> in <code>result</code> or an RFC 9457 problem in <code>error</code>.</p>
 <p><strong>Idempotency</strong>: send <code>Idempotency-Key</code>; a replay returns the original job (200 instead of 202) instead of charging a second verification.</p>
+
+<h2 id="recovery">Free recovery checks</h2>
+<p><span class="method post">POST</span> <span class="endpoint">/v1/recovery</span> — submit; <span class="method get">GET</span> <span class="endpoint">/v1/recovery/{job_id}</span> — poll. <strong>No key required.</strong></p>
+<p>Stripped-manifest recovery is the expensive question — <em>was this image ever signed?</em> — because answering it means decoding watermarks in a container. Every async job already attempts it automatically when no embedded manifest exists (keyed verification needs no special action). This endpoint is the same pipeline opened to the public internet as a social service, budgeted rather than unlimited: a per-IP daily allowance and a service-wide daily budget, both resetting at midnight UTC, with images capped at 10 MiB. Browser access is restricted to the first-party viewer; there are no CORS headers.</p>
+<p>Input is a JSON <code>{"url": "…"}</code> body or raw image bytes with an <code>image/*</code> content type. The job runs the standard async pipeline; the terminal <code>VerifyResult</code> carries the <code>recovery</code> section — <code>recovered</code> (a signed original was found and cryptographically validated), <code>unresolved</code> (a watermark decoded but no record exists — possibly noise), <code>resolved_unvalidated</code> (candidates found but none validates — probably noise), or <code>no_lookup_keys</code>.</p>
+<p>Exhaustion is honest about which budget is spent: <strong>429 <code>free_allowance_exhausted</code></strong> is the per-IP daily allowance, <strong>429 <code>free_budget_exhausted</code></strong> the service-wide budget. Keyed verification is never affected by either.</p>
 
 <h2 id="webhooks">Webhooks</h2>
 <p>Attach <code>webhook_url</code> at job creation. Delivery is <strong>at least once</strong>: the callback is retried after non-2xx responses, transport errors, or a 30-second timeout, up to four attempts total. Deduplicate by job identifier — the same terminal state may be delivered more than once. The callback is signed:</p>

@@ -11,7 +11,7 @@
 import { Hono } from 'hono';
 import { parse as parseYaml } from 'yaml';
 
-import { authMw, rateLimitMw, quotaMw } from './auth.js';
+import { authMw, rateLimitMw, publicRateLimitMw, quotaMw } from './auth.js';
 import { corsMw, dashboardCorsMw, preflightMw } from './cors.js';
 import { verifyHandler, miniHandler } from './verify.js';
 import { createJobHandler, getJobHandler } from './jobs.js';
@@ -22,17 +22,30 @@ import { JobRunner } from './job-runner.js';
 import { QuotaCounter } from './quota-do.js';
 import { mcpAuthMw, mcpHandler, mcpOptionsHandler } from './mcp.js';
 import { problem } from './errors.js';
+import {
+    byBindingHandler,
+    fetchManifestHandler,
+    supportedAlgorithmsHandler,
+    serviceStatusHandler,
+    capabilitiesHandler,
+    wellKnownHandler,
+} from './resolution.js';
+import { createRecoveryHandler, getRecoveryHandler } from './free-recovery.js';
 import { TRUST_ANCHORS, trustListsPayload } from './trust-info.js';
-import { jwksDocument } from './receipts.js';
+import { jwksDocument, validateReceiptConfiguration } from './receipts.js';
 import openapiYaml from '../openapi.yaml';
 
-// Parsed once per isolate at startup.
+// Parsed/validated once per isolate. Worker secrets are request-scoped, so
+// "startup" here means the first request an isolate serves; the middleware
+// below deliberately includes /health, making a malformed receipt secret a
+// failed deployment health check rather than a lazy per-request receipt error.
 let startupPromise = null;
-function startup() {
+function startup(env = {}) {
     if (!startupPromise) {
-        startupPromise = (async () => ({
-            openapiDoc: parseYaml(openapiYaml),
-        }))().catch((e) => {
+        startupPromise = (async () => {
+            await validateReceiptConfiguration(env);
+            return { openapiDoc: parseYaml(openapiYaml) };
+        })().catch((e) => {
             startupPromise = null; // retry on next request
             throw e;
         });
@@ -42,8 +55,9 @@ function startup() {
 
 const app = new Hono();
 
-// Stash trust anchors for every request.
+// Validate isolate configuration and stash trust anchors for every request.
 app.use('*', async (c, next) => {
+    await startup(c.env);
     c.set('trustAnchors', TRUST_ANCHORS);
     await next();
 });
@@ -90,6 +104,27 @@ app.post('/v1/site-keys/update', authMw, rateLimitMw, siteKeysUpdateHandler);
 app.post('/v1/site-keys/rotate', authMw, rateLimitMw, siteKeysRotateHandler);
 app.post('/v1/site-keys/revoke', authMw, rateLimitMw, siteKeysRevokeHandler);
 
+// Soft Binding Resolution API (Phase 6) — the spec-conformant manifest
+// repository surface. Query and fetch are public by design: resolution is
+// the ecosystem's recovery mechanism, and every returned candidate is
+// cryptographically validated by the consumer regardless of source.
+// Free public recovery lane (Phase 7) — unauthenticated, same-origin-only,
+// daily-budgeted access to stripped-manifest recovery for the internet at
+// large. Intentionally outside the auth chain: the synthetic free key owns
+// the jobs, and the endpoint never emits CORS headers.
+app.post('/v1/recovery', createRecoveryHandler);
+app.get('/v1/recovery/:job_id', getRecoveryHandler);
+
+// Public by design, but not free of amplification control: every resolution
+// read costs D1 or R2 per call, so the same per-minute budget the keyed
+// surface gets applies here per client address.
+app.get('/v1/matches/byBinding', publicRateLimitMw, byBindingHandler);
+app.get('/v1/manifests/:manifestId', publicRateLimitMw, fetchManifestHandler);
+app.get('/v1/services/supportedAlgorithms', publicRateLimitMw, supportedAlgorithmsHandler);
+app.get('/v1/services/status', publicRateLimitMw, serviceStatusHandler);
+app.get('/v1/services/capabilities', publicRateLimitMw, capabilitiesHandler);
+app.get('/.well-known/c2pa-soft-binding-resolution', publicRateLimitMw, wellKnownHandler);
+
 // Public endpoints.
 app.get('/v1/trust-lists', async (c) => c.json(await trustListsPayload()));
 
@@ -103,7 +138,7 @@ app.get('/v1/jwks.json', async (c) => {
 });
 
 app.get('/v1/openapi.json', async (c) => {
-    const { openapiDoc } = await startup();
+    const { openapiDoc } = await startup(c.env);
     return c.json(openapiDoc);
 });
 

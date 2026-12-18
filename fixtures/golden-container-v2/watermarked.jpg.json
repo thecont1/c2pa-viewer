@@ -6,7 +6,7 @@
       "format": "JPEG",
       "width": 1670,
       "height": 1252,
-      "file_size_bytes": 716121,
+      "file_size_bytes": 716242,
       "file_size_mb": 0.68,
       "photography": {
         "camera_make": "Unknown",
@@ -49,7 +49,14 @@
           "name": "Action",
           "action": "c2pa.watermarked.bound",
           "software": null,
-          "parameters": {}
+          "parameters": {
+            "relatedAssertions": [
+              {
+                "hash": "b64'47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+                "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+              }
+            ]
+          }
         },
         {
           "name": "History completeness",
@@ -69,7 +76,7 @@
         "basic_info": {
           "title": "watermarked.jpg",
           "format": null,
-          "instance_id": "c6bd4413-2859-4dbf-9d93-85cc05aed8b7",
+          "instance_id": "8b67d7ca-f097-4c32-9200-5610ccb28105",
           "claim_generator": null,
           "claim_generator_info": [
             {
@@ -97,7 +104,15 @@
                   "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
                 },
                 {
-                  "action": "c2pa.watermarked.bound"
+                  "action": "c2pa.watermarked.bound",
+                  "parameters": {
+                    "relatedAssertions": [
+                      {
+                        "hash": "b64'47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+                        "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+                      }
+                    ]
+                  }
                 }
               ],
               "allActionsIncluded": true
@@ -130,7 +145,14 @@
             "action": "c2pa.watermarked.bound",
             "when": null,
             "softwareAgent": null,
-            "parameters": {}
+            "parameters": {
+              "relatedAssertions": [
+                {
+                  "hash": "b64'47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+                  "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+                }
+              ]
+            }
           }
         ],
         "author_info": {},
@@ -240,7 +262,7 @@
       "bounded_times": null,
       "chain": [
         {
-          "label": "urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test",
+          "label": "urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test",
           "depth": 0,
           "via": null,
           "title": "watermarked.jpg",
@@ -304,63 +326,63 @@
           {
             "code": "claimSignature.insideValidity",
             "explanation": "claim signature valid",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.signature"
           },
           {
             "code": "claimSignature.validated",
             "explanation": "claim signature valid",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.signature"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.actions.v2",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.assertions/c2pa.actions.v2"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.assertions/c2pa.actions.v2"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.thumbnail.claim",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.assertions/c2pa.thumbnail.claim"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.assertions/c2pa.thumbnail.claim"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.hash.data",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.soft-binding",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.assertions/c2pa.soft-binding"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.assertions/c2pa.soft-binding"
           },
           {
             "code": "assertion.dataHash.match",
             "explanation": "data hash valid",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
           }
         ],
         "informational": [
           {
             "code": "signingCredential.ocsp.skipped",
             "explanation": "OCSP fetching skipped",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.signature"
           }
         ],
         "failure": [
           {
             "code": "signingCredential.untrusted",
             "explanation": "signing certificate untrusted",
-            "url": "self#jumbf=/c2pa/urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test/c2pa.signature"
           }
         ]
       },
       "ingredient_deltas": []
     },
     "asset": {
-      "sha256": "58184650d390e838ae1c5b93ae94e8967cab80350ef6dda42668375c6611c55e",
+      "sha256": "4871a1c7c20217be1df84317b1828cfca0aa69ced1ecc22927edac80bee3603c",
       "mime": "image/jpeg",
-      "bytes": 716121
+      "bytes": 716242
     },
     "manifest": {
-      "label": "urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test"
+      "label": "urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test"
     },
     "durability": {
       "bindings": [
@@ -368,7 +390,19 @@
           "alg": "com.adobe.trustmark.Q",
           "detection": "matched",
           "payload_bits": 61,
-          "detail": "decoded payload exactly matches a declared block in the signed record"
+          "detail": "decoded payload exactly matches every declared block in the signed record",
+          "blocks": [
+            {
+              "index": 0,
+              "scope": "whole",
+              "verdict": "matched",
+              "hamming_distance": 0
+            }
+          ],
+          "coverage": {
+            "total": 1,
+            "matched": 1
+          }
         }
       ],
       "detector": {
@@ -376,6 +410,27 @@
         "version": "0.5.0",
         "mode": "decode-only"
       }
+    },
+    "registry": {
+      "declarations": [
+        {
+          "alg": "com.adobe.trustmark.Q",
+          "values_b64": [
+            "QkNIXzUqMTAwMTEwMDAwMDAxMTAxMDEwMDEwMDAwMDExMDAxMTEwMTAxMDAxMTAxMTEwMTAwMDAxMDAxMDAwMTAwMA=="
+          ]
+        }
+      ],
+      "meta": {
+        "active_label": "urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test",
+        "instance_id": "8b67d7ca-f097-4c32-9200-5610ccb28105",
+        "claim_generator": "c2pa-viewer-test/0.12.1",
+        "signer_cn": "C2PA Signer",
+        "signed_at": null,
+        "validation_state": "Valid",
+        "trust_basis": "none"
+      },
+      "store_sha256": "e1ea604bf4c3640f9adf32133e118cb576c6c9b8c33d7db496d5468244256031",
+      "store_bytes": 125782
     }
   }
 }

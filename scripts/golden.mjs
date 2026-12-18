@@ -10,18 +10,14 @@
 //                                     (exit 1 on any mismatch)
 //
 // VOLATILE: paths that may legitimately differ between runs. Keep this list
-// minimal — every entry must be justified here.
-const VOLATILE = [
-  '$.trust.lists.c2pa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  '$.trust.lists.tsa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  '$.trust.lists.itl', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  '$.trust.trust_list_snapshot', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  '$.trust.tsa_list_snapshot', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  '$.trust.trust_list_uris', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  // uploadMetadata nests the same trust block under the filename key.
-  '$.C.jpg.trust.lists.c2pa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-  '$.DSCF9243.jpg.trust.lists.c2pa', // derived from trust/meta.json, not fixture bytes; covered by trust-snapshot unit test
-];
+// minimal — every entry must be justified here. The trust block needs no
+// entries: normalizeTrustMetadata masks every volatile value in it wherever
+// the block nests (including under uploadMetadata's filename key), and it
+// masks presence-preservingly, so what remains diffable is exactly what the
+// golden must pin — field presence and structure. A subtree exclusion here
+// would hide a dropped sequence_number or a missing list as cleanly as the
+// volatile value it was meant to forgive.
+const VOLATILE = [];
 
 const TRUST_METADATA_PLACEHOLDER = '<trust-metadata>';
 
@@ -33,17 +29,32 @@ function normalizeTrustBlock(trust) {
     for (const name of ['c2pa', 'tsa']) {
       if (!out.lists[name]) continue;
       out.lists[name] = { ...out.lists[name] };
-      for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) out.lists[name][key] = TRUST_METADATA_PLACEHOLDER;
+      // Mask only properties that exist. Writing the placeholder for an
+      // absent key would fabricate it on both sides of the comparison, so a
+      // response that DROPS the field would diff clean against a golden that
+      // has it — presence and structure are exactly what the golden must pin.
+      for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) {
+        if (key in out.lists[name]) out.lists[name][key] = TRUST_METADATA_PLACEHOLDER;
+      }
     }
-    if (out.lists.itl) out.lists.itl = { ...out.lists.itl, fetched_at: TRUST_METADATA_PLACEHOLDER };
+    if (out.lists.itl) {
+      out.lists.itl = { ...out.lists.itl };
+      if ('fetched_at' in out.lists.itl) out.lists.itl.fetched_at = TRUST_METADATA_PLACEHOLDER;
+    }
   }
   for (const key of ['trust_list_snapshot', 'tsa_list_snapshot']) {
     if (key in out && out[key] !== null) out[key] = TRUST_METADATA_PLACEHOLDER;
   }
   if (Array.isArray(out.trust_list_uris)) {
-    out.trust_list_uris = out.trust_list_uris.map((entry) => entry && typeof entry === 'object'
-      ? { ...entry, uri: TRUST_METADATA_PLACEHOLDER, identifier: entry.identifier === null ? null : TRUST_METADATA_PLACEHOLDER }
-      : entry);
+    out.trust_list_uris = out.trust_list_uris.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const masked = { ...entry };
+      if ('uri' in masked) masked.uri = TRUST_METADATA_PLACEHOLDER;
+      // null is a meaningful value (an entry without a content hash) and
+      // stays null; only a present non-null identifier is volatile.
+      if ('identifier' in masked && masked.identifier !== null) masked.identifier = TRUST_METADATA_PLACEHOLDER;
+      return masked;
+    });
   }
   return out;
 }

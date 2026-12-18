@@ -14,9 +14,12 @@ export const EXPECTED_TRUST_CANARY = {
     'chain.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'cloud.jpg': { status: 'trusted', basis: 'interim_trust_list', warnings: [] },
     'gps.jpg': { status: 'no_manifest', basis: null, warnings: [] },
+    'ingredient-related.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'modern-ai.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
+    'signed-gps.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'softbinding.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'watermarked.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
+    'watermarked-stripped.jpg': { status: 'no_manifest', basis: null, warnings: [] },
     'tampered.jpg': { status: 'invalid', basis: null, warnings: [] },
 };
 

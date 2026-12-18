@@ -24,7 +24,8 @@
 // The wrangler dev process and fixture upstream are killed in finally paths.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,12 +48,21 @@ const RECEIPT_KEYPAIR = await crypto.subtle.generateKey(
 );
 const RECEIPT_PRIVATE_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.privateKey));
 const RECEIPT_PUBLIC_JWK = await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.publicKey);
+const RECEIPT_ISSUER = 'https://contract-receipts.example.test';
 const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 
 // These operationIds define the implemented HTTP surface. Job execution is
 // asynchronous and container-backed, but creation/polling are normal Worker
 // routes and are schema-checked here using the local control plane.
-const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks'];
+// Resolution endpoints are exercised against a seeded registry: the harness
+// writes a manifest object and its binding rows into the local D1/R2 control
+// plane before wrangler starts, so queryByBinding returns a real match and
+// fetchManifest serves real bytes. The seeding uses the same content
+// addressing the ingestion path computes, so the walk validates the read
+// surface exactly as production data exercises it.
+const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks',
+    'queryByBinding', 'fetchManifest', 'resolutionSupportedAlgorithms', 'resolutionStatus', 'resolutionCapabilities',
+    'createRecoveryCheck', 'getRecoveryCheck'];
 
 // Task scope explicitly covers these documented error statuses. 400/500 are
 // documented generically on /verify but are outside the requested matrix.
@@ -212,7 +222,7 @@ function d1(args) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', `RECEIPT_ISSUER:${RECEIPT_ISSUER}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100'], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -356,8 +366,9 @@ function checkSurface() {
 // ------------------------------------------------------------ test bodies --
 
 let contractJobId = null;
+let recoveryJobId = null;
 
-async function validateSuccessResponses(base, keys, upstreamPort) {
+async function validateSuccessResponses(base, keys, upstreamPort, seed) {
     console.log('\n== documented success responses ==');
     const C = readFileSync(join(FIXTURES, 'C.jpg'));
     const upstreamC = `http://127.0.0.1:${upstreamPort}/C.jpg`;
@@ -391,6 +402,22 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         },
         getJob: () => req('GET', `${base}/v1/jobs/${contractJobId || 'job_missing'}`, { key: keys.server.key }),
         getTrustLists: () => req('GET', `${base}/v1/trust-lists`),
+        queryByBinding: () => req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent(seed.alg)}&value=${encodeURIComponent(seed.valueB64)}`),
+        fetchManifest: () => req('GET', `${base}/v1/manifests/${seed.manifestId}`),
+        resolutionSupportedAlgorithms: () => req('GET', `${base}/v1/services/supportedAlgorithms`),
+        resolutionStatus: () => req('GET', `${base}/v1/services/status`),
+        resolutionCapabilities: () => req('GET', `${base}/v1/services/capabilities`),
+        createRecoveryCheck: async () => {
+            const r = await req('POST', `${base}/v1/recovery`, {
+                headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+                body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+            });
+            if (r.json && r.json.job_id) recoveryJobId = r.json.job_id;
+            return r;
+        },
+        getRecoveryCheck: () => req('GET', `${base}/v1/recovery/${recoveryJobId || 'job_missing'}`, {
+            headers: { 'sec-fetch-site': 'same-origin' },
+        }),
         getOpenApi: () => req('GET', `${base}/v1/openapi.json`),
         getJwks: () => req('GET', `${base}/v1/jwks.json`),
     };
@@ -412,8 +439,11 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         const { schema, mediaType } = responseSchema(response, expectedStatus);
         const validator = schema ? validatorForSchema(schema, `${operationId} response ${expectedStatus}`) : null;
         const schemaPass = !validator || (r.json && validator(r.json) === true);
+        // Binary success responses (fetchManifest's application/c2pa bytes)
+        // carry no schema — for those the status and content-type are the
+        // contract, and the byte-exactness assertion lives below.
         row(`${operationId}: ${expectedStatus} success produced and matches schema`,
-            r.status === expectedStatus && !!r.json && schemaPass,
+            r.status === expectedStatus && (!validator || (!!r.json && schemaPass)),
             `status=${r.status} media=${mediaType}${r.json && validator && !validator(r.json) ? ` schema=${schemaErrors(validator)}` : ''}`);
 
         if (operationId === 'verifyAsset' || operationId === 'verifyMini') {
@@ -526,6 +556,7 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
                     && receiptPayload.trust_list_snapshot === receiptResp.json.trust.trust_list_snapshot
                     && receiptPayload.verification_id === receiptResp.json.id
                     && receiptPayload.verification_engine && receiptPayload.verification_engine.name === 'c2pa-wasm'
+                    && receiptPayload.iss === RECEIPT_ISSUER
                     && typeof receiptPayload.verified_at === 'string'
                     && receiptPayload.validation_policy && receiptPayload.validation_policy.trust_profile === 'c2pa_and_itl',
                 receiptPayload ? `result=${receiptPayload.result} engine=${receiptPayload.verification_engine && receiptPayload.verification_engine.name}` : 'no payload');
@@ -580,6 +611,137 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
                 `status=${receiptMini.status}`);
         }
     }
+
+    // Resolution registry semantic assertions — the seeded entry must be
+    // the one the query returns, and the fetch must serve the exact seeded
+    // bytes. These re-drive the two requests rather than threading results
+    // out of the walk loop.
+    const qres = await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent(seed.alg)}&value=${encodeURIComponent(seed.valueB64)}`);
+    const hit = qres.json && Array.isArray(qres.json.matches) && qres.json.matches[0];
+    row('queryByBinding: seeded binding resolves to its manifest id',
+        !!hit && hit.manifestId === seed.manifestId,
+        `matches=${qres.json ? JSON.stringify(qres.json.matches).slice(0, 120) : '<none>'}`);
+    const fres = await req('GET', `${base}/v1/manifests/${seed.manifestId}`);
+    row('fetchManifest: serves the exact indexed bytes as application/c2pa',
+        fres.status === 200 && fres.text === seed.storeText
+            && (fres.headers.get('content-type') || '').startsWith('application/c2pa'),
+        `status=${fres.status} type=${fres.headers.get('content-type')} bytes-match=${fres.text === seed.storeText}`);
+    const missing = await req('GET', `${base}/v1/manifests/${'0'.repeat(64)}`);
+    row('fetchManifest: unknown manifest id is a problem+json 404',
+        missing.status === 404, `status=${missing.status}`);
+
+    // Discovery advertises the canonical service origin, never the request
+    // origin: under wrangler dev the request arrives at a loopback origin,
+    // and clients that trust discovery must still be sent to the configured
+    // canonical endpoint — an alias or scheme mismatch must not redirect the
+    // ecosystem's resolution traffic.
+    const disco = await req('GET', `${base}/.well-known/c2pa-soft-binding-resolution`);
+    const endpoint = disco.json && disco.json.apiEndpoint;
+    row('discovery: apiEndpoint is the configured canonical origin, not the request origin',
+        disco.status === 200 && typeof endpoint === 'string' && endpoint.endsWith('/v1')
+            && !endpoint.includes('127.0.0.1') && !endpoint.includes('localhost'),
+        `status=${disco.status} apiEndpoint=${endpoint}`);
+
+    // ---- free recovery lane semantics (Phase 7) ----
+    // Byte-mode creation: raw image bytes stream through the worker into the
+    // job's object and the row enters the pipeline exactly like a keyed
+    // direct-upload job. Execution remains production-only; creation is the
+    // contract surface.
+    const byteJob = await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'image/jpeg', 'sec-fetch-site': 'same-origin' },
+        body: Buffer.concat([readFileSync(join(FIXTURES, 'A.jpg')).subarray(0, 50000)]),
+    });
+    row('createRecoveryCheck: byte-mode creation accepted with schema-valid JobCreated',
+        byteJob.status === 202 && byteJob.json && typeof byteJob.json.job_id === 'string',
+        `status=${byteJob.status} job=${byteJob.json && byteJob.json.job_id}`);
+
+    // Ownership scoping: a keyed user's job must be invisible through the
+    // free lane — the endpoint serves only rows owned by the synthetic key.
+    if (contractJobId) {
+        const scoped = await req('GET', `${base}/v1/recovery/${contractJobId}`, {
+            headers: { 'sec-fetch-site': 'same-origin' },
+        });
+        row('getRecoveryCheck: keyed-user job is 404 through the free lane',
+            scoped.status === 404 && scoped.json && scoped.json.code === 'job_not_found',
+            `status=${scoped.status} code=${scoped.json && scoped.json.code}`);
+    }
+
+    // The free url-mode job is owned by the synthetic free key — proving the
+    // pipeline inheritance (metering, indexing, recovery) applies to it.
+    if (recoveryJobId) {
+        const ownerRows = spawnSync(WRANGLER, ['d1', 'execute', 'c2pa-verify-api', '--local', '--json', '--command',
+            `SELECT key_id, status FROM jobs WHERE job_id = '${recoveryJobId}'`], { cwd: API_DIR, encoding: 'utf8' });
+        let owner = null;
+        try {
+            const parsed = JSON.parse(ownerRows.stdout);
+            owner = parsed && parsed[0] && parsed[0].results && parsed[0].results[0];
+        } catch { }
+        row('createRecoveryCheck: free job is owned by the synthetic free key',
+            !!owner && owner.key_id === 'free_recovery_lane',
+            `key_id=${owner && owner.key_id}`);
+    }
+
+    // Global budget exhaustion is independent of the per-IP allowance: seed
+    // the global row at the harness cap (100) with a clean per-IP slate and
+    // the next creation must be rejected as budget — not allowance — spent.
+    const todaySem = new Date().toISOString().slice(0, 10);
+    d1(['--command', `DELETE FROM free_recovery_counters`]);
+    d1(['--command', `INSERT INTO free_recovery_counters (day, key, count) VALUES ('${todaySem}', 'global', 100)`]);
+    const budgetHit = await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+    });
+    row('createRecoveryCheck: global budget exhaustion is free_budget_exhausted',
+        budgetHit.status === 429 && budgetHit.json && budgetHit.json.code === 'free_budget_exhausted',
+        `status=${budgetHit.status} code=${budgetHit.json && budgetHit.json.code}`);
+    d1(['--command', 'DELETE FROM free_recovery_counters']);
+
+    // F1 accounting regression, in the exact shape of the review evidence:
+    // one admitted request, then refusals — the global counter must reflect
+    // only the admission. Before the fix each per-IP refusal silently
+    // consumed a global slot, so one retrying client could burn the lane's
+    // whole day with zero jobs created. The sequence is self-contained:
+    // admit one (global 1), cap the caller's ip row, fire refusals, and
+    // assert the global counter never moved again.
+    const admit = await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+    });
+    const f1KeyRows = spawnSync(WRANGLER, ['d1', 'execute', 'c2pa-verify-api', '--local', '--json', '--command',
+        `SELECT key FROM free_recovery_counters WHERE day = '${todaySem}' AND key LIKE 'ip:%'`], { cwd: API_DIR, encoding: 'utf8' });
+    let f1IpKey = null;
+    try {
+        const parsed = JSON.parse(f1KeyRows.stdout);
+        f1IpKey = parsed && parsed[0] && parsed[0].results && parsed[0].results[0] && parsed[0].results[0].key;
+    } catch { }
+    if (admit.status === 202 && f1IpKey) {
+        d1(['--command', `UPDATE free_recovery_counters SET count = 50 WHERE day = '${todaySem}' AND key = '${f1IpKey}'`]);
+        for (let i = 0; i < 3; i++) {
+            const refused = await req('POST', `${base}/v1/recovery`, {
+                headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+                body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+            });
+            if (refused.status !== 429 || !refused.json || refused.json.code !== 'free_allowance_exhausted') {
+                row('createRecoveryCheck: seeded per-IP cap produces free_allowance_exhausted', false,
+                    `status=${refused.status} code=${refused.json && refused.json.code}`);
+                break;
+            }
+        }
+        const globalRows = spawnSync(WRANGLER, ['d1', 'execute', 'c2pa-verify-api', '--local', '--json', '--command',
+            `SELECT count FROM free_recovery_counters WHERE day = '${todaySem}' AND key = 'global'`], { cwd: API_DIR, encoding: 'utf8' });
+        let globalCount = null;
+        try {
+            const parsed = JSON.parse(globalRows.stdout);
+            globalCount = parsed && parsed[0] && parsed[0].results && parsed[0].results[0] && parsed[0].results[0].count;
+        } catch { }
+        row('createRecoveryCheck: per-IP refusals do not consume the global budget',
+            Number(globalCount) === 1,
+            `global counter after 1 admission + 3 per-IP refusals: ${globalCount} (must be 1)`);
+    } else {
+        row('createRecoveryCheck: per-IP refusals do not consume the global budget', false,
+            `setup failed — admit status=${admit.status} ip row=${f1IpKey}`);
+    }
+    d1(['--command', 'DELETE FROM free_recovery_counters']);
 }
 
 async function reproduceErrors(base, keys, upstreamPort) {
@@ -626,6 +788,57 @@ async function reproduceErrors(base, keys, upstreamPort) {
         body: 'hello',
     }));
 
+    // ---- free recovery lane (Phase 7) ----
+    // 403 forbidden — no first-party fetch metadata at all: the cross-origin
+    // shape every scripted or embedded non-viewer client produces.
+    put('createRecoveryCheck', 403, await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+    }));
+    put('getRecoveryCheck', 403, await req('GET', `${base}/v1/recovery/job_missing`));
+
+    // 413 payload_too_large — byte mode with a declared content-length over
+    // the harness cap (600000 bytes) — rejected before any budget is spent.
+    put('createRecoveryCheck', 413, await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'image/jpeg', 'sec-fetch-site': 'same-origin' },
+        body: Buffer.alloc(600001, 7),
+    }));
+
+    // 415 unsupported_media_type — neither JSON nor image bytes.
+    put('createRecoveryCheck', 415, await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'text/plain', 'sec-fetch-site': 'same-origin' },
+        body: 'hello',
+    }));
+
+    // 422 invalid_request — well-formed JSON missing the required url field.
+    put('createRecoveryCheck', 422, await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({}),
+    }));
+
+    // 429 free_allowance_exhausted — deterministic through the control plane:
+    // the harness vars cap per-IP at 50, so seed today's ip row at the cap
+    // and the next creation trips it. The ip key is discovered from the rows
+    // the success walk created rather than assumed (whatever cf-connecting-ip
+    // is locally, it is constant within the run).
+    const today = new Date().toISOString().slice(0, 10);
+    const keyRows = spawnSync(WRANGLER, ['d1', 'execute', 'c2pa-verify-api', '--local', '--json', '--command',
+        `SELECT key FROM free_recovery_counters WHERE day = '${today}' AND key LIKE 'ip:%'`], { cwd: API_DIR, encoding: 'utf8' });
+    let ipRowKey = null;
+    try {
+        const parsed = JSON.parse(keyRows.stdout);
+        ipRowKey = parsed && parsed[0] && parsed[0].results && parsed[0].results[0] && parsed[0].results[0].key;
+    } catch { }
+    if (ipRowKey) {
+        d1(['--command', `UPDATE free_recovery_counters SET count = 50 WHERE day = '${today}' AND key = '${ipRowKey}'`]);
+    }
+    put('createRecoveryCheck', 429, await req('POST', `${base}/v1/recovery`, {
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ url: `http://127.0.0.1:${upstreamPort}/A.jpg` }),
+    }));
+    // Restore a clean slate so nothing after the error walk inherits exhaustion.
+    d1(['--command', 'DELETE FROM free_recovery_counters']);
+
     // mini 413/415 — same endpoint input failures through the url input path:
     // an upstream asset over the sync cap, and one that is not an image at all.
     put('verifyMini', 413, await req('GET', `${base}/v1/verify/mini?url=${encodeURIComponent(`http://127.0.0.1:${upstreamPort}/too-big.jpg`)}`, { key: keys.server.key }));
@@ -670,6 +883,29 @@ async function reproduceErrors(base, keys, upstreamPort) {
     put('verifyAsset', 429, await req('POST', `${base}/v1/verify`, { key: keys.rate.key }));
     put('createJob', 429, await req('POST', `${base}/v1/jobs`, { key: keys.rate.key, headers: { 'content-type': 'application/json' }, body: '{}' }));
     put('getJob', 429, await req('GET', `${base}/v1/jobs/job_missing`, { key: keys.rate.key }));
+
+    // 429 rate_limited on the public resolution surface — the same 60/minute
+    // budget, keyed on client address rather than API key. Unlike the keyed
+    // warmup there is no fresh address to start from: the success walk's
+    // resolution reads may share the current window, so warmup statuses are
+    // only asserted to be endpoint-healthy (200 or an early limiter 429,
+    // never anything else) — the exhaustion proof is the reproduction rows.
+    // The burst targets services/status (in-memory, cheapest) and every
+    // resolution read must then reject before its handler runs.
+    const pubWarm = [];
+    for (let i = 0; i < 60; i++) {
+        const r = await req('GET', `${base}/v1/services/status`);
+        pubWarm.push(r.status);
+    }
+    const pubCounts = pubWarm.reduce((acc, s) => ({ ...acc, [s]: (acc[s] || 0) + 1 }), {});
+    row('public rate-limit warmup responses are endpoint-healthy throughout',
+        pubWarm.every((s) => s === 200 || s === 429),
+        `status distribution=${JSON.stringify(pubCounts)}`);
+    put('resolutionStatus', 429, await req('GET', `${base}/v1/services/status`));
+    put('resolutionCapabilities', 429, await req('GET', `${base}/v1/services/capabilities`));
+    put('resolutionSupportedAlgorithms', 429, await req('GET', `${base}/v1/services/supportedAlgorithms`));
+    put('queryByBinding', 429, await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent('com.adobe.trustmark.Q')}&value=${encodeURIComponent('AAAA')}`));
+    put('fetchManifest', 429, await req('GET', `${base}/v1/manifests/${'0'.repeat(64)}`));
 
     return reproductions;
 }
@@ -753,6 +989,44 @@ async function checkUndocumentedRoutes(base, key) {
     }
 }
 
+// Seed the resolution registry in the local control plane: one manifest
+// object in the local R2 bucket plus its D1 rows, content-addressed exactly
+// as indexManifestStore computes it. The store bytes are ASCII so the
+// byte-exactness assertion can compare response text losslessly.
+function seedResolutionRegistry(apiDir) {
+    const wrangler = join(ROOT, 'node_modules/.bin/wrangler');
+    const storeText = 'contract-test manifest store bytes — stand-in JUMBF payload';
+    const storeBytes = Buffer.from(storeText, 'utf8');
+    const manifestId = createHash('sha256').update(storeBytes).digest('hex');
+    const objectKey = `manifests/${manifestId}.jumbf`;
+    const alg = 'com.adobe.trustmark.Q';
+    const valueBytes = Buffer.from('contract-test-binding-value', 'utf8');
+    const valueB64 = valueBytes.toString('base64');
+
+    const tmp = join(apiDir, `.contract-seed-${process.pid}.bin`);
+    writeFileSync(tmp, storeBytes);
+    const put = spawnSync(wrangler, ['r2', 'object', 'put', `c2pa-verify-manifests/${objectKey}`, '--file', tmp, '--local'], {
+        cwd: apiDir, encoding: 'utf8',
+    });
+    try { unlinkSync(tmp); } catch { }
+    if (put.status !== 0) throw new Error(`r2 seed failed: ${put.stdout}\n${put.stderr}`);
+
+    // INSERT OR IGNORE throughout: the seed is deterministic and the local
+    // control-plane state persists across runs — exactly like production,
+    // where re-indexing identical bytes is a no-op by content addressing.
+    const sql = `INSERT OR IGNORE INTO sb_manifests (manifest_id, object_key, store_bytes, active_label, instance_id, claim_generator, signer_cn, signed_at, validation_state, trust_basis, first_seen_at, last_seen_at)
+        VALUES ('${manifestId}', '${objectKey}', ${storeBytes.length}, NULL, NULL, 'contract-test/1.0', 'Contract Test Signer', NULL, 'Valid', 'none', datetime('now'), datetime('now'));
+        INSERT OR IGNORE INTO sb_bindings (alg, value_b64, manifest_id, created_at) VALUES ('${alg}', '${valueB64}', '${manifestId}', datetime('now'));`;
+    const sqlFile = join(apiDir, `.contract-seed-${process.pid}.sql`);
+    writeFileSync(sqlFile, sql);
+    const res = spawnSync(wrangler, ['d1', 'execute', 'c2pa-verify-api', '--local', '--file', sqlFile], {
+        cwd: apiDir, encoding: 'utf8',
+    });
+    try { unlinkSync(sqlFile); } catch { }
+    if (res.status !== 0) throw new Error(`d1 seed failed: ${res.stdout}\n${res.stderr}`);
+    return { manifestId, objectKey, alg, valueB64, storeText };
+}
+
 // ------------------------------------------------------------------- main --
 
 async function main() {
@@ -766,6 +1040,13 @@ async function main() {
     const rate = keyctl(['create', '--name', 'contract-rate', '--type', 'server', '--tier', 'sync_async']);
     const keys = { server, revoked, rate };
     console.log('  keys seeded (server/revoked/rate)');
+    const seed = seedResolutionRegistry(API_DIR);
+    console.log(`  registry seeded (manifest ${seed.manifestId.slice(0, 12)}…)`);
+    // Free-lane counters are day-keyed and local D1 persists between runs —
+    // without a reset, a second same-day run inherits the first run's
+    // consumption and the budget assertions stop being deterministic.
+    d1(['--command', 'DELETE FROM free_recovery_counters']);
+    console.log('  free recovery counters reset');
 
     const apiPort = await freePort();
     const upstreamPort = await freePort();
@@ -784,7 +1065,7 @@ async function main() {
 
     try {
         await waitHealth(child, base);
-        await validateSuccessResponses(base, keys, upstreamPort);
+        await validateSuccessResponses(base, keys, upstreamPort, seed);
         const reproductions = await reproduceErrors(base, keys, upstreamPort);
         await validateErrorContract(reproductions);
         await checkUndocumentedRoutes(base, server.key);

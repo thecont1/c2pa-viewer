@@ -137,9 +137,17 @@ thumbprint of the public key, so rotation is self-describing.
 
 - Key management: generate with `bun scripts/keygen-receipt.mjs`, set the
   private JWK as the `RECEIPT_SIGNING_KEY` secret (`wrangler secret put` for
-  production; `api/.dev.vars` locally). Deployments without the key answer
+  production; `api/.dev.vars` locally). `iss` defaults to
+  `https://c2pa.creds.im`; any deployment on another origin must set
+  `RECEIPT_ISSUER` to its absolute HTTPS origin (loopback HTTP is accepted
+  only for local development). Deployments without the key answer
   `invalid_request` when a receipt is requested and 404 the JWKS route —
   silent omission is never acceptable for evidence-grade output.
+- Configuration validation: Workers cannot see secrets in a deploy-time hook,
+  so the first request each isolate serves validates the issuer and signing
+  key before routing — including `/health`. A malformed key or issuer therefore
+  makes the deployment unhealthy instead of degrading into per-request receipt
+  failures.
 - `result` inside the receipt is the verdict enum, not the full VerifyResult:
   a receipt is evidence of the verdict, and a 50 KB JWS payload would be
   useless. Correlation with the full result happens through
@@ -180,6 +188,8 @@ declared block values. The verdict is the correlation, never the extraction:
 - `unsupported_variant` — `com.adobe.trustmark.F` is in the C2PA algorithm
   list but has no published models anywhere; honest coverage gap.
 - `decoder_unavailable` / `undecodable_asset` — degraded, not fatal.
+- `not_checked` — input decode safety limits deliberately prevented the
+  check. Like every incomplete state, it is never evidence of absence.
 
 This design is dictated by a measured fact (TM2 benchmark gate,
 `spikes/trustmark`): TrustMark extraction is error-correction-tolerant and
@@ -193,10 +203,15 @@ browser workload); this is a documented engine-capability divergence, like
 crJSON.
 
 Operational bounds (TM1/TM2 measured, M-series reference): decode-only
-sessions lazy-load per variant behind a global lock, input is downscaled
-past 2048px longest side (the watermark survives aggressive resize by
-design — inference is a fixed 256×256 tensor either way), and intra-op
-threads are capped at 2. Steady-state container RSS with one variant
+sessions lazy-load per variant behind a global lock. Input decode itself is
+dimension- and allocation-bounded (4096px longest input side, 128 MiB
+allocation ceiling); inputs outside those bounds report `not_checked`
+rather than decoding at full resolution or masquerading as absent
+watermarks. Accepted input is then downscaled when its longest side exceeds
+2048px (the watermark survives aggressive resize by design — inference is a fixed
+256×256 tensor either way), and pixel decode is serialized behind the same
+lock as inference so concurrent jobs cannot multiply bounded decode buffers.
+Intra-op threads are capped at 2. Steady-state container RSS with one variant
 resident: ~310 MB; detection adds ~100 ms per declared asset. Decoder
 models are pinned by sha256 and fetched serially (parallel curl truncates
 the CDN responses) — `scripts/fetch-trustmark-models.sh` locally, the same
@@ -221,6 +236,201 @@ flat per job: detection is data-dependent and small (~100 ms) relative to
 job cost, so a conditional charge cannot be pre-computed at submission;
 the consumer emits a structured `durability_detection` log per job for
 cost attribution instead.
+
+### Soft Binding resolution and stripped-manifest recovery
+
+Phase 6 builds the recovery half of the durability story. The threat model:
+a platform re-save or screenshot destroys the embedded manifest while the
+watermark survives in the pixels — and a bare "no credentials" verdict then
+loses provenance that was honestly signed. The C2PA 2.5 spec's answer is
+the Soft Binding Resolution API (Decoupled.html): a manifest repository
+where watermark/fingerprint payload values resolve to stored manifest
+stores. The decoded bits are never evidence — they are a lookup key, which
+is exactly how the TM2 noise floor (~5% coincidental extraction) is
+neutralized: a false-positive decode resolves to nothing, and anything it
+could collide with is validated cryptographically before use.
+
+**6.1 — Resolution API surface.** The worker implements the spec-shaped
+repository endpoints:
+
+- `GET /v1/matches/byBinding?alg=…&value=…` — spec query; `value` is the
+  base64 binding value verbatim. Zero or more `matches` is success; each
+  match carries only `manifestId` (omitted `endpoint` means "this same
+  service", per spec). Lookup is exact string equality over stored base64 —
+  no decoding ambiguity anywhere in the path.
+- `GET /v1/manifests/{manifestId}` — spec fetch, unauthenticated per spec:
+  serves the raw JUMBF manifest store bytes as `application/c2pa`,
+  immutable and cache-forever (content-addressed). Bytes are exactly what
+  was embedded at index time — consumers validate them with
+  `Reader::with_manifest_data_and_stream` against the asset in hand.
+- `GET /v1/services/{capabilities,status,supportedAlgorithms}` — spec
+  service discovery. Supported algorithms are data-driven (the distinct
+  indexed algs), not a fixed list, because the registry is
+  algorithm-agnostic storage.
+- `/.well-known/c2pa-soft-binding-resolution` — RFC 8615 discovery.
+
+Storage: `sb_manifests`/`sb_bindings` in D1 (migration 0011) plus the
+`c2pa-verify-manifests` R2 bucket for store bytes. `manifest_id` is the
+sha256 of the store bytes — deterministic content addressing makes
+re-indexing idempotent and independently signed copies of one manifest
+coalesce. The binding primary key deliberately allows several manifests
+per binding value: collisions and registry poisoning produce noise
+candidates, never forgery, because resolution consumers validate every
+candidate themselves.
+
+Retention model — permanent, public, verbatim, and deliberately so.
+Stripping can happen at any point in an asset's distribution life, so the
+registry is the archive of record: no TTL, no deletion path, and public
+read by content hash. The stored bytes are the signed manifest store
+verbatim — redaction inside a signed blob would invalidate its signature —
+which means everything the publisher signed into the manifest, metadata
+assertions included (EXIF coordinates are the sharp edge), becomes
+publicly retrievable forever once verified here. `strip_gps` is strictly a
+response control: it redacts what a verification response carries and does
+not — cryptographically cannot — redact the archived store. This trade-off
+is documented at the write surface (`verifyAsset`) and both read surfaces
+so publishers encounter it before the archive does.
+
+**6.2 — Indexing at verification time.** The registry's value scales with
+coverage, so verification doubles as indexing:
+
+- Container emission: when the signed record declares soft-binding
+  assertions (any algorithm — the registry stores what it cannot decode),
+  the container extracts the embedded manifest store bytes verbatim with
+  `c2pa::jumbf_io::load_jumbf_from_memory` plus the declared block values
+  in normalized base64, emitted as an internal `registry` section of the
+  analysis. Verbatim bytes are the point: they are exactly what a recovery
+  consumer validates later, and what the content address is computed over.
+  The parity harness goldens a sha256 digest of the extracted store rather
+  than the bulk bytes.
+- Indexing policy (worker-side, single point of truth): index exactly when
+  `claimSignature.validated` appears in the analysis validation successes.
+  The declarations are then authentically signed evidence whatever the
+  asset-binding state — a tampered asset does not poison the registry,
+  because the original watermark declaration is still the correct lookup
+  key for the original pixels. An invalid claim signature means the
+  declarations themselves are unattested noise and nothing enters.
+- Jobs lane ingests directly from the container analysis before result
+  projection; failure degrades to a logged skip, never a failed job.
+- Sync lane cannot extract store bytes (the wasm engine exposes only JSON),
+  so it hands off: assets whose result declares soft bindings are written
+  transiently to the jobs bucket under `indexing/` and re-analyzed by the
+  container purely for ingestion; the object is deleted on every terminal
+  outcome. This is a data-handling change for the sync lane and is
+  documented as such in the OpenAPI `verifyAsset` description — bytes that
+  previously never persisted anywhere now persist for seconds-to-minutes
+  in the same trust domain and retention model job uploads already use.
+- Indexing is idempotent by construction (content addressing +
+  `INSERT OR IGNORE`), so repeated verification of one asset converges to
+  zero marginal storage; the repeat cost is container compute only, bounded
+  by per-key metering and rate limits.
+
+Contract coverage: the harness seeds the local D1/R2 control plane with a
+content-addressed manifest and exercises the complete read surface —
+seeded lookup resolving to its manifest id, byte-exact `application/c2pa`
+fetch, and 404 grading — and `scripts/resolution-test.mjs` unit-tests the
+ingestion logic (content addressing, idempotency, the validation gate,
+fail-safe degradation) against duck-typed D1/R2 fakes. The queue-handoff
+wiring itself is production-only testable, like the rest of the jobs
+pipeline.
+
+**6.3 — Recovery: decode, resolve, validate.** The payoff flow, for assets
+carrying no embedded manifest (exactly the stripping population):
+
+- The container runs an undeclared decode sweep over every TrustMark
+  variant with published models. This is the one legitimate use of
+  declaration-free extraction, and its output is explicitly never evidence:
+  `recovery_decode` candidates are lookup-key material for registry
+  resolution, in the spec's own framing. The BCH schema is inferred from
+  the payload length (the capacities 40/61/68/75 are all distinct), and
+  candidates carry ready-to-use base64 lookup values in Adobe's reference
+  encoding — ASCII `<VERSION>*<bits>`, byte-identical to what conforming
+  signers declare and the registry indexes. BCH_SUPER signpost payloads are
+  type-discovery metadata (they name a watermark technology, not an asset)
+  and are never lookup keys. Sweep cost measured locally: ~250 ms wall for
+  clean images, rejection-dominated; all four decoder variants resident
+  pushes steady-state container RSS to ~835 MB, inside the standard-1
+  instance budget (4 GiB).
+- Orchestration lives in the JobRunner durable object — the only place
+  that owns both the live container and the registry bindings (the
+  container itself runs `enableInternet: false`). For each lookup value
+  the runner queries `sb_bindings`, fetches candidate stores from the
+  registry bucket, and has the same container validate each against the
+  asset bytes through a new internal `/validate-sidecar` endpoint (framed
+  length-prefixed body; the asset streams, never buffers, in the DO).
+  Bounds: at most 8 lookup pairs, 5 distinct manifests, 3 full sidecar
+  validations per job.
+- Sidecar validation is c2pa-rs's `Reader::with_manifest_data_and_stream`
+  — the recovered store drives the normal analysis pipeline, so the
+  validation report is the full standard extraction. Soundness is
+  conjunctive: the claim signature must validate AND the watermark must
+  corroborate a whole-image binding to this asset (the sidecar analysis
+  re-runs durability correlation scope-aware — a region-scoped declaration
+  never compares whole-image payloads, so its registry match cannot grade
+  recovered). The asset hard binding is EXPECTED to fail for transformed
+  media (recompression is precisely what destroys embedded manifests), so
+  `assertion.dataHash.mismatch` is evidence detail describing the
+  transformation, never a gate. Proven end-to-end locally:
+  the stripped-and-recompressed copy of `fixtures/watermarked.jpg` decodes
+  to a lookup value byte-identical to the indexed declaration, and the
+  recovered store validates with a sound claim signature, a mismatched
+  hard binding (correct — the pixels were recompressed), and a `matched`
+  durability correlation that closes the evidence loop.
+- Attribution under collision: watermark payload bits are copyable — any
+  signer can declare a block value read out of someone else's watermark,
+  and such a colliding declaration validates exactly as well as the
+  genuine record. The runner therefore ranks sound candidates rather
+  than taking the first: a candidate whose hard binding still matches
+  the asset bytes outranks claim-signature-only evidence (byte-identical
+  pixels are the one property a copied declaration cannot reproduce), and
+  ties preserve consideration order, which the registry lookup fixes
+  earliest-seen-first within each binding — for the colliding-declaration
+  case (one binding, several manifests) that is precisely registration
+  order, which the collider cannot backdate. Every validated candidate is reported in
+  `candidates_validated` with its binding state: when more than one
+  record validates, the attribution is a ranked preference, never a
+  proof, and consumers can see the whole field.
+- Verdict taxonomy: `recovered` (a registry candidate is cryptographically
+  sound), `resolved_unvalidated` (candidates exist but none validates —
+  noise, collision, or poisoning, never evidence), `unresolved` (a payload
+  decoded but nothing in this registry declares it — honest negative with
+  the noise floor acknowledged in the detail text), `no_lookup_keys`.
+  The runner attaches the verdict to the analysis; 6.4 surfaces it.
+
+**6.4 — Surface.** `VerifyResult.recovery` is required-nullable in the
+strict schema, mirroring durability: null whenever recovery was not
+attempted (signed asset, nothing decoded, or the sync lane — which never
+decodes). When a candidate validates, the recovered manifest's analysis is
+projected recursively through the same `toApiResult` — consumers parse
+exactly one shape, and recursion is structurally capped at one because a
+sidecar-driven analysis never emits recovery of its own. The MCP verdict
+explanation gains a `recovery` reasoning check with the evidence framing
+the taxonomy demands: `recovered` is a pass; everything else is
+not_applicable with the honest narrative — `unresolved` means "very likely
+signed once, record unknown to this registry, or noise", never culpability.
+A `no_manifest` verdict with a recovery rewrites the summary itself:
+stripped-but-recovered is a different world from never-signed. The runner
+orchestration logic lives in `api/src/job-runner-recovery.js` as a pure
+module with no workers-runtime imports — testability-driven, since the
+Durable Object class itself is bound to `cloudflare:workers`.
+
+**6.5 — End-to-end proof.** `fixtures/watermarked-stripped.jpg` is the
+fixture watermarked.jpg put through exactly the attack the phase exists
+for: pixel recompression that destroys every metadata byte (no JUMBF, no
+c2pa string anywhere in the file). `scripts/recovery-e2e-test.mjs` (manual
+gate against the live local container, alongside parity-container) drives
+the complete chain through real implementations at every seam — ingestion,
+registry lookup, orchestration, sidecar validation — with only the D1/R2
+platform bindings faked in memory:
+
+1. the original verifies and indexes through the real ingestion logic;
+2. the stripped copy decodes to a lookup key byte-identical to the indexed
+   declaration;
+3. the real orchestration recovers exactly the content-addressed original
+   manifest, claim signature validated, hard-binding mismatch present as
+   expected-transformation detail, full original provenance intact;
+4. negative controls: an unwatermarked unsigned image yields no candidates
+   at all, and an unknown watermark grades honest `unresolved`.
 
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
@@ -252,6 +462,68 @@ set the headline; they surface under `inferred_hints` with basis `heuristic`.
   never metered; reset at the UTC month boundary.
 - Webhooks: HMAC-signed, at-least-once delivery, retried after non-2xx,
   transport errors or timeout, up to four attempts — deduplicate by `job_id`.
+
+### The access boundary — free social service vs paid verification (Phase 7)
+
+Phase 6 made stripped-manifest recovery real, and recovery is container
+compute — real money per invocation. An ungated recovery path is an open
+wallet, so the access boundary is designed around what each capability
+costs, not around artificial scarcity:
+
+**Free forever — the social service.** Client-side verification in the
+browser viewer (wasm in the user's own browser) costs the operator
+nothing per verification and is unlimited: file upload or `?uri=` sharing
+links, no key, no account. For the majority of credentialed content —
+camera-signed captures, AI generations carrying credentials — this is the
+*complete* product, not a demo. Sharing links are the viral vetting
+mechanism and stay open to the public internet exactly as before.
+
+**Free but bounded — recovery as a public good.** Distinguishing
+"never signed" from "stripped downstream" is the question travelled
+images (messaging apps, social platforms) pose most often, and answering
+it is compute-expensive. The free lane exists so the social service
+covers that case too — but it is budgeted, not unlimited:
+
+- `POST /v1/recovery` — unauthenticated, same-origin browser only. Accepts
+  a URL or a small direct upload (cap `FREE_RECOVERY_MAX_BYTES`, default
+  10 MiB — travelled social images are typically under 2 MiB). Creates a
+  standard async job owned by a synthetic internal key row, so the entire
+  jobs pipeline — verification, indexing, recovery, result projection —
+  applies unchanged, and free-lane verifications of signed assets feed
+  the manifest registry like any other.
+- `GET /v1/recovery/:job_id` — polls the job, restricted to rows owned by
+  the synthetic free key so the endpoint can never proxy paying users'
+  jobs (job ids are unguessable regardless).
+- Two daily counters gate creation, both tunable as wrangler vars:
+  `FREE_RECOVERY_PER_IP` (default 10/day, keyed by SHA-256 of the client
+  IP — raw addresses are never stored) and `FREE_RECOVERY_GLOBAL`
+  (default 200/day — the absolute wallet backstop: no matter how
+  distributed an attack is, free container time per day is hard-capped).
+  Counters live in D1 (`free_recovery_counters`), keyed by UTC day; the
+  slight check-then-increment race is accepted because overrun costs a
+  few free jobs, never unbounded spend. The synthetic key's own monthly
+  quota is a second backstop behind the daily counters.
+- No CORS headers are emitted and same-origin fetch metadata is required,
+  so the endpoint is unusable cross-origin from browsers; scripted abuse
+  with forged headers is bounded by the global counter, which is the
+  layer that actually protects the budget.
+
+**Paid — what money buys.** The value proposition is structural, not
+cosmetic: volume (thousands of programmatic verifications a month against
+the free lane's handful a day), programmatic REST/MCP integration into
+newsroom and fact-checking pipelines, recovery *at scale* rather than as
+a taste, embeds on the customer's own properties, signed receipts,
+webhook-driven bulk async jobs, and isolation from the free daily budget.
+
+**Proxy vetting.** `/api/img` exists for exactly one legitimate consumer:
+the first-party viewer falling back when a remote image host does not
+send CORS headers. The embed lane never uses it (embeds verify
+server-side through the keyed API). The proxy therefore requires
+`Sec-Fetch-Site: same-origin` or a same-host Referer, rejecting
+everything else with 403 — browser-set fetch metadata cannot be forged by
+a mass-embedding third-party site, which is the leeching vector that
+matters. Residual scripted abuse is capped per request by the existing
+80 MiB size limit and is not a compute cost.
 
 ## File Structure
 ```

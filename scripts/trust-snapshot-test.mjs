@@ -61,6 +61,9 @@ const freezeWarning = {
 };
 assert.deepEqual(itlFreezeWarnings('interim_trust_list', '2026-01-01T00:00:00+00:00'), [freezeWarning]);
 assert.deepEqual(itlFreezeWarnings('interim_trust_list', '2026-01-06T10:48:19+00:00'), [{ ...freezeWarning, signed_at: '2026-01-06T10:48:19+00:00' }]);
+assert.deepEqual(itlFreezeWarnings('interim_trust_list', '2026-01-06 10:48:19+00:00'), [{ ...freezeWarning, signed_at: '2026-01-06 10:48:19+00:00' }]);
+assert.deepEqual(itlFreezeWarnings('interim_trust_list', '2026-01-06t10:48:19+00:00'), [{ ...freezeWarning, signed_at: '2026-01-06t10:48:19+00:00' }]);
+assert.deepEqual(itlFreezeWarnings('interim_trust_list', '2026-01-06T10:48:19z'), [{ ...freezeWarning, signed_at: '2026-01-06T10:48:19z' }]);
 assert.deepEqual(itlFreezeWarnings('interim_trust_list', '2025-12-31T23:59:59+00:00'), []);
 assert.deepEqual(itlFreezeWarnings('interim_trust_list', null), []);
 assert.deepEqual(itlFreezeWarnings('interim_trust_list', 'not-a-date'), []);

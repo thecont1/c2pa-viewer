@@ -301,6 +301,8 @@ export async function uploadMetadata(file) {
         ai_disclosure: c2pa.ai_disclosure ?? null,
         linked_resources: c2pa.linked_resources ?? null,
         identity: c2pa.identity ?? null,
+        revocation: c2pa.revocation ?? null,
+        conforming_product: c2pa.conforming_product ?? null,
         chain: c2pa.chain || [],
         trust: c2pa.trust ?? null,
         author_info: c2pa.c2pa_data ? c2pa.author_info : {},

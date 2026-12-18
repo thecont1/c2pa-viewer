@@ -96,6 +96,59 @@ check('scalar and map forms parse', bounded
 check('range key order is stable', JSON.stringify(Object.keys(bounded.ranges[0])) === JSON.stringify(['label', 'start', 'start_type', 'end', 'end_type']));
 check('no bounded times yields null', extractBoundedTimes({ active_manifest: 'm', manifests: { m: { assertions: [] } } }) === null);
 check('missing manifest yields null', extractBoundedTimes({}) === null);
+
+// A present-but-unrecognized timeStampType is NOT absolute — the spec default
+// applies only to omitted types. The invalid endpoint is omitted while a
+// valid endpoint on the same assertion survives.
+const invalidType = extractBoundedTimes({
+    active_manifest: 'm',
+    manifests: {
+        m: {
+            assertions: [{
+                label: 'c2pa.actions.v2',
+                data: {
+                    metadata: {
+                        processStart: { value: '2026-03-03T14:00:00Z', timeStampType: 'lowerbound' },
+                        processEnd: { value: '2026-03-03T14:30:00Z', timeStampType: 'upperBound' },
+                    },
+                },
+            }],
+        },
+    },
+});
+check('unrecognized timestamp type is never published as absolute', invalidType
+    && invalidType.ranges.length === 1
+    && invalidType.ranges[0].start === null
+    && invalidType.ranges[0].start_type === null, JSON.stringify(invalidType && invalidType.ranges[0]));
+check('valid endpoint survives a sibling invalid endpoint', invalidType
+    && invalidType.ranges[0].end === '2026-03-03T14:30:00Z'
+    && invalidType.ranges[0].end_type === 'upperBound');
+const explicitAbsolute = extractBoundedTimes({
+    active_manifest: 'm',
+    manifests: {
+        m: {
+            assertions: [{
+                label: 'x',
+                data: { metadata: { processStart: { value: '2026-03-03T14:00:00Z', timeStampType: 'absolute' } } },
+            }],
+        },
+    },
+});
+check('explicitly absolute type parses as absolute', explicitAbsolute
+    && explicitAbsolute.ranges[0].start_type === 'absolute');
+const omittedType = extractBoundedTimes({
+    active_manifest: 'm',
+    manifests: {
+        m: {
+            assertions: [{
+                label: 'x',
+                data: { metadata: { processStart: { value: '2026-03-03T14:00:00Z' } } },
+            }],
+        },
+    },
+});
+check('omitted type defaults to absolute', omittedType
+    && omittedType.ranges[0].start_type === 'absolute');
 const partial = extractBoundedTimes({
     active_manifest: 'm',
     manifests: { m: { assertions: [{ label: 'x', data: { metadata: { processStart: '2026-01-01T00:00:00Z' } } }] } },

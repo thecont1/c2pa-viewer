@@ -272,7 +272,86 @@ function durabilityCheck(ex) {
     const chk = durabilityCheck(explainVerdict(r));
     check('unsupported variant alone → not_checked not fail', chk.outcome === 'not_checked', chk.detail.slice(0, 60));
 }
+{
+    const r = baseResult();
+    r.durability = {
+        bindings: [{ alg: 'com.adobe.trustmark.Q', detection: 'not_checked', detail: 'image dimensions exceed the input safety cap' }],
+        detector: { name: 'trustmark', version: '0.5.0', mode: 'decode-only' },
+    };
+    const chk = durabilityCheck(explainVerdict(r));
+    check('deliberate not_checked durability → not_checked never fail', chk.outcome === 'not_checked' && chk.evidence[0].code === 'durability.not_checked');
+}
 
+// — recovery resolution reasoning —
+function recoveryCheck(ex) {
+    return ex.checks.find((c) => c.check === 'recovery');
+}
+{
+    const r = baseResult();
+    r.status = 'no_manifest';
+    r.recovery = {
+        status: 'recovered',
+        manifest_id: 'a'.repeat(64),
+        alg: 'com.adobe.trustmark.Q',
+        candidates_tested: 1,
+        candidates_validated: [{ manifest_id: 'a'.repeat(64), hard_binding_validated: false, validation: { state: 'Invalid', success_codes: ['claimSignature.validated'] } }],
+        detail: 'x',
+        validation: { state: 'Invalid', success_codes: ['claimSignature.validated'] },
+        recovered_result: null,
+    };
+    const ex = explainVerdict(r);
+    const chk = recoveryCheck(ex);
+    check('recovered → pass', chk.outcome === 'pass', chk.detail.slice(0, 60));
+    check('recovered detail names the mechanism', /watermark in the pixels resolved/.test(chk.detail));
+    check('no_manifest + recovered reframes the summary', /provenance RECOVERED/.test(ex.summary), ex.summary.slice(0, 80));
+}
+{
+    const r = baseResult();
+    r.status = 'no_manifest';
+    r.recovery = {
+        status: 'unresolved',
+        manifest_id: null,
+        alg: null,
+        candidates_tested: 0,
+        candidates_validated: [],
+        detail: 'x',
+        validation: null,
+        recovered_result: null,
+    };
+    const ex = explainVerdict(r);
+    const chk = recoveryCheck(ex);
+    check('unresolved → not_applicable, never fail', chk.outcome === 'not_applicable');
+    // The lookup-key framing: the decode is registry input, the search is
+    // unresolved — and nothing implies a signing history the noise floor
+    // cannot support. The noise caveat is retained either way.
+    check('unresolved detail frames decode as lookup key without implying signing history',
+        /lookup key/.test(chk.detail) && /unresolved/.test(chk.detail) && !/very likely signed/.test(chk.detail));
+    check('unresolved detail retains the noise caveat', /noise/.test(chk.detail));
+    check('unresolved summary carries the nuance without implying signing history',
+        /lookup key/.test(ex.summary) && /noise/.test(ex.summary) && !/very likely signed/.test(ex.summary), ex.summary.slice(0, 90));
+}
+{
+    const r = baseResult();
+    r.status = 'no_manifest';
+    r.recovery = {
+        status: 'resolved_unvalidated',
+        manifest_id: null,
+        alg: null,
+        candidates_tested: 2,
+        candidates_validated: [],
+        detail: 'x',
+        validation: null,
+        recovered_result: null,
+    };
+    const chk = recoveryCheck(explainVerdict(r));
+    check('resolved_unvalidated → not_applicable with noise framing', chk.outcome === 'not_applicable' && /noise, collision, or a poisoned registry entry/.test(chk.detail));
+}
+{
+    const r = baseResult();
+    r.recovery = null;
+    const chk = recoveryCheck(explainVerdict(r));
+    check('null recovery → not_applicable', chk.outcome === 'not_applicable' && /No recovery was attempted/.test(chk.detail));
+}
 
 
 // — review-precision rows: the honesty regressions behind each fix —
@@ -371,6 +450,48 @@ function durabilityCheck(ex) {
     };
     const ex = explainVerdict(r);
     check('invalid credential qualifies the declarations', /unverified claims, not signed evidence/.test(ex.ai_evidence.summary), ex.ai_evidence.summary.slice(-110));
+}
+{
+    // A signing-credential success without failures must not make the
+    // valid_untrusted summary read a missing failures array.
+    const r = baseResult();
+    r.validation.failure = [];
+    r.validation.success.push(entry('signingCredential.ocsp.notRevoked'));
+    const ex = explainVerdict(r);
+    check('passing credential check does not throw in valid_untrusted summary', !!ex && /no trust-list evidence was emitted/.test(ex.summary), ex.summary.slice(0, 100));
+}
+{
+    // A revoked credential is a credential-validity failure, not evidence
+    // about trust-list membership.
+    const r = baseResult();
+    r.validation.failure = [entry('signingCredential.ocsp.revoked')];
+    const ex = explainVerdict(r);
+    check('revoked credential summary does not claim a trust-list miss', !/not on any trust list/.test(ex.summary) && /revoked/.test(ex.summary), ex.summary.slice(0, 110));
+}
+{
+    // Malformed bindings are unevaluable, not proof of modification.
+    const r = baseResult({ status: 'invalid' });
+    r.validation.success = r.validation.success.filter((e) => e.code !== 'assertion.dataHash.match');
+    r.validation.failure.push(entry('assertion.dataHash.malformed'));
+    const ex = explainVerdict(r);
+    check('malformed binding summary does not claim modification', !/modification after signing/.test(ex.summary) && /could not be evaluated/.test(ex.summary), ex.summary.slice(0, 120));
+}
+{
+    // A missing assertion is an incomplete store, not proof of tampering.
+    const r = baseResult({ status: 'invalid' });
+    r.validation.failure.push(entry('assertion.missing'));
+    const ex = explainVerdict(r);
+    check('missing assertion summary does not claim tampering', !/tampered/.test(ex.summary) && /absent from the store/.test(ex.summary), ex.summary.slice(0, 120));
+}
+{
+    // Outside-validity is a certificate-window failure, not damaged bytes.
+    const r = baseResult({ status: 'invalid' });
+    r.validation.success = r.validation.success.filter((e) => e.code !== 'claimSignature.validated');
+    r.validation.failure.push(entry('claimSignature.outsideValidity'));
+    const ex = explainVerdict(r);
+    const chk = ex.checks.find((c) => c.check === 'claim_signature');
+    check('outside-validity detail names certificate window', /validity period|validity window/.test(chk.detail) && !/bytes were altered/.test(chk.detail), chk.detail.slice(0, 110));
+    check('outside-validity invalid summary preserves cause', /outside the credential validity period/.test(ex.summary), ex.summary.slice(0, 120));
 }
 
 console.log(failures ? `\nverdict-explanation: ${failures} FAILURES` : '\nverdict-explanation: all pass');

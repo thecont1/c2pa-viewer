@@ -95,9 +95,10 @@ export function emptyCrjson() {
 
 // ------------------------------------------------------------------- MIME --
 
-// Magic-bytes sniff over the first 12 bytes — the same table core
-// detectFormat uses, but WITHOUT its content-type/extension/default
-// fallbacks, so "inconclusive" is representable.
+// Magic-bytes sniff — the same table core detectFormat uses, but WITHOUT
+// its content-type/extension/default fallbacks, so "inconclusive" is
+// representable. BMFF compatible brands need the same 256-byte sniff window
+// as the core detector.
 function sniffMagic(u8) {
     if (u8[0] === 0xFF && u8[1] === 0xD8) return 'JPEG';
     if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return 'PNG';
@@ -105,6 +106,45 @@ function sniffMagic(u8) {
     if (u8[0] === 0x52 && u8[1] === 0x49 && u8[8] === 0x57 && u8[9] === 0x45) return 'WEBP';
     if ((u8[0] === 0x49 && u8[1] === 0x49 && u8[2] === 0x2A) ||
         (u8[0] === 0x4D && u8[1] === 0x4D && u8[2] === 0x00)) return 'TIFF';
+    const isBrand = (offset, brand) => (
+        u8[offset] === brand.charCodeAt(0) &&
+        u8[offset + 1] === brand.charCodeAt(1) &&
+        u8[offset + 2] === brand.charCodeAt(2) &&
+        u8[offset + 3] === brand.charCodeAt(3)
+    );
+    if (isBrand(4, 'ftyp') && u8.byteLength >= 12) {
+        const size32 = ((u8[0] << 24) | (u8[1] << 16) | (u8[2] << 8) | u8[3]) >>> 0;
+        // Extended-size boxes carry a 64-bit largesize at bytes 8-15: the
+        // major brand moves to 16 and the compatible list to 24. When size32
+        // is 1 the 32-bit value is a sentinel, never the scan bound.
+        const largeSize = size32 === 1;
+        const majorOffset = largeSize ? 16 : 8;
+        if (isBrand(majorOffset, 'avif') || isBrand(majorOffset, 'avis')) return 'AVIF';
+        const brandsStart = largeSize ? 24 : 16;
+        const headerMin = largeSize ? 24 : 16;
+        let declared = null;
+        if (largeSize) {
+            if (u8.byteLength >= 16) {
+                const hi = ((u8[8] << 24) | (u8[9] << 16) | (u8[10] << 8) | u8[11]) >>> 0;
+                const lo = ((u8[12] << 24) | (u8[13] << 16) | (u8[14] << 8) | u8[15]) >>> 0;
+                declared = hi * 0x100000000 + lo;
+            }
+        } else {
+            declared = size32;
+        }
+        if (declared !== null) {
+            // The scan never leaves the declared box: a size shorter than the
+            // box's own header is malformed and scans nothing (brands in
+            // following boxes are not evidence), while size zero means the
+            // box runs to end-of-file and the whole window is in scope.
+            const scanEnd = declared === 0 ? u8.byteLength
+                : declared < headerMin ? 0
+                    : Math.min(declared, u8.byteLength);
+            for (let offset = brandsStart; offset + 4 <= scanEnd; offset += 4) {
+                if (isBrand(offset, 'avif') || isBrand(offset, 'avis')) return 'AVIF';
+            }
+        }
+    }
     return null;
 }
 
@@ -118,10 +158,12 @@ function formatFromHints(contentType, filename) {
     if (ct.includes('webp')) return 'WEBP';
     if (ct.includes('gif')) return 'GIF';
     if (ct.includes('tiff')) return 'TIFF';
+    if (ct.includes('avif')) return 'AVIF';
     const path = (filename || '').split('?')[0].toLowerCase();
     if (path.endsWith('.png')) return 'PNG';
     if (path.endsWith('.webp')) return 'WEBP';
     if (path.endsWith('.gif')) return 'GIF';
+    if (path.endsWith('.avif')) return 'AVIF';
     if (path.endsWith('.tif') || path.endsWith('.tiff') || path.endsWith('.dng')) return 'TIFF';
     if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'JPEG';
     return null;
@@ -484,7 +526,56 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
     }
 
     await meterVerification(env, keyRow, keyKind, bytes, opts.meteringReservation || opts.quotaToken);
+    await maybeEnqueueIndexing(env, bytes, mime, filename, analysis);
     return result;
+}
+
+// ------------------------------------------------- registry indexing -----
+
+// Sync-lane indexing handoff (Phase 6.2). The wasm engine cannot extract
+// embedded manifest store bytes, so the sync lane cannot index directly —
+// but indexing coverage is what makes the resolution registry useful.
+// When a verified asset declares soft bindings, its bytes are handed to
+// the jobs pipeline transiently: the consumer re-analyzes them in the
+// container (which extracts the store), ingests the registry section, and
+// deletes the object. The heavy policy gate — claim-signature validation —
+// lives in the ingestion path; this trigger is only a cheap heuristic to
+// avoid queueing uninteresting work.
+//
+// Data-handling note: bytes persist in the jobs bucket under indexing/
+// for the seconds-to-minutes the handoff takes, in the same trust domain
+// and retention model async job uploads already use. Failure never fails
+// the verification — the registry is opportunistic replication, not part
+// of the verdict.
+async function maybeEnqueueIndexing(env, bytes, mime, filename, analysis) {
+    try {
+        const bindings = analysis && analysis.c2pa && analysis.c2pa.c2pa_data
+            && analysis.c2pa.c2pa_data.soft_bindings;
+        const declared = Array.isArray(bindings) && bindings.some((b) => b && (b.block_count || 0) > 0);
+        if (!declared) return;
+        if (!env.JOBS_QUEUE || !env.JOBS_BUCKET) return;
+
+        const objectKey = `indexing/${crypto.randomUUID()}`;
+        await env.JOBS_BUCKET.put(objectKey, bytes, {
+            httpMetadata: { contentType: mime || 'application/octet-stream' },
+        });
+        try {
+            await env.JOBS_QUEUE.send({
+                type: 'index',
+                object_key: objectKey,
+                mime: mime || null,
+                filename: filename || null,
+            });
+        } catch (sendErr) {
+            // The queue write failed after the object landed — clean up the
+            // orphan eagerly rather than waiting for lifecycle expiry.
+            try { await env.JOBS_BUCKET.delete(objectKey); } catch { }
+            throw sendErr;
+        }
+        console.log(JSON.stringify({ event: 'registry_index_enqueued', object_key: objectKey }));
+    } catch (err) {
+        console.error('indexing handoff failed:', err && err.message ? err.message : err);
+    }
 }
 
 // Compact one-look verdict shared by GET /v1/verify/mini and

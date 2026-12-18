@@ -68,6 +68,13 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # The refresh script itself generated meta.json, so do not trust that
+      # self-report: recompute every hash/count from the bytes about to be
+      # committed and fail the workflow before a PR exists on any mismatch.
+      - name: Validate refreshed trust evidence
+        if: steps.changes.outputs.changed == 'true'
+        run: bun scripts/check-trust-refresh.mjs --before /tmp/trust-meta-before.json --after trust/meta.json --trust-dir trust --markdown /tmp/trust-refresh-evidence.md
+
       - name: Commit refreshed trust lists
         if: steps.changes.outputs.changed == 'true'
         run: |
@@ -106,22 +113,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY' > /tmp/trust-refresh-pr-body.md
-          import json
-          before=json.load(open('/tmp/trust-meta-before.json'))['lists']
-          after=json.load(open('trust/meta.json'))['lists']
           print('## Trust list refresh')
           print()
-          print('| list | sequence | issued_at | cert_count |')
-          print('|---|---|---|---|')
-          for name in ['c2pa','tsa','itl','config']:
-              b=before.get(name,{})
-              a=after.get(name,{})
-              def fmt(key):
-                  x=b.get(key)
-                  y=a.get(key)
-                  return str(y) if x==y else f'{x} → {y}'
-              print(f"| {name} | {fmt('sequence_number')} | {fmt('issued_at')} | {fmt('cert_count')} |")
-          print()
+          print(open('/tmp/trust-refresh-evidence.md').read())
           print('## Verification')
           print()
           print('`bun run build && bun run test`: **${{ env.test_outcome }}**')

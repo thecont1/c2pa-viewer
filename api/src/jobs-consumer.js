@@ -11,9 +11,15 @@ import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredErro
 import { TRUST_ANCHORS } from './trust-info.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
 import { SANDBOX_SHA256 } from './sandbox-hashes.js';
+import { indexFromContainerResult } from './resolution.js';
 
 const ENGINE_INFO = { name: 'c2pa-node', version: '0.12.1' };
 const PART_BYTES = 8 * 1024 * 1024;
+// Sniff window for format detection. ISO-BMFF compatible brands start at
+// byte 16 and the ftyp box can carry several of them, so a 12-byte head can
+// never see an avif compatible brand — the scan window must cover realistic
+// brand lists, and 256 bytes is what the detectors scan.
+const SNIFF_BYTES = 256;
 const BROWSER_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
@@ -100,7 +106,7 @@ async function streamUpstreamToR2(env, key, resp, contentType, capBytes = MAX_JO
     const reader = resp.body.getReader();
     const buf = new Uint8Array(PART_BYTES);
     let off = 0, total = 0, partNumber = 1;
-    const head = new Uint8Array(12);
+    const head = new Uint8Array(SNIFF_BYTES);
     let headLen = 0;
 
     async function flushPart() {
@@ -120,7 +126,7 @@ async function streamUpstreamToR2(env, key, resp, contentType, capBytes = MAX_JO
                 try { await reader.cancel(); } catch { }
                 throw new TerminalJobError(413, 'payload_too_large', 'asset exceeds the admitted asynchronous verification cap', { max_job_bytes: capBytes });
             }
-            const headNeed = Math.min(12 - headLen, value.byteLength);
+            const headNeed = Math.min(SNIFF_BYTES - headLen, value.byteLength);
             if (headNeed > 0) { head.set(value.subarray(0, headNeed), headLen); headLen += headNeed; }
             while (pos < value.byteLength) {
                 const n = Math.min(PART_BYTES - off, value.byteLength - pos);
@@ -189,7 +195,7 @@ async function finishJob(env, row, terminal, resultOrError, sizeBytes) {
 }
 
 async function objectHeadBytes(env, key) {
-    const obj = await env.JOBS_BUCKET.get(key, { range: { length: 12 } });
+    const obj = await env.JOBS_BUCKET.get(key, { range: { length: SNIFF_BYTES } });
     if (!obj) return null;
     return new Uint8Array(await obj.arrayBuffer());
 }
@@ -242,11 +248,42 @@ async function invokeRunner(env, row, mime, filename, version = {}) {
     });
 }
 
-async function processJob(env, jobId, token) {
+// Settlement for a paid obligation the deployment currently cannot honor.
+// An accepted receipt job was charged at creation, so it must finish WITH
+// its receipt — never failed, never succeeded without it — merely because
+// signing became unavailable after acceptance. Missing signing configuration
+// is transient infrastructure state, not a defect of the job: verification
+// defers patiently (the row is never claimed, the retry budget is never
+// burned, no compute is wasted) and the job completes normally once signing
+// is restored. Charge reversal is the only other correct settlement and
+// refund machinery does not exist yet. Backoff doubles per deferral, capped
+// at one hour; the count rides the message because the row stays untouched.
+function receiptDeferralDelaySeconds(deferCount) {
+    return Math.min(60 * 2 ** Math.min(deferCount, 6), 3600);
+}
+
+async function deferReceiptJob(env, jobId, deferCount) {
+    const delay = receiptDeferralDelaySeconds(deferCount);
+    console.warn(JSON.stringify({
+        event: 'receipt_signing_deferred',
+        job_id: jobId,
+        defer_count: deferCount,
+        retry_in_seconds: delay,
+    }));
+    await env.JOBS_QUEUE.send({ type: 'job', job_id: jobId, defer_count: deferCount + 1 }, { delaySeconds: delay });
+}
+
+async function processJob(env, jobId, token, deferCount = 0) {
     let row = await getJobRow(env.DB, jobId);
     if (!row) return;
     if (row.status === 'succeeded' || row.status === 'failed') {
         await maybeEnqueueWebhook(env, row); // recovery when terminal commit succeeded but enqueue failed
+        return;
+    }
+    // The deferral check runs BEFORE claiming: an unclaimed row stays queued,
+    // so the re-enqueued message can claim it later without any reset race.
+    if (row.receipt && !(await receiptsAvailable(env))) {
+        await deferReceiptJob(env, jobId, deferCount);
         return;
     }
     if (!(await claimProcessing(env, row, token))) return;
@@ -343,6 +380,21 @@ async function processJob(env, jobId, token) {
             throw new TerminalJobError(403, 'forbidden', 'test keys only accept the fixture corpus');
         }
 
+        // Registry ingestion (Phase 6.2): when the container extracted
+        // embedded store bytes and the claim signature validated, the
+        // declared binding values enter the resolution index. Side effect
+        // only — failures are logged inside, never fatal to the job.
+        const indexed = await indexFromContainerResult(env, analysis);
+        if (indexed && indexed.bindings_indexed) {
+            console.log(JSON.stringify({
+                event: 'registry_indexed',
+                job_id: row.job_id,
+                key_id: row.key_id,
+                manifest_id: indexed.manifest_id,
+                bindings_indexed: indexed.bindings_indexed,
+            }));
+        }
+
         let result;
         const jobFormat = row.format || 'full';
         if (jobFormat === 'crjson') {
@@ -373,12 +425,29 @@ async function processJob(env, jobId, token) {
         // Receipts are minted at completion, over exactly the result about to
         // be stored — verified_at is the moment THIS verdict was reached, and
         // the webhook subsequently carries the same signed object. Creation
-        // validation already restricted receipts to format=full. A deployment
-        // without a configured key fails the job loudly rather than silently
-        // dropping the attestation the caller asked for.
+        // validation already restricted receipts to format=full. Signing
+        // availability was checked before verification ran, so this mint
+        // cannot fail for missing configuration within the same invocation;
+        // if it somehow does, the settlement is the same patient deferral —
+        // the row is released back to queued first so the re-enqueued
+        // message can claim it — never a terminal failure that strands the
+        // charge, and never a silent success without the attestation.
         if (row.receipt) {
             if (!(await receiptsAvailable(env))) {
-                throw new TerminalJobError(500, 'internal_error', 'verification receipts are not configured on this deployment');
+                // Release only a claim THIS message owns: the token guard
+                // keeps the update from stealing the row back when the claim
+                // has since moved to another message (lease expiry plus a
+                // redelivery, or operator intervention). When the row is
+                // already unclaimed the update matches nothing — correct:
+                // there is nothing to release — and when another message
+                // owns it, that message is processing the job and must not
+                // be displaced. The re-enqueue is unconditional either way:
+                // an unclaimed queued row has no other handler coming.
+                await env.DB.prepare(
+                    `UPDATE jobs SET status='queued', processing_token=NULL, updated_at=? WHERE job_id=? AND processing_token=?`
+                ).bind(nowIso(), row.job_id, token).run();
+                await deferReceiptJob(env, jobId, deferCount);
+                return;
             }
             result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile: row.trust || 'c2pa_and_itl' }));
         }
@@ -386,13 +455,26 @@ async function processJob(env, jobId, token) {
         // (~100 ms CPU + ONNX memory) but only fires when declarations exist,
         // so the flat per-job charge cannot see it. Structured log for cost
         // attribution — pricing stays flat until volume justifies otherwise.
-        if (result && result.durability && Array.isArray(result.durability.bindings)) {
+        // Recovery cost attribution (Phase 6): the sweep itself is small,
+        // but each validated candidate is a full second analysis. The flat
+        // per-job charge cannot see that multiplication — structured log so
+        // real volume, not guesswork, drives any future pricing change.
+        if (result && result.recovery && result.recovery.status) {
+            console.log(JSON.stringify({
+                event: 'recovery_resolution',
+                job_id: row.job_id,
+                key_id: row.key_id,
+                status: result.recovery.status,
+                candidates_tested: result.recovery.candidates_tested || 0,
+            }));
+        }
+        if (analysis && analysis.durability && Array.isArray(analysis.durability.bindings)) {
             console.log(JSON.stringify({
                 event: 'durability_detection',
                 job_id: row.job_id,
                 key_id: row.key_id,
-                bindings: result.durability.bindings.length,
-                outcomes: result.durability.bindings.map((b) => b && b.detection).filter(Boolean),
+                bindings: analysis.durability.bindings.length,
+                outcomes: analysis.durability.bindings.map((b) => b && b.detection).filter(Boolean),
             }));
         }
         await finishJob(env, row, 'succeeded', result, sizeBytes);
@@ -489,14 +571,73 @@ async function processWebhook(env, message, body) {
     }
 }
 
+// Registry indexing handoff (Phase 6.2) — the sync lane cannot extract
+// manifest store bytes (wasm lane), so it enqueues declaring assets here
+// for a container re-analysis whose only purpose is registry ingestion.
+// The object is transient indexing material: deleted on every terminal
+// outcome, never surfaced in any result. Retryable runner failures leave
+// the object in place for the redelivery; objects orphaned by exhausted
+// retries expire with the bucket lifecycle rules.
+async function processIndexing(env, body) {
+    const objectKey = body.object_key;
+    if (!objectKey.startsWith('indexing/')) return;
+
+    const meta = await env.JOBS_BUCKET.head(objectKey);
+    if (!meta) return; // already processed or never landed — nothing to do
+    if (!meta.size) {
+        await env.JOBS_BUCKET.delete(objectKey);
+        return;
+    }
+
+    // Synthetic runner binding — no job row exists for indexing work. The
+    // durable-object id derives from the object key, which is unique per
+    // handoff. Trust grading is irrelevant to indexing eligibility (the
+    // ingestion policy keys on claim-signature validation alone).
+    const row = {
+        job_id: `idx-${objectKey.slice('indexing/'.length)}`,
+        object_key: objectKey,
+        trust: 'c2pa_and_itl',
+        format: 'full',
+        key_id: null,
+    };
+    const mime = body.mime || (meta.httpMetadata && meta.httpMetadata.contentType) || 'application/octet-stream';
+    const resp = await invokeRunner(env, row, mime, body.filename || objectKey, { size: meta.size, etag: meta.etag || null });
+
+    if (resp.status >= 500) {
+        throw new Error(`indexing runner failed with ${resp.status}`);
+    }
+
+    let indexed = null;
+    try {
+        const analysis = JSON.parse(await resp.text());
+        indexed = await indexFromContainerResult(env, analysis);
+    } catch (err) {
+        console.error('indexing ingestion failed:', err && err.message ? err.message : err);
+    }
+
+    await env.JOBS_BUCKET.delete(objectKey);
+    console.log(JSON.stringify({
+        event: 'registry_index_processed',
+        object_key: objectKey,
+        runner_status: resp.status,
+        manifest_id: indexed && indexed.manifest_id,
+        bindings_indexed: indexed ? indexed.bindings_indexed : 0,
+    }));
+}
+
 async function handleMessage(env, message) {
     const body = message.body;
     if (body && body.type === 'job' && typeof body.job_id === 'string') {
-        await processJob(env, body.job_id, message.id);
+        const deferCount = Number.isInteger(body.defer_count) && body.defer_count > 0 ? body.defer_count : 0;
+        await processJob(env, body.job_id, message.id, deferCount);
         return;
     }
     if (body && body.type === 'webhook' && typeof body.job_id === 'string') {
         await processWebhook(env, message, body);
+        return;
+    }
+    if (body && body.type === 'index' && typeof body.object_key === 'string') {
+        await processIndexing(env, body);
         return;
     }
     // R2 event notification shape: {action,bucket,object:{key,size,...}}.
