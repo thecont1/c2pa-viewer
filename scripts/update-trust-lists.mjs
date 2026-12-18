@@ -22,6 +22,10 @@
 // "was it ever".
 //
 // Usage: bun scripts/update-trust-lists.mjs
+//
+// The scheduled refresh workflow validates this output with
+// scripts/check-trust-refresh.mjs before opening a PR; keep the metadata and
+// the vendored byte layout in sync with that validator when adding a list.
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
