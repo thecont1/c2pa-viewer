@@ -233,11 +233,15 @@ pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
     let mut event = None;
     let mut event_depth = None;
     let mut capture = None;
+    let mut malformed = false;
 
     loop {
         let xml_event = match reader.read_event() {
             Ok(event) => event,
-            Err(_) => break,
+            Err(_) => {
+                malformed = true;
+                break;
+            }
         };
         match xml_event {
             Event::Start(element) => {
@@ -333,7 +337,7 @@ pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
         }
     }
 
-    if out.preserved_file_name.is_none() && out.raw_file_name.is_none() && out.history.is_empty() {
+    if malformed || (out.preserved_file_name.is_none() && out.raw_file_name.is_none() && out.history.is_empty()) {
         None
     } else {
         Some(out)
@@ -414,6 +418,22 @@ mod tests {
     }
 
     #[test]
+    fn wrong_resource_event_namespace_is_rejected_inside_history() {
+        let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+                               xmlns:stEvt="http://evil.example/resource-event#"
+                               xmpMM:PreservedFileName="DSCF0001.RAF">
+                <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+              </rdf:Description>
+            </rdf:RDF>
+          </x:xmpmeta>"##;
+        let lineage = extract_xmp_lineage(&packet(xml)).expect("xmp lineage");
+        assert_eq!(lineage.preserved_file_name.as_deref(), Some("DSCF0001.RAF"));
+        assert!(lineage.history.is_empty());
+    }
+
+    #[test]
     fn resource_events_outside_xmpmm_history_are_ignored() {
         let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -427,6 +447,16 @@ mod tests {
         let lineage = extract_xmp_lineage(&packet(xml)).expect("xmp lineage");
         assert_eq!(lineage.preserved_file_name.as_deref(), Some("DSCF0001.RAF"));
         assert!(lineage.history.is_empty());
+    }
+
+    #[test]
+    fn malformed_xmp_yields_no_partial_lineage() {
+        let xml = r##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmpMM:PreservedFileName="DSCF0001.RAF">
+            </rdf:RDF>
+          </x:xmpmeta>"##;
+        assert!(extract_xmp_lineage(&packet(xml)).is_none());
     }
 
     #[test]

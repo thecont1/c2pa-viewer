@@ -450,6 +450,19 @@ const wrongNamespaceLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xm
 </x:xmpmeta>`));
 check('wrong xmp namespaces are rejected', wrongNamespaceLineage === null);
 
+const wrongEventNamespaceLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://evil.example/resource-event#"
+      xmpMM:PreservedFileName="DSCF0001.RAF">
+      <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('wrong resource-event namespace is rejected inside history',
+    wrongEventNamespaceLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && wrongEventNamespaceLineage?.history?.length === 0);
+
 const unrelatedListLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
   <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
     <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
@@ -462,6 +475,13 @@ const unrelatedListLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xml
 check('resource events outside xmpMM History are ignored',
     unrelatedListLineage?.preserved_file_name === 'DSCF0001.RAF'
     && unrelatedListLineage?.history?.length === 0);
+
+const malformedLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmpMM:PreservedFileName="DSCF0001.RAF">
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('malformed xmp yields no partial lineage', malformedLineage === null);
 
 if (failed) {
     console.error(`${failed} failed`);
