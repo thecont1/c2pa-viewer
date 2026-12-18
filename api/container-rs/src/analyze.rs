@@ -252,9 +252,18 @@ pub async fn analyze(args: &AnalyzeArgs<'_>) -> Result<Value, String> {
     // worker can ingest them into the resolution registry without parsing
     // c2pa-rs's tagged JSON forms. Extraction is symmetric with recovery:
     // the exact bytes a resolution client will validate later.
-    if let Some(registry) = registry_section(&out, bytes, args.mime) {
-        if let Value::Object(obj) = &mut out {
-            obj.insert("registry".into(), registry);
+    //
+    // Embedded mode only: a sidecar-driven analysis validates an externally
+    // supplied store, and the declarations extracted belong to THAT store —
+    // pairing them with bytes loaded from the asset's embedded container
+    // would index one manifest's declarations under another's bytes. The
+    // sidecar store itself needs no indexing either: it came from the
+    // registry in the first place.
+    if args.sidecar_store.is_none() {
+        if let Some(registry) = registry_section(&out, bytes, args.mime) {
+            if let Value::Object(obj) = &mut out {
+                obj.insert("registry".into(), registry);
+            }
         }
     }
 

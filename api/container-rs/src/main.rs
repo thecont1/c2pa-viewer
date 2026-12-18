@@ -136,7 +136,7 @@ async fn verify(req: Request) -> Response {
     // Admission control starts HERE, before a single body byte is retained:
     // waiting requests hold no buffered asset, so a flood of concurrent
     // uploads cannot multiply memory while queued.
-    let bytes = match read_capped_body(req.into_body()).await {
+    let bytes = match read_capped_body(req.into_body(), MAX_BYTES).await {
         BodyRead::Ok(b) => b,
         BodyRead::Oversized => return err(StatusCode::PAYLOAD_TOO_LARGE, "asset exceeds the 1 GiB asynchronous verification cap"),
         BodyRead::Failed => return err(StatusCode::INTERNAL_SERVER_ERROR, "asset body read failed"),
@@ -158,14 +158,14 @@ enum BodyRead {
 /// earlier ephemeral-disk spool bought nothing: it cost blocking file IO on
 /// the worker thread and leaked the temp file whenever the request future
 /// was dropped mid-upload.
-async fn read_capped_body(mut body: axum::body::Body) -> BodyRead {
+async fn read_capped_body(mut body: axum::body::Body, cap: usize) -> BodyRead {
     use http_body_util::BodyExt;
     let mut bytes: Vec<u8> = Vec::new();
     loop {
         match body.frame().await {
             Some(Ok(frame)) => {
                 if let Some(data) = frame.data_ref() {
-                    if bytes.len() + data.len() > MAX_BYTES {
+                    if bytes.len() + data.len() > cap {
                         return BodyRead::Oversized;
                     }
                     bytes.extend_from_slice(data);
@@ -220,9 +220,15 @@ async fn validate_sidecar(req: Request) -> Response {
         Err(e) => return err(StatusCode::BAD_REQUEST, &e),
     };
 
-    let body = match read_capped_body(req.into_body()).await {
+    // The frame is [u64 length][store][asset]: admitting exactly MAX_BYTES
+    // would reject a legitimately maximal asset whenever any framing bytes
+    // precede it, so the read cap is the asset cap plus the maximum frame
+    // overhead. The two caps are then enforced separately on the slices.
+    const MAX_STORE_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_FRAME_BYTES: usize = MAX_BYTES + 8 + MAX_STORE_BYTES;
+    let body = match read_capped_body(req.into_body(), MAX_FRAME_BYTES).await {
         BodyRead::Ok(b) => b,
-        BodyRead::Oversized => return err(StatusCode::PAYLOAD_TOO_LARGE, "asset exceeds the 1 GiB asynchronous verification cap"),
+        BodyRead::Oversized => return err(StatusCode::PAYLOAD_TOO_LARGE, "framed body exceeds the 1 GiB asset cap plus maximum framing overhead"),
         BodyRead::Failed => return err(StatusCode::INTERNAL_SERVER_ERROR, "asset body read failed"),
     };
     if body.len() < 8 {
@@ -231,12 +237,14 @@ async fn validate_sidecar(req: Request) -> Response {
     let store_len = u64::from_le_bytes(body[0..8].try_into().unwrap()) as usize;
     // Manifest stores are small by nature; an outsized length prefix is a
     // framing error, not a big manifest.
-    const MAX_STORE_BYTES: usize = 16 * 1024 * 1024;
     if store_len == 0 || store_len > MAX_STORE_BYTES || body.len() < 8 + store_len {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "framing mismatch: store length prefix does not fit the body");
     }
     let store = body[8..8 + store_len].to_vec();
     let asset = body[8 + store_len..].to_vec();
+    if asset.len() > MAX_BYTES {
+        return err(StatusCode::PAYLOAD_TOO_LARGE, "asset exceeds the 1 GiB asynchronous verification cap");
+    }
     if asset.is_empty() {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "asset is empty");
     }

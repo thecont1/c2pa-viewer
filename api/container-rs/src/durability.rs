@@ -285,16 +285,38 @@ enum DecodeOutcome {
 /// payload in the center crop says nothing about a block that names the
 /// left edge.
 fn has_comparable_block(declared: &DeclaredBinding) -> bool {
-    declared
-        .blocks
-        .iter()
-        .any(|b| b.scope == BlockScope::Whole && b.value.is_some())
+    declared.blocks.iter().any(|b| {
+        b.scope == BlockScope::Whole
+            && b.value
+                .as_ref()
+                .map_or(false, |raw| !declared_bit_candidates(raw).is_empty())
+    })
 }
 
 /// Correlate every decodable declaration against the pixels. Returns None
 /// when no declaration involves a trustmark-family algorithm — the common
 /// case today — so detection costs nothing for ordinary assets.
 pub fn detect_declared_bindings(declared: &[DeclaredBinding], bytes: &[u8]) -> Option<Value> {
+    if let Ok(mut det) = detector().lock() {
+        detect_with(&mut det, load_image, declared, bytes)
+    } else {
+        Some(json!({"error": "detector lock poisoned"}))
+    }
+}
+
+/// The detection runner with its two environmental seams — the decoder
+/// cache and the pixel loader — injected, so tests can observe model-load
+/// attempts and pixel-load outcomes without the global singleton or real
+/// image bytes. Pixel decode happens inside the detector lock in production
+/// for a reason: otherwise concurrent jobs could each materialize a
+/// bounded-but-large decode before serializing on the ONNX sessions,
+/// multiplying peak RSS anyway.
+fn detect_with(
+    det: &mut Detector,
+    load: impl Fn(&[u8]) -> Result<image::DynamicImage, PixelLoadError>,
+    declared: &[DeclaredBinding],
+    bytes: &[u8],
+) -> Option<Value> {
     let mut relevant: Vec<&DeclaredBinding> = Vec::new();
     for d in declared {
         if variant_for_alg(&d.alg).is_some() {
@@ -306,52 +328,45 @@ pub fn detect_declared_bindings(declared: &[DeclaredBinding], bytes: &[u8]) -> O
     }
 
     let mut out = Vec::new();
-    if let Ok(mut det) = detector().lock() {
-        // Pixel decode is inside the detector lock too: otherwise concurrent
-        // jobs could each materialize a bounded-but-large decode before
-        // serializing on the ONNX sessions, multiplying peak RSS anyway.
-        // Pixels load at most once per asset, and only when some assertion
-        // actually has a comparable block for a decodable variant.
-        let needs_pixels = relevant.iter().any(|d| {
-            matches!(variant_for_alg(&d.alg), Some(Some(_))) && has_comparable_block(d)
-        });
-        let pixels = if needs_pixels {
-            Some(load_image(bytes))
-        } else {
-            None
-        };
-
-        // Decode each needed variant at most once. The prepared image
-        // differs per variant (P always center-crops), so preparation and
-        // inference are paired per variant — but never repeated per
-        // assertion.
-        let mut decodes: HashMap<&'static str, DecodeOutcome> = HashMap::new();
-        for d in &relevant {
-            let Some(Some(variant)) = variant_for_alg(&d.alg) else { continue };
-            if decodes.contains_key(variant) || !has_comparable_block(d) {
-                continue;
-            }
-            let outcome = match &pixels {
-                Some(Ok(img)) => {
-                    let prepared = prepare_variant_image(img, variant);
-                    decode_variant(&mut det, variant, &prepared)
-                }
-                // Pixel-level failures are reported per assertion below;
-                // they are not decode outcomes.
-                _ => continue,
-            };
-            decodes.insert(variant, outcome);
-        }
-
-        let pixel_error = match &pixels {
-            Some(Err(err)) => Some(err),
-            _ => None,
-        };
-        for d in &relevant {
-            out.push(assertion_entry(d, pixel_error, &decodes));
-        }
+    // Pixels load at most once per asset, and only when some assertion
+    // actually has a comparable block for a decodable variant.
+    let needs_pixels = relevant.iter().any(|d| {
+        matches!(variant_for_alg(&d.alg), Some(Some(_))) && has_comparable_block(d)
+    });
+    let pixels = if needs_pixels {
+        Some(load(bytes))
     } else {
-        return Some(json!({"error": "detector lock poisoned"}));
+        None
+    };
+
+    // Decode each needed variant at most once. The prepared image
+    // differs per variant (P always center-crops), so preparation and
+    // inference are paired per variant — but never repeated per
+    // assertion.
+    let mut decodes: HashMap<&'static str, DecodeOutcome> = HashMap::new();
+    for d in &relevant {
+        let Some(Some(variant)) = variant_for_alg(&d.alg) else { continue };
+        if decodes.contains_key(variant) || !has_comparable_block(d) {
+            continue;
+        }
+        let outcome = match &pixels {
+            Some(Ok(img)) => {
+                let prepared = prepare_variant_image(img, variant);
+                decode_variant(det, variant, &prepared)
+            }
+            // Pixel-level failures are reported per assertion below;
+            // they are not decode outcomes.
+            _ => continue,
+        };
+        decodes.insert(variant, outcome);
+    }
+
+    let pixel_error = match &pixels {
+        Some(Err(err)) => Some(err),
+        _ => None,
+    };
+    for d in &relevant {
+        out.push(assertion_entry(d, pixel_error, &decodes));
     }
 
     let mut report = Map::new();
@@ -394,6 +409,34 @@ fn decode_variant(det: &mut Detector, variant: &'static str, img: &image::Dynami
     }
 }
 
+/// Per-block verdicts intrinsic to the declaration itself, independent of
+/// any decode: scoped blocks are unchecked by construction (the decoder has
+/// no regional or temporal resolution), values that yield no payload reading
+/// are unverifiable, and comparable blocks are simply unchecked — the reason
+/// they never compared belongs to the entry, not the row.
+fn intrinsic_verdicts(
+    block_meta: &[(&DeclaredBlock, &str)],
+) -> Vec<(usize, String, Option<usize>)> {
+    block_meta
+        .iter()
+        .enumerate()
+        .map(|(index, (block, _))| {
+            if block.scope != BlockScope::Whole {
+                return (index, "unchecked_scope".to_string(), None);
+            }
+            let parseable = block
+                .value
+                .as_ref()
+                .map_or(false, |raw| !declared_bit_candidates(raw).is_empty());
+            if !parseable {
+                (index, "unverifiable".to_string(), None)
+            } else {
+                (index, "unchecked".to_string(), None)
+            }
+        })
+        .collect()
+}
+
 /// Build one report entry for a single soft-binding assertion from the
 /// request-scoped decode outcomes. The entry always carries the assertion's
 /// coverage accounting — which blocks matched, which are unchecked — so a
@@ -404,35 +447,6 @@ fn assertion_entry(
     decodes: &HashMap<&'static str, DecodeOutcome>,
 ) -> Value {
     let alg = declared.alg.clone();
-
-    let scopeless_entry = |detection: &str, detail: String| {
-        json!({
-            "alg": alg,
-            "detection": detection,
-            "detail": detail,
-        })
-    };
-
-    match variant_for_alg(&alg) {
-        Some(None) => {
-            return scopeless_entry(
-                "unsupported_variant",
-                "com.adobe.trustmark.F is in the C2PA algorithm list but has no published models; it cannot be decoded today".to_string(),
-            )
-        }
-        None => unreachable!(),
-        _ => {}
-    }
-
-    if let Some(err) = pixel_error {
-        return match err {
-            PixelLoadError::TooLarge(detail) => scopeless_entry("not_checked", detail.clone()),
-            PixelLoadError::Undecodable(detail) => scopeless_entry(
-                "undecodable_asset",
-                format!("the asset pixels could not be decoded for detection: {detail}"),
-            ),
-        };
-    }
 
     // Coverage accounting is per block: scoped blocks are unchecked by
     // construction, unparseable values unverifiable, and only whole-scope
@@ -450,6 +464,34 @@ fn assertion_entry(
         })
         .collect();
 
+    // Every serialized entry carries the declaration's blocks — an assertion
+    // whose check could not run is still evidence about what was declared,
+    // and dropping the rows would make an unchecked block indistinguishable
+    // from an undeclared one.
+    let degraded_entry = |detection: &str, detail: String| {
+        let mut e = Map::new();
+        e.insert("alg".into(), alg.clone().into());
+        e.insert("detection".into(), detection.into());
+        e.insert("detail".into(), detail.into());
+        insert_block_coverage(&mut e, declared, &block_meta, &intrinsic_verdicts(&block_meta));
+        Value::Object(e)
+    };
+
+    match variant_for_alg(&alg) {
+        Some(None) => {
+            return degraded_entry(
+                "unsupported_variant",
+                "com.adobe.trustmark.F is in the C2PA algorithm list but has no published models; it cannot be decoded today".to_string(),
+            )
+        }
+        None => unreachable!(),
+        _ => {}
+    }
+
+    // Scope classification comes first: an assertion with no comparable
+    // block never needed pixels or inference, so a pixel-load or decoder
+    // failure elsewhere in the batch must not reach its verdict — its
+    // blocks were uncheckable on their own terms.
     if !has_comparable_block(declared) {
         let scoped = block_meta.iter().filter(|(_, s)| *s != "whole").count();
         let detection = if scoped > 0 { "unchecked_scope" } else { "unverifiable_declaration" };
@@ -458,30 +500,32 @@ fn assertion_entry(
         } else {
             "no declared block value could be parsed for comparison".to_string()
         };
-        let mut e = Map::new();
-        e.insert("alg".into(), alg.into());
-        e.insert("detection".into(), detection.into());
-        e.insert("detail".into(), detail.into());
-        insert_block_coverage(&mut e, declared, &block_meta, &[]);
-        return Value::Object(e);
+        return degraded_entry(detection, detail);
+    }
+
+    // Only comparable assertions reach here — the ones that actually needed
+    // the pixel decode. Its failure is their check failure.
+    if let Some(err) = pixel_error {
+        return match err {
+            PixelLoadError::TooLarge(detail) => degraded_entry("not_checked", detail.clone()),
+            PixelLoadError::Undecodable(detail) => degraded_entry(
+                "undecodable_asset",
+                format!("the asset pixels could not be decoded for detection: {detail}"),
+            ),
+        };
     }
 
     let Some(Some(variant)) = variant_for_alg(&alg) else { unreachable!() };
     match decodes.get(variant) {
-        Some(DecodeOutcome::NotDetected) => {
-            let mut e = Map::new();
-            e.insert("alg".into(), alg.into());
-            e.insert("detection".into(), "not_detected".into());
-            e.insert(
-                "detail".into(),
-                "no watermark of this variant survives in the pixels".into(),
-            );
-            insert_block_coverage(&mut e, declared, &block_meta, &[]);
-            Value::Object(e)
+        Some(DecodeOutcome::NotDetected) => degraded_entry(
+            "not_detected",
+            "no watermark of this variant survives in the pixels".to_string(),
+        ),
+        Some(DecodeOutcome::Unavailable(detail)) => {
+            degraded_entry("decoder_unavailable", detail.clone())
         }
-        Some(DecodeOutcome::Unavailable(detail)) => scopeless_entry("decoder_unavailable", detail.clone()),
         Some(DecodeOutcome::Bits(bits)) => correlate_bits(&alg, declared, &block_meta, bits),
-        None => scopeless_entry(
+        None => degraded_entry(
             "undecodable_asset",
             "the asset pixels could not be decoded for detection".to_string(),
         ),
@@ -508,13 +552,20 @@ fn correlate_bits(
             verdicts.push((index, "unchecked_scope".to_string(), None));
             continue;
         }
-        let Some(raw) = &block.value else {
+        let candidates = match &block.value {
+            Some(raw) => declared_bit_candidates(raw),
+            None => Vec::new(),
+        };
+        if candidates.is_empty() {
+            // No payload reading exists for this block — nothing was ever
+            // compared, so the block is unverifiable rather than mismatched
+            // and the comparison count does not move.
             verdicts.push((index, "unverifiable".to_string(), None));
             continue;
-        };
+        }
         compared += 1;
         let mut best: Option<usize> = None;
-        for db in declared_bit_candidates(raw) {
+        for db in candidates {
             let h = hamming(bits, &db);
             if best.map_or(true, |bh| h < bh) {
                 best = Some(h);
@@ -590,13 +641,16 @@ fn insert_block_coverage(
     block_meta: &[(&DeclaredBlock, &str)],
     verdicts: &[(usize, String, Option<usize>)],
 ) {
+    // Verdicts are built in block order with at most one entry per block,
+    // so consumption is positional: row i reads verdict i. An empty verdict
+    // list is the unchecked fallback — no comparison ever ran.
     let rows: Vec<Value> = block_meta
         .iter()
         .enumerate()
         .map(|(index, (_, scope))| {
             let verdict = verdicts
-                .iter()
-                .find(|(i, _, _)| *i == index)
+                .get(index)
+                .filter(|(i, _, _)| *i == index)
                 .map(|(_, v, h)| (v.clone(), *h));
             let mut row = Map::new();
             row.insert("index".into(), index.into());
@@ -666,6 +720,7 @@ pub fn recovery_decode(bytes: &[u8]) -> Option<Value> {
     use base64::Engine as _;
 
     let mut candidates = Vec::new();
+    let mut failed_variants: Vec<Value> = Vec::new();
     if let Ok(mut det) = detector().lock() {
         let pixels = match load_image(bytes) {
             Ok(pixels) => pixels,
@@ -677,68 +732,80 @@ pub fn recovery_decode(bytes: &[u8]) -> Option<Value> {
                 };
                 return Some(json!({
                     "candidates": [],
+                    "sweep": "incomplete",
+                    "failed_variants": [],
                     "decode_error": detail,
                     "detector": {"name": "trustmark", "version": "0.5.0", "mode": "decode-only", "purpose": "recovery-lookup-only"}
                 }));
             }
         };
         for variant in RECOVERY_VARIANTS {
-            if !det.decoders.contains_key(variant) {
-                let loaded = Trustmark::new_decode_only(
-                    det.models_dir.clone(),
-                    variant_enum(variant),
-                    Version::BchSuper,
-                    DECODE_THREADS,
-                )
-                .map_err(|e| format!("{e}"));
-                det.decoders.insert(variant, loaded);
-            }
-            let decoder = match det.decoders.get(variant) {
-                Some(Ok(d)) => d,
-                Some(Err(_)) => continue, // model unavailable — degraded, others still sweep
-                None => unreachable!(),
-            };
-            if let Ok(bits) = decoder.decode(pixels.clone()) {
-                let version = version_for_bit_length(bits.len());
-                let mut entry = Map::new();
-                entry.insert("variant".into(), variant.into());
-                entry.insert("payload_bits".into(), (bits.len() as u64).into());
-                entry.insert(
-                    "version".into(),
-                    version.map(Value::from).unwrap_or(Value::Null),
-                );
-
-                if version == Some("BCH_SUPER") {
-                    // Signpost: the payload is the algorithm list id of a
-                    // co-present watermark, zero-padded to capacity. Type
-                    // discovery metadata — useful corroboration that SOME
-                    // watermark was embedded, useless as a lookup key.
-                    let id = u64::from_str_radix(&bits, 2).ok();
-                    entry.insert(
-                        "signpost_list_id".into(),
-                        id.map(|v| json!(v)).unwrap_or(Value::Null),
-                    );
-                    entry.insert("lookup_values_b64".into(), json!([]));
-                } else if let Some(v) = version {
-                    // Adobe reference encoding: the declared block value is
-                    // the ASCII string `<VERSION>*<bits>`, and the registry
-                    // stores base64 of those exact bytes.
-                    let reference = format!("{}*{}", v, bits);
-                    let b64 =
-                        base64::engine::general_purpose::STANDARD.encode(reference.as_bytes());
-                    entry.insert("lookup_values_b64".into(), json!([b64]));
-                } else {
-                    entry.insert("lookup_values_b64".into(), json!([]));
+            // Preparation is per variant and never full-resolution: the crop
+            // decision is made on the ORIGINAL dimensions inside
+            // prepare_variant_image, the documented cap is enforced there,
+            // and inference sees exactly the pixels the detection path would
+            // decode for this variant.
+            let prepared = prepare_variant_image(&pixels, variant);
+            match decode_variant(&mut det, variant, &prepared) {
+                DecodeOutcome::Unavailable(detail) => {
+                    // A check that never completed: the negative sweep is
+                    // only as strong as its weakest variant, so the failure
+                    // is preserved rather than flattened into "not found".
+                    failed_variants.push(json!({"variant": variant, "detail": detail}));
                 }
-                candidates.push(Value::Object(entry));
+                DecodeOutcome::NotDetected => {
+                    // CorruptWatermark — inference completed, nothing
+                    // recoverable in these pixels. The only true negative.
+                }
+                DecodeOutcome::Bits(bits) => {
+                    let version = version_for_bit_length(bits.len());
+                    let mut entry = Map::new();
+                    entry.insert("variant".into(), variant.into());
+                    entry.insert("payload_bits".into(), (bits.len() as u64).into());
+                    entry.insert(
+                        "version".into(),
+                        version.map(Value::from).unwrap_or(Value::Null),
+                    );
+
+                    if version == Some("BCH_SUPER") {
+                        // Signpost: the payload is the algorithm list id of a
+                        // co-present watermark, zero-padded to capacity. Type
+                        // discovery metadata — useful corroboration that SOME
+                        // watermark was embedded, useless as a lookup key.
+                        let id = u64::from_str_radix(&bits, 2).ok();
+                        entry.insert(
+                            "signpost_list_id".into(),
+                            id.map(|v| json!(v)).unwrap_or(Value::Null),
+                        );
+                        entry.insert("lookup_values_b64".into(), json!([]));
+                    } else if let Some(v) = version {
+                        // Adobe reference encoding: the declared block value is
+                        // the ASCII string `<VERSION>*<bits>`, and the registry
+                        // stores base64 of those exact bytes.
+                        let reference = format!("{}*{}", v, bits);
+                        let b64 =
+                            base64::engine::general_purpose::STANDARD.encode(reference.as_bytes());
+                        entry.insert("lookup_values_b64".into(), json!([b64]));
+                    } else {
+                        entry.insert("lookup_values_b64".into(), json!([]));
+                    }
+                    candidates.push(Value::Object(entry));
+                }
             }
         }
     } else {
         return Some(json!({"error": "detector lock poisoned"}));
     }
 
+    // The sweep is complete only when every variant's inference ran to a
+    // verdict — positive or CorruptWatermark. Anything less is an incomplete
+    // CHECK, never a negative result: a watermark may be present in exactly
+    // the pixels the failed variant would have read.
+    let sweep = if failed_variants.is_empty() { "completed" } else { "incomplete" };
     let mut out = Map::new();
     out.insert("candidates".into(), candidates.into());
+    out.insert("sweep".into(), sweep.into());
+    out.insert("failed_variants".into(), failed_variants.into());
     out.insert(
         "detector".into(),
         json!({"name": "trustmark", "version": "0.5.0", "mode": "decode-only", "purpose": "recovery-lookup-only"}),
@@ -1055,7 +1122,10 @@ mod tests {
     }
 
     #[test]
-    fn oversized_pixels_report_not_checked_without_loading_decoder() {
+    fn oversized_input_makes_zero_model_load_attempts() {
+        // Injected seams: the runner is exercised end to end, the loader
+        // fails as an oversized input would, and the bogus models directory
+        // makes any load attempt observable as a decoder-cache entry.
         let mut det = Detector {
             models_dir: PathBuf::from("definitely-not-a-models-dir"),
             decoders: HashMap::new(),
@@ -1067,13 +1137,88 @@ mod tests {
                 scope: BlockScope::Whole,
             }],
         };
-        let pixels: Result<image::DynamicImage, PixelLoadError> = Err(PixelLoadError::TooLarge(
-            "image dimensions exceed the test cap".to_string(),
-        ));
-        let entry = assertion_entry(&declared, Some(&pixels.unwrap_err()), &HashMap::new());
-        assert_eq!(entry["detection"], "not_checked");
-        assert!(entry["detail"].as_str().unwrap().contains("test cap"));
-        assert!(det.decoders.is_empty());
+        let load = |_bytes: &[u8]| {
+            Err(PixelLoadError::TooLarge(
+                "image dimensions exceed the test cap".to_string(),
+            ))
+        };
+        let report = detect_with(&mut det, load, &[declared], &[]).expect("trustmark declaration");
+        assert_eq!(report["bindings"][0]["detection"], "not_checked");
+        assert!(report["bindings"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("test cap"));
+        assert!(
+            det.decoders.is_empty(),
+            "oversized input must not attempt any model load"
+        );
+        // the declaration's blocks are still reported, unchecked
+        let rows = report["bindings"][0]["blocks"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["verdict"], "unchecked");
+    }
+
+    #[test]
+    fn admitted_input_attempts_the_model_load() {
+        // Control for the oversized test: identical harness, but the loader
+        // admits the pixels — the runner MUST attempt the variant load. The
+        // attempt is observable as a decoder-cache entry even though the
+        // bogus models directory makes the load itself fail, and the failure
+        // surfaces as decoder_unavailable rather than a negative result.
+        let mut det = Detector {
+            models_dir: PathBuf::from("definitely-not-a-models-dir"),
+            decoders: HashMap::new(),
+        };
+        let declared = DeclaredBinding {
+            alg: "com.adobe.trustmark.Q".to_string(),
+            blocks: vec![DeclaredBlock {
+                value: Some(b"BCH_5*1".to_vec()),
+                scope: BlockScope::Whole,
+            }],
+        };
+        let load = |_bytes: &[u8]| Ok(image::DynamicImage::new_rgba8(8, 8));
+        let report = detect_with(&mut det, load, &[declared], &[]).expect("trustmark declaration");
+        assert!(
+            det.decoders.contains_key("Q"),
+            "admitted input must attempt the model load"
+        );
+        assert_eq!(report["bindings"][0]["detection"], "decoder_unavailable");
+    }
+
+    #[test]
+    fn pixel_failure_does_not_bypass_another_assertions_scope_check() {
+        // Two assertions share the batch: one comparable (needs pixels), one
+        // entirely region-scoped (never does). The pixel load fails — the
+        // comparable assertion reports not_checked, but the scoped one's
+        // verdict is its own scope classification, not the batch's failure.
+        let mut det = Detector {
+            models_dir: PathBuf::from("definitely-not-a-models-dir"),
+            decoders: HashMap::new(),
+        };
+        let comparable = DeclaredBinding {
+            alg: "com.adobe.trustmark.Q".to_string(),
+            blocks: vec![DeclaredBlock {
+                value: Some(b"BCH_5*1".to_vec()),
+                scope: BlockScope::Whole,
+            }],
+        };
+        let scoped = DeclaredBinding {
+            alg: "com.adobe.trustmark.P".to_string(),
+            blocks: vec![DeclaredBlock {
+                value: Some(b"BCH_5*1".to_vec()),
+                scope: BlockScope::Region,
+            }],
+        };
+        let load = |_bytes: &[u8]| {
+            Err(PixelLoadError::TooLarge("test cap".to_string()))
+        };
+        let report =
+            detect_with(&mut det, load, &[comparable, scoped], &[]).expect("trustmark declaration");
+        let bindings = report["bindings"].as_array().unwrap();
+        assert_eq!(bindings[0]["detection"], "not_checked");
+        assert_eq!(bindings[1]["detection"], "unchecked_scope");
+        let rows = bindings[1]["blocks"].as_array().unwrap();
+        assert_eq!(rows[0]["verdict"], "unchecked_scope");
     }
 
     #[test]
