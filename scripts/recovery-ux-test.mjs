@@ -240,6 +240,42 @@ try {
             durabilityText.slice(0, 120));
     });
 
+    // 2b. mixed matched/mismatch evidence is a mismatch, not partial success.
+    {
+        const mixedPayload = recoveredResultPayload();
+        const matched = mixedPayload.durability.bindings[0];
+        mixedPayload.durability.bindings = [
+            matched,
+            {
+                ...matched,
+                detection: 'mismatch',
+                detail: 'decoded payload differs from the declared block',
+                blocks: [{ index: 0, scope: 'whole', verdict: 'mismatch', hamming_distance: 12 }],
+                coverage: { total: 1, matched: 0 },
+            },
+        ];
+        await scenario('mixed durability', mockRecoverOnce(jobResult({
+            status: 'recovered',
+            manifest_id: '7d6393966c9d0cb70e5077cb1ab90a82a4535b6a10a9f1c600d9542eedf96265',
+            alg: 'com.adobe.trustmark.Q',
+            candidates_tested: 1,
+            candidates_validated: [{ manifest_id: 'a'.repeat(64), hard_binding_validated: false, validation: null }],
+            detail: null,
+            validation: null,
+            recovered_result: mixedPayload,
+        })), async (page) => {
+            await page.click('#recoveryStartBtn');
+            await page.waitForFunction(() => {
+                const p = document.getElementById('recoveryPanel');
+                return p && p.innerText.includes('Signed original recovered');
+            }, { timeout: 15000 });
+            const durabilityText = await page.locator('#credentialDurabilitySection').innerText();
+            row('durability: matched plus mismatch reports the mismatch, not partial verification',
+                durabilityText.includes('Watermark payload mismatch') && !durabilityText.includes('Watermark partly verified'),
+                durabilityText.slice(0, 140));
+        });
+    }
+
     // 3. unresolved — honest uncertainty, never accusatory
     await scenario('unresolved', mockRecoverOnce(jobResult({
         status: 'unresolved', manifest_id: null, alg: 'com.adobe.trustmark.Q',
@@ -399,6 +435,38 @@ try {
             row('durability: signed watermarked original surfaces the declared binding',
                 durabilityText.includes('Watermark declared, unchecked') && durabilityText.includes('recovery key'),
                 durabilityText.slice(0, 120));
+        } finally {
+            await browser.close();
+        }
+    }
+
+    // 7b. AI evidence explains itself before the ingredient-chain fallback.
+    {
+        const browser = await chromium.launch();
+        try {
+            const page = await browser.newPage();
+            await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => typeof updateDigitalSourceType === 'function', { timeout: 10000 });
+            const aiText = await page.evaluate(() => {
+                updateDigitalSourceType(
+                    { code: 'digitalCapture', label: 'Digital Camera (RAW)', basis: 'ingredient' },
+                    [{ code: 'compositeWithTrainedAlgorithmicMedia', label: 'Composite (AI + Camera)', basis: 'signed_action', reason: 'edit_action' }],
+                );
+                return document.getElementById('digitalSourceHint').textContent;
+            });
+            row('digital source: AI hint takes precedence over ingredient evidence in the subline',
+                aiText.includes('signed edit history explicitly records generative AI') && !aiText.includes('ingredient chain'),
+                aiText);
+            const ingredientText = await page.evaluate(() => {
+                updateDigitalSourceType(
+                    { code: 'digitalCapture', label: 'Digital Camera (RAW)', basis: 'ingredient' },
+                    [],
+                );
+                return document.getElementById('digitalSourceHint').textContent;
+            });
+            row('digital source: ingredient-chain subline remains when no AI hint exists',
+                ingredientText.includes('signed ingredient chain'),
+                ingredientText);
         } finally {
             await browser.close();
         }

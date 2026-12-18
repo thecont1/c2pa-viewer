@@ -832,9 +832,7 @@ function updateDigitalSourceType(digitalSourceType, hints) {
         if (hintEl) {
             let hintText = '';
             if (!declared) {
-                if (ingredientEvidence) {
-                    hintText = 'The signer didn’t declare the asset’s source type directly — the signed ingredient chain is the evidence for this classification.';
-                } else if (hint && aiCodes.has(hint.code)) {
+                if (hint && aiCodes.has(hint.code)) {
                     if (hint.basis === 'signed_action') {
                         hintText = 'The signer didn’t declare a source type — but the signed edit history explicitly records generative AI content.';
                     } else {
@@ -842,6 +840,8 @@ function updateDigitalSourceType(digitalSourceType, hints) {
                             ? 'The signer didn’t declare a source type — but the signed edit history shows AI-generated content was added.'
                             : 'The signer didn’t declare a source type — the signing tool’s identity suggests AI involvement.';
                     }
+                } else if (ingredientEvidence) {
+                    hintText = 'The signer didn’t declare the asset’s source type directly — the signed ingredient chain is the evidence for this classification.';
                 } else {
                     hintText = 'The signer didn’t say how this image was made.';
                 }
@@ -934,6 +934,10 @@ function renderCredentialDurability({ softBindings = [], durability = null, hasC
                     state = 'verified';
                     value = 'Durable watermark verified';
                     copy = 'A watermark in the pixels exactly matches the signed declaration. If metadata is stripped, the watermark can still lead back to this signed record.';
+                } else if (detections.includes('mismatch')) {
+                    state = 'attention';
+                    value = 'Watermark payload mismatch';
+                    copy = 'A watermark decodes in the pixels, but its payload does not match the signed declaration. Recovery evidence is uncertain.';
                 } else if (exact > 0 || partial > 0) {
                     const coverage = durabilityCoverage(rows);
                     state = 'incomplete';
@@ -941,10 +945,6 @@ function renderCredentialDurability({ softBindings = [], durability = null, hasC
                     copy = coverage.total
                         ? `${coverage.matched} of ${coverage.total} declared watermark blocks match the pixels. Recovery may still be possible, but durable coverage is incomplete.`
                         : 'At least one declared watermark partly matches the pixels, but durable coverage is incomplete.';
-                } else if (detections.includes('mismatch')) {
-                    state = 'attention';
-                    value = 'Watermark payload mismatch';
-                    copy = 'A watermark decodes in the pixels, but its payload does not match the signed declaration. Recovery evidence is uncertain.';
                 } else if (detections.every((d) => d === 'not_detected')) {
                     state = 'attention';
                     value = 'Declared watermark not detected';
