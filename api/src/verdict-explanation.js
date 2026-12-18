@@ -413,8 +413,9 @@ export function explainVerdict(result) {
         const details = {
             recovered: 'Embedded credentials were stripped downstream, but the watermark in the pixels resolved to a manifest whose claim signature validates — the original provenance is recovered and cryptographically sound. The hard binding mismatch is expected: recompression is what destroys embedded manifests.',
             resolved_unvalidated: 'A watermark payload decodes and resolves to registered manifests, but none validates cryptographically — the resolution is noise, collision, or a poisoned registry entry. This is not evidence about the asset either way.',
-            unresolved: 'A watermark payload decodes from the pixels — this asset was very likely signed at some point — but no manifest in the resolution registry declares it. The record may never have been verified here, or the decode may be coincidental noise.',
+            unresolved: 'A watermark payload decodes from the pixels and served as a registry lookup key, but the search is unresolved — no manifest in the resolution registry declares it. The record may never have been verified here, or the decode may be coincidental noise.',
             no_lookup_keys: 'Watermark decode output was not registry-shaped; nothing could be looked up.',
+            check_incomplete: 'The watermark recovery sweep did not complete — a pixel-load or inference failure interrupted the check. An incomplete check is not a negative result: a watermark may or may not be present.',
         };
         checks.push({
             check: 'recovery',
@@ -438,7 +439,9 @@ export function explainVerdict(result) {
         if (recovery && recovery.status === 'recovered') {
             summary = 'No embedded credentials — but provenance RECOVERED: the asset was stripped downstream (platform re-save, screenshot, or metadata-dropping pipeline), and the watermark surviving in the pixels resolved to a cryptographically sound signed record. Treat the recovered provenance as the asset\'s history; note that the bytes have been transformed since signing.';
         } else if (recovery && recovery.status === 'unresolved') {
-            summary = 'No signed provenance embedded — however, a watermark payload decodes from the pixels, so this asset was very likely signed once. The record is not in the resolution registry: it may never have been verified through this service, or the decode is coincidental noise.';
+            summary = 'No signed provenance embedded — however, a watermark payload decodes from the pixels. Used as a registry lookup key, the search is unresolved: no indexed record declares it — the record may never have been verified through this service, or the decode is coincidental noise.';
+        } else if (recovery && recovery.status === 'check_incomplete') {
+            summary = 'No signed provenance embedded — and the watermark recovery check did not complete, so its absence here is not evidence either way: a watermark may or may not survive in the pixels.';
         } else {
             summary = 'No signed provenance: the asset embeds no C2PA manifest, so there is nothing to verify — absence of credentials is not evidence of anything.';
         }

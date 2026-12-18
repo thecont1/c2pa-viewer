@@ -15,6 +15,11 @@ import { indexFromContainerResult } from './resolution.js';
 
 const ENGINE_INFO = { name: 'c2pa-node', version: '0.12.1' };
 const PART_BYTES = 8 * 1024 * 1024;
+// Sniff window for format detection. ISO-BMFF compatible brands start at
+// byte 16 and the ftyp box can carry several of them, so a 12-byte head can
+// never see an avif compatible brand — the scan window must cover realistic
+// brand lists, and 256 bytes is what the detectors scan.
+const SNIFF_BYTES = 256;
 const BROWSER_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
@@ -101,7 +106,7 @@ async function streamUpstreamToR2(env, key, resp, contentType, capBytes = MAX_JO
     const reader = resp.body.getReader();
     const buf = new Uint8Array(PART_BYTES);
     let off = 0, total = 0, partNumber = 1;
-    const head = new Uint8Array(12);
+    const head = new Uint8Array(SNIFF_BYTES);
     let headLen = 0;
 
     async function flushPart() {
@@ -121,7 +126,7 @@ async function streamUpstreamToR2(env, key, resp, contentType, capBytes = MAX_JO
                 try { await reader.cancel(); } catch { }
                 throw new TerminalJobError(413, 'payload_too_large', 'asset exceeds the admitted asynchronous verification cap', { max_job_bytes: capBytes });
             }
-            const headNeed = Math.min(12 - headLen, value.byteLength);
+            const headNeed = Math.min(SNIFF_BYTES - headLen, value.byteLength);
             if (headNeed > 0) { head.set(value.subarray(0, headNeed), headLen); headLen += headNeed; }
             while (pos < value.byteLength) {
                 const n = Math.min(PART_BYTES - off, value.byteLength - pos);
@@ -190,7 +195,7 @@ async function finishJob(env, row, terminal, resultOrError, sizeBytes) {
 }
 
 async function objectHeadBytes(env, key) {
-    const obj = await env.JOBS_BUCKET.get(key, { range: { length: 12 } });
+    const obj = await env.JOBS_BUCKET.get(key, { range: { length: SNIFF_BYTES } });
     if (!obj) return null;
     return new Uint8Array(await obj.arrayBuffer());
 }
@@ -429,9 +434,18 @@ async function processJob(env, jobId, token, deferCount = 0) {
         // charge, and never a silent success without the attestation.
         if (row.receipt) {
             if (!(await receiptsAvailable(env))) {
+                // Release only a claim THIS message owns: the token guard
+                // keeps the update from stealing the row back when the claim
+                // has since moved to another message (lease expiry plus a
+                // redelivery, or operator intervention). When the row is
+                // already unclaimed the update matches nothing — correct:
+                // there is nothing to release — and when another message
+                // owns it, that message is processing the job and must not
+                // be displaced. The re-enqueue is unconditional either way:
+                // an unclaimed queued row has no other handler coming.
                 await env.DB.prepare(
-                    `UPDATE jobs SET status='queued', processing_token=NULL, updated_at=? WHERE job_id=?`
-                ).bind(nowIso(), row.job_id).run();
+                    `UPDATE jobs SET status='queued', processing_token=NULL, updated_at=? WHERE job_id=? AND processing_token=?`
+                ).bind(nowIso(), row.job_id, token).run();
                 await deferReceiptJob(env, jobId, deferCount);
                 return;
             }

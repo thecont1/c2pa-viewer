@@ -113,14 +113,36 @@ function sniffMagic(u8) {
         u8[offset + 3] === brand.charCodeAt(3)
     );
     if (isBrand(4, 'ftyp') && u8.byteLength >= 12) {
-        const declaredSize = ((u8[0] << 24) | (u8[1] << 16) | (u8[2] << 8) | u8[3]) >>> 0;
-        const largeSize = declaredSize === 1;
+        const size32 = ((u8[0] << 24) | (u8[1] << 16) | (u8[2] << 8) | u8[3]) >>> 0;
+        // Extended-size boxes carry a 64-bit largesize at bytes 8-15: the
+        // major brand moves to 16 and the compatible list to 24. When size32
+        // is 1 the 32-bit value is a sentinel, never the scan bound.
+        const largeSize = size32 === 1;
         const majorOffset = largeSize ? 16 : 8;
         if (isBrand(majorOffset, 'avif') || isBrand(majorOffset, 'avis')) return 'AVIF';
         const brandsStart = largeSize ? 24 : 16;
-        const boxEnd = declaredSize >= brandsStart ? Math.min(declaredSize, u8.byteLength) : u8.byteLength;
-        for (let offset = brandsStart; offset + 4 <= boxEnd; offset += 4) {
-            if (isBrand(offset, 'avif') || isBrand(offset, 'avis')) return 'AVIF';
+        const headerMin = largeSize ? 24 : 16;
+        let declared = null;
+        if (largeSize) {
+            if (u8.byteLength >= 16) {
+                const hi = ((u8[8] << 24) | (u8[9] << 16) | (u8[10] << 8) | u8[11]) >>> 0;
+                const lo = ((u8[12] << 24) | (u8[13] << 16) | (u8[14] << 8) | u8[15]) >>> 0;
+                declared = hi * 0x100000000 + lo;
+            }
+        } else {
+            declared = size32;
+        }
+        if (declared !== null) {
+            // The scan never leaves the declared box: a size shorter than the
+            // box's own header is malformed and scans nothing (brands in
+            // following boxes are not evidence), while size zero means the
+            // box runs to end-of-file and the whole window is in scope.
+            const scanEnd = declared === 0 ? u8.byteLength
+                : declared < headerMin ? 0
+                    : Math.min(declared, u8.byteLength);
+            for (let offset = brandsStart; offset + 4 <= scanEnd; offset += 4) {
+                if (isBrand(offset, 'avif') || isBrand(offset, 'avis')) return 'AVIF';
+            }
         }
     }
     return null;

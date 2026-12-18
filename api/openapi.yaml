@@ -1976,16 +1976,21 @@ components:
           properties:
             status:
               type: string
-              enum: [recovered, resolved_unvalidated, unresolved, no_lookup_keys]
+              enum: [recovered, resolved_unvalidated, unresolved, no_lookup_keys, check_incomplete]
               description: |
                 recovered — a registry candidate's claim signature validates;
                 the watermark in the pixels is the binding to this asset.
                 resolved_unvalidated — candidates exist in the registry but
                 none validates (noise, collision, or a poisoned entry).
                 unresolved — a payload decoded but no indexed manifest
-                declares it: likely signed at some point, but the record is
-                not in this registry — or a coincidental extraction.
+                declares it: the decoded value is a lookup key whose registry
+                search found nothing — the record was never indexed here, or
+                the decode is a coincidental extraction.
                 no_lookup_keys — decode output was not registry-shaped.
+                check_incomplete — the decode sweep itself did not complete
+                (pixel-load or per-variant inference failure); an incomplete
+                check is not a negative result — a watermark may or may not
+                be present.
             manifest_id:
               type: [string, 'null']
               description: Content-addressed id of the recovered manifest store, when recovered.
@@ -2342,10 +2347,15 @@ components:
                 vendored C2PA soft binding algorithm list. These are declarations only —
                 detection of the watermark in the pixels is the durability scan (jobs
                 `durability.detect`), and recovery is the resolver's question. An entry
-                with null `alg` and a non-null `watermarked_action` is a malformed
-                manifest declaring watermarking without the required binding assertion;
-                it is surfaced rather than hidden because the declaration is part of
-                the signed record.
+                with null `alg` and a non-null `watermarked_action` is an unattributed
+                watermarking action: the signed record declares watermarking through a
+                `c2pa.watermarked.*` action without linking it to any binding assertion.
+                That is not evidence of a malformed manifest — a valid `unbound`
+                declaration references nothing by construction, and a standalone `bound`
+                row occurs whenever the reference cannot be resolved within the record.
+                These rows are surfaced rather than hidden because the declaration is
+                part of the signed record; clients should consult validation results to
+                determine whether the claim itself failed.
               items:
                 type: object
                 required: [alg, list_id, type, listed, name, block_count, watermarked_action]

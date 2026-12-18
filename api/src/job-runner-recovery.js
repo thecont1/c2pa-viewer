@@ -12,11 +12,33 @@ export async function maybeRecover({ env, spec, port, verifyBody, waitUntil }) {
     try {
         if (!env.DB || !env.MANIFESTS_BUCKET) return null;
         const analysis = JSON.parse(new TextDecoder().decode(verifyBody));
-        const candidates = analysis
-            && analysis.recovery_decode
-            && Array.isArray(analysis.recovery_decode.candidates)
-            ? analysis.recovery_decode.candidates : null;
-        if (!candidates || !candidates.length) return null;
+        const decode = analysis && analysis.recovery_decode && typeof analysis.recovery_decode === 'object'
+            ? analysis.recovery_decode : null;
+        const candidates = decode && Array.isArray(decode.candidates) ? decode.candidates : null;
+        if (!candidates || !candidates.length) {
+            // No payload decoded. That is a negative RESULT only when every
+            // variant's inference ran to completion — a sweep degraded by
+            // pixel-load or per-variant failures is an incomplete CHECK, and
+            // reporting it as "nothing watermark-shaped decoded" would assert
+            // evidence the sweep never gathered.
+            if (decode && decode.sweep === 'incomplete') {
+                const failures = Array.isArray(decode.failed_variants) ? decode.failed_variants : [];
+                const reasons = [];
+                if (typeof decode.decode_error === 'string' && decode.decode_error) reasons.push(decode.decode_error);
+                for (const f of failures) {
+                    if (f && typeof f.detail === 'string') reasons.push(`variant ${f.variant}: ${f.detail}`);
+                }
+                analysis.recovery = {
+                    status: 'check_incomplete',
+                    detail: reasons.length
+                        ? `the watermark recovery sweep could not complete: ${reasons.join('; ')}`
+                        : 'the watermark recovery sweep could not complete',
+                };
+                // The decode diagnostic stays: it IS the explanation.
+                return new TextEncoder().encode(JSON.stringify(analysis)).buffer;
+            }
+            return null;
+        }
 
         const recovery = await resolveRecovery({ env, spec, port, candidates, waitUntil });
         if (!recovery) return null;
@@ -83,7 +105,14 @@ export async function resolveRecovery({ env, spec, port, candidates, waitUntil }
         if (attempt) attempts.push(attempt);
     }
 
-    const sound = attempts.find((a) => a.claim_signature_validated);
+    // Cryptographic validation is necessary but not sufficient: the
+    // recovery claim is that the watermark binds THIS asset to the manifest,
+    // and only a whole-image binding carries that claim. The sidecar
+    // analysis re-runs durability correlation with scope awareness — a
+    // region-scoped declaration never compares whole-image payloads, so its
+    // registry match cannot produce recovered — and a collision-resolution
+    // shows up as a mismatch rather than a match.
+    const sound = attempts.find((a) => a.claim_signature_validated && wholeImageBindingConfirmed(a.analysis));
     if (sound) {
         return {
             status: 'recovered',
@@ -95,12 +124,28 @@ export async function resolveRecovery({ env, spec, port, candidates, waitUntil }
             detail: 'a manifest recovered from the registry validates cryptographically against the signed record; the watermark in the pixels is the binding to this asset',
         };
     }
+    const validatedButUnbound = attempts.some((a) => a.claim_signature_validated);
     return {
         status: 'resolved_unvalidated',
         candidates_tested: attempts.length,
         attempts: attempts.map((a) => ({ manifest_id: a.manifest_id, validation: a.validation })),
-        detail: 'the decoded payload resolves to registered manifests, but none validates — the resolution is noise, collision, or a poisoned entry, never evidence',
+        detail: validatedButUnbound
+            ? 'the decoded payload resolves to a manifest that validates cryptographically, but the watermark does not corroborate a whole-image binding to this asset — the declaration is region-scoped or the resolution is a collision, never evidence'
+            : 'the decoded payload resolves to registered manifests, but none validates — the resolution is noise, collision, or a poisoned entry, never evidence',
     };
+}
+
+// The sidecar analysis confirms a whole-image binding when its durability
+// correlation reports a match — scoped blocks never compare, so matched and
+// partial_match are only reachable for whole-image declarations, and any
+// exact-match block is a corroborated binding between this manifest and
+// these pixels.
+export function wholeImageBindingConfirmed(analysis) {
+    const bindings = analysis
+        && analysis.durability
+        && Array.isArray(analysis.durability.bindings)
+        ? analysis.durability.bindings : [];
+    return bindings.some((b) => b && (b.detection === 'matched' || b.detection === 'partial_match'));
 }
 
 // Validate one recovered candidate: fetch the store bytes from the

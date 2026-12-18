@@ -25,7 +25,14 @@ const DEFAULT_RECEIPT_ISSUER = 'https://c2pa.creds.im';
 
 function isLoopbackHostname(hostname) {
     const h = String(hostname || '').toLowerCase();
-    return h === 'localhost' || h.endsWith('.localhost') || h.startsWith('127.') || h === '::1' || h === '[::1]';
+    if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '[::1]') return true;
+    // 127.0.0.0/8 is loopback only as a complete dotted-quad IPv4 address —
+    // a prefix test would also match hostnames like 127.attacker.example,
+    // which resolve anywhere. Non-canonical forms (octal, hex, shortforms)
+    // are not loopback here: what is not recognisably loopback stays https-only.
+    const octets = h.split('.');
+    if (octets.length !== 4 || octets[0] !== '127') return false;
+    return octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255);
 }
 
 // The issuer is part of the receipt's evidence identity. It is configurable
