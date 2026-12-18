@@ -278,6 +278,69 @@ const directIndex = extractManifestData(makeStore({
 check('direct action softwareAgentIndex resolves to an inline agent',
     directIndex.actions[0].softwareAgent && directIndex.actions[0].softwareAgent.name === 'Direct Editor');
 
+// — softwareAgent precedence ladder: own-inline > own-index > inherited-inline > inherited-index —
+{
+    // the review case: the template carries an inline agent, the action its
+    // own index — the action is the more specific declaration and must win
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Indexed Agent' }],
+                templates: [{ action: 'c2pa.edited', softwareAgent: { name: 'Template Inline' } }],
+                actions: [{ action: 'c2pa.edited', softwareAgentIndex: 0 }],
+            },
+        }],
+    }));
+    check('action own index outranks inherited inline agent',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Indexed Agent',
+        JSON.stringify(out.actions[0].softwareAgent));
+}
+{
+    // action providing both its own inline agent and an index: inline wins
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Indexed Agent' }],
+                actions: [{ action: 'c2pa.edited', softwareAgent: { name: 'Own Inline' }, softwareAgentIndex: 0 }],
+            },
+        }],
+    }));
+    check('action own inline agent outranks its own index',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Own Inline');
+}
+{
+    // inherited index still resolves when the action declares nothing
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Inherited Indexed' }],
+                templates: [{ action: 'c2pa.edited', softwareAgentIndex: 0 }],
+                actions: [{ action: 'c2pa.edited' }],
+            },
+        }],
+    }));
+    check('inherited index resolves when the action declares no agent',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Inherited Indexed');
+}
+{
+    // inherited inline is the fallback when the action has neither form
+    const out = extractManifestData(makeStore({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                softwareAgents: [{ name: 'Indexed Agent' }],
+                templates: [{ action: 'c2pa.edited', softwareAgent: { name: 'Inherited Inline' }, softwareAgentIndex: 0 }],
+                actions: [{ action: 'c2pa.edited' }],
+            },
+        }],
+    }));
+    check('inherited inline outranks inherited index',
+        out.actions[0].softwareAgent && out.actions[0].softwareAgent.name === 'Inherited Inline');
+}
+
 const snakeIngredient = extractManifestData(makeStore({
     ingredients: [{ title: 'ai-layer.png', digital_source_type: 'trainedAlgorithmicMedia' }],
 }));

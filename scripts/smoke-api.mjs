@@ -173,7 +173,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ------------------------------------------------------------------ main --
 
 async function main() {
-    for (const p of [PORT_A, PORT_B, PORT_UPSTREAM]) {
+    for (const p of [PORT_A, PORT_B, PORT_UPSTREAM, PORT_C]) {
         if (!(await portFree(p))) {
             console.error(`port ${p} is not free — refusing to start`);
             process.exit(1);

@@ -150,6 +150,68 @@ const index = { algorithms: { 'com.adobe.trustmark.Q': { id: 4, type: 'watermark
     check('missing algorithm index degrades to unlisted', out.length === 1 && out[0].listed === false && out[0].list_id === null);
 }
 
+// — instance representation and manifest-identity cases (review batch) —
+{
+    // the SDK's split representation: base label + separate positive
+    // instance. The reference targets the second assertion only.
+    const out = extractSoftBindings({
+        assertions: [
+            { label: 'c2pa.soft-binding', data: { alg: 'com.adobe.trustmark.Q', blocks: [] } },
+            { label: 'c2pa.soft-binding', instance: 1, data: { alg: 'com.adobe.trustmark.P', blocks: [] } },
+        ],
+        actions: [{ action: 'c2pa.watermarked.bound', parameters: { relatedAssertions: [{ url: 'self#jumbf=c2pa.assertions/c2pa.soft-binding__1' }] } }],
+    }, index, 'self');
+    check('split label-and-instance matches the suffixed reference', out.length === 2
+        && out[0].watermarked_action === null
+        && out[1].watermarked_action === 'bound', JSON.stringify(out));
+}
+{
+    // a zero instance is not a spec suffix: the assertion IS the bare label
+    const out = extractSoftBindings({
+        assertions: [
+            { label: 'c2pa.soft-binding', instance: 0, data: { alg: 'com.adobe.trustmark.Q', blocks: [] } },
+        ],
+        actions: [{ action: 'c2pa.watermarked.bound', parameters: { relatedAssertions: [{ url: 'self#jumbf=c2pa.assertions/c2pa.soft-binding' }] } }],
+    }, index, 'self');
+    check('non-positive instance does not suffix the join key', out.length === 1
+        && out[0].watermarked_action === 'bound', JSON.stringify(out));
+}
+{
+    // absolute reference scoped to the active manifest attributes
+    const out = extractSoftBindings({
+        assertions: [
+            { label: 'c2pa.soft-binding', data: { alg: 'com.adobe.trustmark.Q', blocks: [] } },
+        ],
+        actions: [{ action: 'c2pa.watermarked.bound', parameters: { relatedAssertions: [{ url: 'self#jumbf=/c2pa/self/c2pa.assertions/c2pa.soft-binding' }] } }],
+    }, index, 'self');
+    check('absolute reference to the active manifest attributes', out.length === 1
+        && out[0].watermarked_action === 'bound', JSON.stringify(out));
+}
+{
+    // the same trailing label in a FOREIGN manifest asserts nothing locally
+    const out = extractSoftBindings({
+        assertions: [
+            { label: 'c2pa.soft-binding', data: { alg: 'com.adobe.trustmark.Q', blocks: [] } },
+        ],
+        actions: [{ action: 'c2pa.watermarked.bound', parameters: { relatedAssertions: [{ url: 'self#jumbf=/c2pa/urn:uuid:foreign/c2pa.assertions/c2pa.soft-binding' }] } }],
+    }, index, 'self');
+    check('foreign-manifest reference never attributes', out.length === 2
+        && out[0].watermarked_action === null
+        && out[1].watermarked_action === 'bound'
+        && out[1].alg === null, JSON.stringify(out));
+}
+{
+    // a bare label is not a reference — no attribution
+    const out = extractSoftBindings({
+        assertions: [
+            { label: 'c2pa.soft-binding', data: { alg: 'com.adobe.trustmark.Q', blocks: [] } },
+        ],
+        actions: [{ action: 'c2pa.watermarked.bound', parameters: { relatedAssertions: [{ url: 'c2pa.soft-binding' }] } }],
+    }, index, 'self');
+    check('unparseable reference never attributes', out.length === 2
+        && out[0].watermarked_action === null, JSON.stringify(out));
+}
+
 if (failures) {
     console.error(`${failures} softbinding regression check(s) failed`);
     process.exit(1);

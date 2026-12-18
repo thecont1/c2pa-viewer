@@ -15,9 +15,12 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Builder, LocalSigner, Reader } from '@contentauth/c2pa-node';
 
-const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
+// fileURLToPath, never .pathname: an encoded checkout path (spaces, non-ASCII)
+// would resolve the fixture tree somewhere that does not exist.
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = resolve(ROOT, 'fixtures/gps.jpg');
 const OUT = resolve(ROOT, 'fixtures/signed-gps.jpg');
 const CERT_SHA256 = {

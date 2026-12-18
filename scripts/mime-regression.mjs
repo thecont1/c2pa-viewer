@@ -31,6 +31,54 @@ check('HEIF major brand is not mislabeled as AVIF',
 check('JPEG magic still wins over an octet-stream hint',
     resolveMime(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), 'application/octet-stream', 'x.bin') === 'image/jpeg');
 
+// — box-boundary correctness: the compatible-brand scan must not leave the
+// declared ftyp box —
+function bmffExtended(major, compatible = []) {
+    // size32 = 1 sentinel, 64-bit largesize, major at 16, brands at 24
+    const size = 24 + compatible.length * 4;
+    const bytes = (s) => Array.from(s).map((c) => c.charCodeAt(0));
+    const out = [0, 0, 0, 1, ...bytes('ftyp')];
+    out.push(0, 0, 0, 0, (size >>> 24) & 255, (size >>> 16) & 255, (size >>> 8) & 255, size & 255);
+    out.push(...bytes(major), 0, 0, 0, 0);
+    for (const brand of compatible) out.push(...bytes(brand));
+    return new Uint8Array(out);
+}
+
+check('AVIF compatible brand in an extended-size box resolves',
+    resolveMime(bmffExtended('mif1', ['mif1', 'avif']), 'application/octet-stream', 'x.bin') === 'image/avif');
+check('AVIF major brand in an extended-size box resolves',
+    resolveMime(bmffExtended('avif'), 'application/octet-stream', 'x.bin') === 'image/avif');
+
+// a declared box that ends before the avif bytes: the brand belongs to the
+// FOLLOWING box and must not count as evidence for this one
+function truncatedThenAvif() {
+    const bytes = (s) => Array.from(s).map((c) => c.charCodeAt(0));
+    // ftyp box declares size 16 (header + major + minor, no compatibles)...
+    const out = [0, 0, 0, 16, ...bytes('ftyp'), ...bytes('mif1'), 0, 0, 0, 0];
+    // ...then a second box carries the bytes 'avif' where its own data starts
+    out.push(0, 0, 0, 12, ...bytes('avif'), 0, 0, 0, 0);
+    return new Uint8Array(out);
+}
+check('brand bytes in a following box are not scanned',
+    resolveMime(truncatedThenAvif(), 'application/octet-stream', 'x.bin') !== 'image/avif');
+
+// a declared size shorter than the box header is malformed: no scan at all
+function malformedTinyBox() {
+    const bytes = (s) => Array.from(s).map((c) => c.charCodeAt(0));
+    const out = [0, 0, 0, 8, ...bytes('ftyp'), ...bytes('mif1'), 0, 0, 0, 0, ...bytes('avif')];
+    return new Uint8Array(out);
+}
+check('malformed short box does not scan',
+    resolveMime(malformedTinyBox(), 'application/octet-stream', 'x.bin') !== 'image/avif');
+
+// size zero means the box runs to end-of-file: the window is in scope
+function zeroSizeAvif() {
+    const bytes = (s) => Array.from(s).map((c) => c.charCodeAt(0));
+    return new Uint8Array([0, 0, 0, 0, ...bytes('ftyp'), ...bytes('mif1'), 0, 0, 0, 0, ...bytes('avif')]);
+}
+check('size-zero box scans to end of window',
+    resolveMime(zeroSizeAvif(), 'application/octet-stream', 'x.bin') === 'image/avif');
+
 if (failures) {
     console.error(`mime regression: ${failures} failure(s)`);
     process.exit(1);

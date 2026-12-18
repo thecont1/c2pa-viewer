@@ -176,6 +176,70 @@ const nullFlatDst = classifyDigitalSource({
 });
 check('unusable flat source type does not hide a namespaced declaration', nullFlatDst.digital_source_type.code === 'digitalCapture' && nullFlatDst.digital_source_type.basis === 'signed_metadata');
 
+// — resolved-action classification: template-provided source types count —
+// In a projected input the resolved actions array is authoritative: the
+// template is part of the signed declaration, and a raw read of the
+// assertion would never see the source type it supplies.
+{
+    const templated = classifyDigitalSource({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                templates: [{
+                    action: 'c2pa.created',
+                    digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+                }],
+                actions: [{ action: 'c2pa.created', when: '2025-01-01T00:00:00Z' }],
+            },
+        }],
+        // the resolved projection — extraction merged the template in
+        actions: [{
+            action: 'c2pa.created',
+            when: '2025-01-01T00:00:00Z',
+            digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+        }],
+        ingredients: [],
+    });
+    check('projected resolved actions carry template source types to the headline',
+        templated.digital_source_type.code === 'trainedAlgorithmicMedia');
+}
+{
+    // the negative control: an unprojected input (no resolved actions key)
+    // falls back to the raw assertion actions — which lack the template dst
+    const rawOnly = classifyDigitalSource({
+        assertions: [{
+            label: 'c2pa.actions.v2',
+            data: {
+                templates: [{
+                    action: 'c2pa.created',
+                    digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+                }],
+                actions: [{ action: 'c2pa.created', when: '2025-01-01T00:00:00Z' }],
+            },
+        }],
+        ingredients: [],
+    });
+    check('unprojected inputs keep raw-assertion selection',
+        rawOnly.digital_source_type.code !== 'trainedAlgorithmicMedia');
+}
+{
+    // v2 precedence in raw selection is preserved: v2 supersedes v1 when both exist
+    const both = classifyDigitalSource({
+        assertions: [
+            {
+                label: 'c2pa.actions',
+                data: { actions: [{ action: 'c2pa.created', digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture' }] },
+            },
+            {
+                label: 'c2pa.actions.v2',
+                data: { actions: [{ action: 'c2pa.created', digitalSourceType: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia' }] },
+            },
+        ],
+        ingredients: [],
+    });
+    check('raw selection keeps v2 precedence', both.digital_source_type.code === 'trainedAlgorithmicMedia');
+}
+
 if (failed) {
     console.error(`${failed} failed`);
     process.exit(1);

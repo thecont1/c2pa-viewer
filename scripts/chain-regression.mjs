@@ -109,6 +109,122 @@ check('root signer fields', verdictChain[0].signer && verdictChain[0].signer.iss
 check('tampered parent verdict', verdictChain[1].signature === 'invalid' && verdictChain[1].signer_trust === 'unknown' && verdictChain[1].failure_codes.length === 1 && verdictChain[1].failure_codes[0] === 'assertion.dataHash.mismatch');
 check('parent signer fields', verdictChain[1].signer && verdictChain[1].signer.common_name === 'Parent Signer');
 
+// — unattributed current failure fails closed —
+// The ingredient reference omits its label (a projection shape that occurs
+// when the ingredient assertion is not reflected as a labeled reference),
+// while the store-level ingredientDeltas carry a CURRENT failure for an
+// ingredient assertion of the parent. The exact assertion edge is invisible,
+// so the failure cannot be attributed to a specific hop — but it validates
+// SOME child of the parent, and the unlabeled reference is the suspect.
+// Chosen behavior: fail closed. Ambiguity never resolves in favor of
+// validity — the child's recorded valid signature must not be presented as
+// current truth.
+const ambiguousStore = {
+    active_manifest: 'outer',
+    validation_results: {
+        activeManifest: {
+            success: [{ code: 'claimSignature.validated' }],
+            informational: [],
+            failure: [],
+        },
+        ingredientDeltas: [{
+            ingredientAssertionURI: 'self#jumbf=/c2pa/outer/c2pa.assertions/c2pa.ingredient',
+            validationDeltas: {
+                success: [],
+                informational: [],
+                failure: [{
+                    code: 'assertion.dataHash.mismatch',
+                    url: 'self#jumbf=/c2pa/outer/c2pa.assertions/c2pa.ingredient',
+                    explanation: 'hash mismatch in the ingredient assertion',
+                }],
+            },
+        }],
+    },
+    manifests: {
+        outer: {
+            title: 'outer.jpg',
+            claim_generator: 'outer/1',
+            signature_info: { issuer: 'Root CA', common_name: 'Root Signer', time: '2024-01-02T03:04:05Z' },
+            ingredients: [{
+                title: 'child.jpg',
+                // label deliberately omitted — the projection shape under test
+                relationship: 'parentOf',
+                active_manifest: 'child',
+                validation_results: {
+                    activeManifest: {
+                        success: [{ code: 'claimSignature.validated' }],
+                        informational: [],
+                        failure: [],
+                    },
+                },
+            }],
+        },
+        child: {
+            title: 'child.jpg',
+            claim_generator: 'child/1',
+            signature_info: { issuer: 'Child CA', common_name: 'Child Signer', time: '2024-01-01T03:04:05Z' },
+            ingredients: [],
+        },
+    },
+};
+const ambiguousChain = manifestChain(ambiguousStore);
+check('unattributed current failure fails closed: child recorded valid is not current truth',
+    ambiguousChain.length === 2 && ambiguousChain[1].signature === 'invalid'
+    && ambiguousChain[1].failure_codes.includes('assertion.dataHash.mismatch'),
+    JSON.stringify(ambiguousChain[1] && { signature: ambiguousChain[1].signature, failures: ambiguousChain[1].failure_codes }));
+
+// control: when the parent DOES carry a reference claiming the entry's exact
+// assertion label, attribution is exact — an unrelated unlabeled sibling hop
+// is not poisoned by another edge's failure.
+const exoneratedStore = JSON.parse(JSON.stringify(ambiguousStore));
+exoneratedStore.manifests.outer.ingredients.push({
+    title: 'sibling.jpg',
+    label: 'c2pa.ingredient',
+    relationship: 'parentOf',
+    active_manifest: 'sibling',
+    validation_results: {
+        activeManifest: {
+            success: [{ code: 'claimSignature.validated' }],
+            informational: [],
+            failure: [],
+        },
+    },
+});
+exoneratedStore.manifests.sibling = {
+    title: 'sibling.jpg',
+    claim_generator: 'sibling/1',
+    signature_info: { issuer: 'Sibling CA', common_name: 'Sibling Signer', time: '2024-01-01T03:04:05Z' },
+    ingredients: [],
+};
+const exoneratedChain = manifestChain(exoneratedStore);
+const childNode = exoneratedChain.find((n) => n.label === 'child');
+const siblingNode = exoneratedChain.find((n) => n.label === 'sibling');
+check('exact attribution exonerates the unlabeled sibling hop',
+    childNode && childNode.signature !== 'invalid'
+    && siblingNode && siblingNode.signature === 'invalid'
+    && siblingNode.failure_codes.includes('assertion.dataHash.mismatch'),
+    JSON.stringify({ child: childNode && childNode.signature, sibling: siblingNode && siblingNode.signature }));
+
+
+// — Map-backed manifest stores index references identically —
+// lookupManifest already reads either backing; the indexing logic must too,
+// or a Map-backed store silently enumerates zero references and every
+// current failure attribution is dropped. The test store carries real
+// ingredientDeltas with exact assertion attribution: broken indexing drops
+// the failure entirely and the sibling reads valid — so this comparison is
+// not vacuous.
+{
+    const plain = manifestChain(exoneratedStore);
+    const plainSibling = plain.find((n) => n.label === 'sibling');
+    const mapStore = { ...exoneratedStore, manifests: new Map(Object.entries(exoneratedStore.manifests)) };
+    const mapped = manifestChain(mapStore);
+    const mappedSibling = mapped.find((n) => n.label === 'sibling');
+    check('Map-backed store indexes references for failure attribution',
+        mappedSibling && plainSibling
+        && mappedSibling.signature === 'invalid' && plainSibling.signature === 'invalid'
+        && JSON.stringify(mappedSibling.failure_codes) === JSON.stringify(plainSibling.failure_codes),
+        JSON.stringify(mappedSibling && { signature: mappedSibling.signature, failures: mappedSibling.failure_codes }));
+}
 const legacyStore = {
     active_manifest: 'outer',
     validation_results: { activeManifest: { success: [{ code: 'claimSignature.validated' }], failure: [] } },

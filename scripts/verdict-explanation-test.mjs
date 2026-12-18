@@ -319,8 +319,14 @@ function recoveryCheck(ex) {
     const ex = explainVerdict(r);
     const chk = recoveryCheck(ex);
     check('unresolved → not_applicable, never fail', chk.outcome === 'not_applicable');
-    check('unresolved detail says likely-signed honestly', /very likely signed at some point/.test(chk.detail));
-    check('unresolved summary carries the nuance', /very likely signed once/.test(ex.summary), ex.summary.slice(0, 90));
+    // The lookup-key framing: the decode is registry input, the search is
+    // unresolved — and nothing implies a signing history the noise floor
+    // cannot support. The noise caveat is retained either way.
+    check('unresolved detail frames decode as lookup key without implying signing history',
+        /lookup key/.test(chk.detail) && /unresolved/.test(chk.detail) && !/very likely signed/.test(chk.detail));
+    check('unresolved detail retains the noise caveat', /noise/.test(chk.detail));
+    check('unresolved summary carries the nuance without implying signing history',
+        /lookup key/.test(ex.summary) && /noise/.test(ex.summary) && !/very likely signed/.test(ex.summary), ex.summary.slice(0, 90));
 }
 {
     const r = baseResult();

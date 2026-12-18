@@ -225,7 +225,7 @@ try {
         await page.click('#recoveryStartBtn');
         await page.waitForFunction(() => {
             const p = document.getElementById('recoveryPanel');
-            return p && p.innerText.includes('record is unknown');
+            return p && p.innerText.includes('registry search is unresolved');
         }, { timeout: 15000 });
         const text = await page.locator('#recoveryPanel').innerText();
         row('unresolved: honestly uncertain, mentions noise floor',

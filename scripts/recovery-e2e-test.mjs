@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { indexManifestStore } from '../api/src/resolution.js';
-import { maybeRecover } from '../api/src/job-runner-recovery.js';
+import { maybeRecover, wholeImageBindingConfirmed } from '../api/src/job-runner-recovery.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = (process.argv[2] || 'http://localhost:8080').replace(/\/$/, '');
@@ -201,12 +201,64 @@ if (noCands) {
     check('no candidates means no augmentation at all', out3 === null);
 }
 
+// — act 4b: a completed negative sweep carries the completion marker —
+check('completed sweep is marked completed', v3.json.recovery_decode && v3.json.recovery_decode.sweep === 'completed',
+    v3.json.recovery_decode && v3.json.recovery_decode.sweep);
+
+// — act 4c: an incomplete sweep is an incomplete CHECK, never a negative —
+// synthetic decode shape: no candidates, but a variant failed. The worker
+// must surface check_incomplete rather than dropping to the negative copy.
+{
+    const synthetic = {
+        recovery_decode: {
+            candidates: [],
+            sweep: 'incomplete',
+            failed_variants: [{ variant: 'Q', detail: 'model load failed: missing decoder_Q.onnx' }],
+            detector: { name: 'trustmark' },
+        },
+    };
+    const bodyInc = new TextEncoder().encode(JSON.stringify(synthetic)).buffer;
+    const outInc = await maybeRecover({ env, spec, port, verifyBody: bodyInc, waitUntil: (p) => p.catch(() => {}) });
+    const recInc = outInc && JSON.parse(new TextDecoder().decode(outInc)).recovery;
+    check('incomplete sweep surfaces check_incomplete', !!(recInc && recInc.status === 'check_incomplete'), recInc && recInc.status);
+    check('check_incomplete detail carries the failure reason',
+        !!(recInc && typeof recInc.detail === 'string' && recInc.detail.includes('variant Q')));
+    const keptDecode = outInc && JSON.parse(new TextDecoder().decode(outInc)).recovery_decode;
+    check('decode diagnostic is retained for the incomplete grading', !!keptDecode);
+}
+// a completed negative sweep with no candidates still augments nothing
+{
+    const synthetic = {
+        recovery_decode: {
+            candidates: [],
+            sweep: 'completed',
+            failed_variants: [],
+            detector: { name: 'trustmark' },
+        },
+    };
+    const bodyComp = new TextEncoder().encode(JSON.stringify(synthetic)).buffer;
+    const outComp = await maybeRecover({ env, spec, port, verifyBody: bodyComp, waitUntil: (p) => p.catch(() => {}) });
+    check('completed negative sweep augments nothing', outComp === null);
+}
+
 // — act 5: negative control — an unknown watermark is honestly unresolved —
 const emptyDb = fakeDb();
 const body2 = new TextEncoder().encode(JSON.stringify(v2.json)).buffer;
 const out4 = await maybeRecover({ env: { ...env, DB: emptyDb }, spec, port, verifyBody: body2, waitUntil: (p) => p.catch(() => {}) });
 const rec4 = out4 && JSON.parse(new TextDecoder().decode(out4)).recovery;
 check('empty registry yields honest unresolved', !!(rec4 && rec4.status === 'unresolved'), rec4 && rec4.status);
+
+// — act 6: the whole-image binding confirmation gate —
+check('matched durability confirms the binding',
+    wholeImageBindingConfirmed({ durability: { bindings: [{ detection: 'matched' }] } }));
+check('partial_match durability confirms the binding',
+    wholeImageBindingConfirmed({ durability: { bindings: [{ detection: 'partial_match' }] } }));
+check('unchecked_scope never confirms — region-scoped declarations cannot grade recovered',
+    !wholeImageBindingConfirmed({ durability: { bindings: [{ detection: 'unchecked_scope' }] } }));
+check('mismatch never confirms — collisions cannot grade recovered',
+    !wholeImageBindingConfirmed({ durability: { bindings: [{ detection: 'mismatch' }] } }));
+check('missing durability analysis never confirms',
+    !wholeImageBindingConfirmed({}) && !wholeImageBindingConfirmed(null));
 
 console.log(failures ? `\nrecovery-e2e: ${failures} FAILURES` : '\nrecovery-e2e: all pass');
 process.exit(failures ? 1 : 0);
