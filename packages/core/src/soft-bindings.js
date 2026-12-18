@@ -16,6 +16,8 @@
 // unlisted alg is reported with listed: false — the spec says generators
 // SHOULD use listed algorithms, it does not make unlisted ones invalid.
 
+import { displayAssertionLabel } from './assertion-labels.js';
+
 const WATERMARKED_ACTIONS = new Map([
     ['c2pa.watermarked.bound', 'bound'],
     ['c2pa.watermarked.unbound', 'unbound'],
@@ -26,22 +28,45 @@ function watermarkedKind(action) {
     return WATERMARKED_ACTIONS.get(action && action.action) || null;
 }
 
-// Assertion labels inside a relatedAssertions hashed URI — the same
-// self#jumbf=...c2pa.assertions/<label> shape c2pa.js resolves for
-// AI-disclosure references. Kept as a small local copy so this module stays
-// dependency-free; the parsing rule is identical in both lanes.
-function assertionLabelFromUrl(url) {
+// Assertion labels inside a relatedAssertions hashed URI, with the
+// manifest identity validated BEFORE attribution. Two reference shapes are
+// local to the manifest under extraction:
+//
+//   self#jumbf=c2pa.assertions/<label>                    — relative
+//   self#jumbf=/c2pa/<manifest>/c2pa.assertions/<label>   — absolute
+//
+// The absolute form names its manifest, and the trailing label is evidence
+// only when that manifest IS the active one: a reference into a foreign
+// manifest whose trailing label happens to match a local binding asserts
+// nothing about the local assertion. Unparseable references never attribute
+// either — the action still surfaces as its own row, so nothing is hidden.
+// The parsing rule is identical in both lanes.
+function localAssertionLabel(url, activeManifest) {
     if (typeof url !== 'string' || !url) return null;
-    const marker = 'c2pa.assertions/';
-    const at = url.lastIndexOf(marker);
-    const label = (at === -1 ? url : url.slice(at + marker.length)).replace(/\/+$/, '');
-    return label || null;
+    const jumbfAt = url.indexOf('jumbf=');
+    const path = (jumbfAt === -1 ? url : url.slice(jumbfAt + 6)).replace(/\/+$/, '');
+    // Relative: c2pa.assertions/<label> with no further structure.
+    if (path.startsWith('c2pa.assertions/')) {
+        const rest = path.slice('c2pa.assertions/'.length);
+        return rest && !rest.includes('/') ? rest : null;
+    }
+    // Absolute: /c2pa/<manifest>/c2pa.assertions/<label> — exactly those
+    // four segments, and the manifest must be the active one.
+    const segments = path.split('/');
+    if (segments.length === 5
+        && segments[0] === ''
+        && segments[1] === 'c2pa'
+        && segments[3] === 'c2pa.assertions'
+        && segments[2] && segments[4]) {
+        return activeManifest && activeManifest === segments[2] ? segments[4] : null;
+    }
+    return null;
 }
 
-function actionRelatedLabels(action) {
+function actionRelatedLabels(action, activeManifest) {
     const refs = action && action.parameters && Array.isArray(action.parameters.relatedAssertions)
         ? action.parameters.relatedAssertions : [];
-    return refs.map((ref) => assertionLabelFromUrl(ref && ref.url)).filter(Boolean);
+    return refs.map((ref) => localAssertionLabel(ref && ref.url, activeManifest)).filter(Boolean);
 }
 
 // Both lanes already flatten the actions assertions into c2pa_data.actions
@@ -57,7 +82,7 @@ function baseLabel(label) {
     return String(label || '').replace(/__\d+$/, '');
 }
 
-export function extractSoftBindings(c2paData, algorithmIndex) {
+export function extractSoftBindings(c2paData, algorithmIndex, activeManifest = null) {
     const algorithms = (algorithmIndex && algorithmIndex.algorithms) || {};
 
     // Collect the soft-binding assertions with their full instance-aware
@@ -66,7 +91,7 @@ export function extractSoftBindings(c2paData, algorithmIndex) {
     // than c2pa.soft-binding).
     const rows = [];
     for (const assertion of (c2paData && c2paData.assertions) || []) {
-        if (!assertion || baseLabel(assertion.label) !== 'c2pa.soft-binding') continue;
+        if (!assertion || baseLabel(displayAssertionLabel(assertion)) !== 'c2pa.soft-binding') continue;
         const data = assertion.data;
         const alg = data && typeof data.alg === 'string' ? data.alg : null;
         // Own-property only: the algorithm name is signed-but-attacker-
@@ -74,7 +99,10 @@ export function extractSoftBindings(c2paData, algorithmIndex) {
         const listing = alg && Object.prototype.hasOwnProperty.call(algorithms, alg) ? algorithms[alg] : null;
         const blocks = data && Array.isArray(data.blocks) ? data.blocks : [];
         rows.push({
-            label: String(assertion.label || ''),
+            // The join key is the instance-aware display label — idempotent
+            // for projections that already fold the instance in, since a
+            // suffixed label passes through unchanged.
+            label: displayAssertionLabel(assertion),
             row: {
                 alg: data && typeof data === 'object' ? alg : null,
                 list_id: listing && typeof listing.id === 'number' ? listing.id : null,
@@ -101,7 +129,7 @@ export function extractSoftBindings(c2paData, algorithmIndex) {
         if (!kind) continue;
         let attributed = false;
         if (kind !== 'unbound') {
-            const refs = actionRelatedLabels(action);
+            const refs = actionRelatedLabels(action, activeManifest);
             for (const entry of rows) {
                 if (!refs.includes(entry.label)) continue;
                 // A bound reference outranks a legacy one; otherwise the

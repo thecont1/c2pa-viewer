@@ -18,6 +18,7 @@ import { formatClaimGenerator, formatDatetimeFull } from './format.js';
 import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentation, itlFreezeWarnings } from './trust.js';
 import { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
 import { extractSoftBindings } from './soft-bindings.js';
+import { baseAssertionLabel, displayAssertionLabel } from './assertion-labels.js';
 
 export function bytesToBase64(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -163,10 +164,21 @@ function parseAssertionUri(uri) {
 // makes the chain rows independent of traversal order: a manifest reached
 // through several references reports the current failures of every incoming
 // reference, not just the one the walk happened to follow first.
+// Manifest-store iteration that matches lookupManifest's dual backing: a
+// Map-backed store enumerates with .entries(), a plain object store with
+// Object.entries. Object.entries on a Map yields NOTHING — iterating it
+// anyway would index zero references and silently drop every current
+// failure attribution, the fail-open direction.
+function manifestEntries(manifests) {
+    if (!manifests) return [];
+    if (typeof manifests.entries === 'function') return [...manifests.entries()];
+    return Object.entries(manifests);
+}
+
 function incomingReferences(store) {
     const edges = new Map();
     const manifests = (store && store.manifests) || {};
-    for (const [manifestLabel, manifest] of Object.entries(manifests)) {
+    for (const [manifestLabel, manifest] of manifestEntries(manifests)) {
         const ingredients = (manifest && manifest.ingredients) || [];
         for (const ingredient of ingredients) {
             const hop = ingredient && ingredient.active_manifest;
@@ -197,15 +209,34 @@ function currentHopFailures(store, hopLabel, references) {
         const failure = delta.validationDeltas && Array.isArray(delta.validationDeltas.failure)
             ? delta.validationDeltas.failure : [];
         let entryMatches = false;
+        let ambiguousMatch = false;
         const parsed = parseAssertionUri(delta.ingredientAssertionURI);
         if (parsed) {
             entryMatches = (references || []).some((ref) =>
                 ref.parentLabel === parsed.manifestLabel && ref.assertionLabel != null && ref.assertionLabel === parsed.assertionLabel);
+            if (!entryMatches) {
+                // Fail closed on attribution ambiguity. The entry validates an
+                // ingredient assertion of the parent manifest; when NO reference
+                // in that parent carries the entry's assertion label, the exact
+                // edge is invisible to the projection — and a reference whose own
+                // label is omitted can never be exonerated. The failures therefore
+                // poison every hop reached from that parent through an unlabeled
+                // reference: ambiguity never resolves in favor of validity, and a
+                // recorded valid signature is never presented as current truth
+                // when current validation says otherwise about a suspect edge.
+                const parent = lookupManifest(store.manifests, parsed.manifestLabel);
+                const parentClaimsEntryLabel = ((parent && parent.ingredients) || [])
+                    .some((ing) => ing && ing.label != null && ing.label === parsed.assertionLabel);
+                if (!parentClaimsEntryLabel) {
+                    ambiguousMatch = (references || []).some((ref) =>
+                        ref.parentLabel === parsed.manifestLabel && ref.assertionLabel == null);
+                }
+            }
         }
         for (const status of failure) {
             const code = validationCode(status);
             if (!code) continue;
-            if (entryMatches) { codes.add(code); continue; }
+            if (entryMatches || ambiguousMatch) { codes.add(code); continue; }
             const url = status && typeof status.url === 'string' ? status.url : null;
             if (url && hopSegment && url.includes(hopSegment)) codes.add(code);
         }
@@ -309,16 +340,7 @@ const AI_SOURCE_TYPE_CODES = new Set([
     'compositeSynthetic',
 ]);
 
-function baseAssertionLabel(label) {
-    return String(label || '').replace(/__\d+$/, '');
-}
 
-function displayAssertionLabel(assertion) {
-    const label = assertion && assertion.label ? String(assertion.label) : '';
-    if (/__\d+$/.test(label)) return label;
-    const instance = assertion && assertion.instance;
-    return Number.isInteger(instance) ? `${label}__${instance}` : label;
-}
 
 function assertionLabelFromUrl(url) {
     if (typeof url !== 'string') return null;
@@ -636,25 +658,50 @@ function resolveActionTemplate(assertionData, action) {
             ? template.parameters : null;
         // Deprecated templateParameters are treated as parameters. Canonical
         // parameters win when both spellings carry the same key.
+        //
+        // Lane note: the wasm engine's typed projection drops canonical-
+        // spelling template keys before this resolver ever sees them, exactly
+        // as c2pa-rs did before the container lane added its raw-bytes
+        // recovery (api/container-rs/src/jumbf.rs inject_action_template_data).
+        // The browser lane has no such recovery — raw JUMBF/CBOR walking does
+        // not exist in this package — so canonical template parameters resolve
+        // in the container lane only. This is the one documented divergence.
         if (templateParameters) Object.assign(mergedParameters, templateParameters);
         if (parameters) Object.assign(mergedParameters, parameters);
     }
 
     const ownParameters = action && action.parameters && typeof action.parameters === 'object'
         ? action.parameters : {};
+
+    // The agent resolution is source-aware: the action's own declaration
+    // outranks template inheritance at every step, and only within the same
+    // source does the inline form outrank the index. A template's inline
+    // agent must not silence the action's own softwareAgentIndex — the
+    // action is the more specific declaration.
+    const inheritedAgent = merged.softwareAgent;
+    const inheritedIndex = merged.softwareAgentIndex;
+    delete merged.softwareAgent;
+    delete merged.softwareAgentIndex;
+
     const out = {
         ...merged,
         ...action,
         parameters: { ...mergedParameters, ...ownParameters },
     };
 
-    if (out.softwareAgent !== undefined && out.softwareAgent !== null) {
-        // An inline agent is authoritative even when an index is also present.
-    } else if (Number.isInteger(out.softwareAgentIndex) && out.softwareAgentIndex >= 0) {
-        const agents = Array.isArray(assertionData && assertionData.softwareAgents) ? assertionData.softwareAgents : [];
-        const agent = agents[out.softwareAgentIndex];
-        out.softwareAgent = agent !== undefined ? agent : null;
-    } else if (out.softwareAgent === undefined) {
+    const agents = Array.isArray(assertionData && assertionData.softwareAgents) ? assertionData.softwareAgents : [];
+    const resolveIndex = (index) => (Number.isInteger(index) && index >= 0 && agents[index] !== undefined ? agents[index] : null);
+    const ownAgent = out.softwareAgent !== undefined && out.softwareAgent !== null ? out.softwareAgent : null;
+    const ownIndex = out.softwareAgentIndex;
+    if (ownAgent) {
+        out.softwareAgent = ownAgent;
+    } else if (ownIndex !== undefined && ownIndex !== null) {
+        out.softwareAgent = resolveIndex(ownIndex);
+    } else if (inheritedAgent !== undefined && inheritedAgent !== null) {
+        out.softwareAgent = inheritedAgent;
+    } else if (inheritedIndex !== undefined && inheritedIndex !== null) {
+        out.softwareAgent = resolveIndex(inheritedIndex);
+    } else {
         out.softwareAgent = null;
     }
     delete out.softwareAgentIndex;
@@ -707,7 +754,12 @@ export function extractManifestData(store) {
     const actionsSourceSet = new Set(actionsSources);
 
     for (const assertion of manifest.assertions || []) {
-        const label = assertion.label || 'Unknown';
+        // The projection's label is the assertion's true instance-aware
+        // label: the SDK can split a repeated assertion into a base label
+        // and a separate positive instance, and emitting the base alone
+        // would collapse distinct assertions onto one indistinguishable
+        // string. The instance is folded in here, before it is discarded.
+        const label = assertion.label ? displayAssertionLabel(assertion) : 'Unknown';
         const assertionData = assertion.data || {};
         result.assertions.push({ label, data: assertionData });
 
@@ -952,7 +1004,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
         // exist with or without trust anchors, so unlike the CPL join they
         // are computed unconditionally and only the algorithm lookup degrades
         // when the vendored list is absent.
-        c2paData.soft_bindings = extractSoftBindings(c2paData, anchors && anchors.softbinding);
+        c2paData.soft_bindings = extractSoftBindings(c2paData, anchors && anchors.softbinding, manifestLabel);
 
         const result = {
             provenance: formatProvenanceForWeb(c2paData),
