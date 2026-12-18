@@ -32,16 +32,20 @@ import {
 } from './resolution.js';
 import { createRecoveryHandler, getRecoveryHandler } from './free-recovery.js';
 import { TRUST_ANCHORS, trustListsPayload } from './trust-info.js';
-import { jwksDocument } from './receipts.js';
+import { jwksDocument, validateReceiptConfiguration } from './receipts.js';
 import openapiYaml from '../openapi.yaml';
 
-// Parsed once per isolate at startup.
+// Parsed/validated once per isolate. Worker secrets are request-scoped, so
+// "startup" here means the first request an isolate serves; the middleware
+// below deliberately includes /health, making a malformed receipt secret a
+// failed deployment health check rather than a lazy per-request receipt error.
 let startupPromise = null;
-function startup() {
+function startup(env = {}) {
     if (!startupPromise) {
-        startupPromise = (async () => ({
-            openapiDoc: parseYaml(openapiYaml),
-        }))().catch((e) => {
+        startupPromise = (async () => {
+            await validateReceiptConfiguration(env);
+            return { openapiDoc: parseYaml(openapiYaml) };
+        })().catch((e) => {
             startupPromise = null; // retry on next request
             throw e;
         });
@@ -51,8 +55,9 @@ function startup() {
 
 const app = new Hono();
 
-// Stash trust anchors for every request.
+// Validate isolate configuration and stash trust anchors for every request.
 app.use('*', async (c, next) => {
+    await startup(c.env);
     c.set('trustAnchors', TRUST_ANCHORS);
     await next();
 });
@@ -130,7 +135,7 @@ app.get('/v1/jwks.json', async (c) => {
 });
 
 app.get('/v1/openapi.json', async (c) => {
-    const { openapiDoc } = await startup();
+    const { openapiDoc } = await startup(c.env);
     return c.json(openapiDoc);
 });
 

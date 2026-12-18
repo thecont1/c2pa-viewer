@@ -585,7 +585,7 @@ paths:
                     digital_source_type: Algorithmic Media
                     issued_by: C2PA Test Signing Cert
                     issued_on: Sep 29, 2023 at 11:10 PM GMT+5:30
-                    status: Authenticity Verified
+                    status: Signature Valid
                     trust:
                       state: Valid
                       basis: none
@@ -1878,23 +1878,76 @@ components:
                     description: Soft-binding algorithm from the declaration.
                   detection:
                     type: string
-                    enum: [matched, not_detected, mismatch, unsupported_variant, decoder_unavailable, undecodable_asset, unverifiable_declaration]
+                    enum: [matched, partial_match, not_detected, mismatch, unsupported_variant, decoder_unavailable, undecodable_asset, unverifiable_declaration, unchecked_scope, not_checked]
                     description: |
-                      matched — decoded payload exactly equals a declared block.
-                      not_detected — nothing of this variant decodes (stripped,
-                      damaged, or never embedded). mismatch — a payload decodes
-                      but equals no declared block. unsupported_variant — the
-                      algorithm is listed by C2PA but has no published decoder
-                      models (com.adobe.trustmark.F). decoder_unavailable /
+                      matched — decoded payload exactly equals every declared
+                      block; complete coverage, the only state that reads as
+                      an intact durable layer. partial_match — some declared
+                      blocks exactly match but others are unchecked or declare
+                      a different payload; affirmative evidence, never the
+                      intact claim. not_detected — nothing of this variant
+                      decodes (stripped, damaged, or never embedded).
+                      mismatch — a payload decodes but equals no declared
+                      block. unsupported_variant — the algorithm is listed by
+                      C2PA but has no published decoder models
+                      (com.adobe.trustmark.F). decoder_unavailable /
                       undecodable_asset — degraded infrastructure states.
-                      unverifiable_declaration — decode succeeded but no
-                      declared block value could be parsed for comparison.
+                      unverifiable_declaration — no declared block value
+                      could be parsed for comparison. unchecked_scope — every
+                      declared block is region- or timespan-scoped and the
+                      decoder checks whole-image payloads only, so no block
+                      could be corroborated. not_checked — input decode
+                      safety limits deliberately prevented the check; this is
+                      never evidence of absence.
                   payload_bits:
                     type: integer
                     description: Length of the decoded payload in bits, when extraction succeeded.
                   hamming_distance:
                     type: integer
                     description: Bit distance to the nearest declared block, present only on mismatch.
+                  blocks:
+                    type: array
+                    description: |
+                      Per-block coverage evidence — which declared blocks
+                      matched, which were never checkable. A block-scoped
+                      declaration (region or timespan) is always
+                      unchecked_scope: the decoder has no regional or
+                      temporal resolution, so a whole-image decode cannot
+                      corroborate it even when the payload agrees.
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        index:
+                          type: integer
+                          description: Position of the block inside the declaration's blocks array.
+                        scope:
+                          type: string
+                          enum: [whole, region, timespan]
+                        verdict:
+                          type: string
+                          enum: [matched, not_matched, unchecked_scope, unverifiable, unchecked]
+                          description: |
+                            matched / not_matched — the decode does or does
+                            not exactly equal this block's declared value.
+                            unchecked_scope — regional or temporal scope the
+                            decoder cannot resolve. unverifiable — the
+                            declared value could not be parsed. unchecked —
+                            no comparison ran (nothing decoded).
+                        hamming_distance:
+                          type: integer
+                          description: Bit distance to this block's nearest reading, when compared.
+                  coverage:
+                    type: object
+                    additionalProperties: false
+                    description: Aggregate coverage counts — consumers reserve intact for matched equals total.
+                    properties:
+                      total:
+                        type: integer
+                        description: Number of declared blocks in the assertion.
+                      matched:
+                        type: integer
+                        description: Number of blocks the decode exactly matched.
                   detail:
                     type: string
                     description: Human-readable evidence narrative.
@@ -2278,9 +2331,9 @@ components:
                     properties:
                       label: { type: [string, 'null'] }
                       start: { type: [string, 'null'] }
-                      start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+                      start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, null] }
                       end: { type: [string, 'null'] }
-                      end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+                      end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, null] }
             soft_bindings:
               type: array
               description: |
@@ -2318,7 +2371,7 @@ components:
                     description: Number of soft-binding value blocks declared. Binding values themselves are never exposed.
                   watermarked_action:
                     type: [string, 'null']
-                    enum: [bound, unbound, legacy, 'null']
+                    enum: [bound, unbound, legacy, null]
                     description: |
                       The manifest's watermarking action correlation: `bound` means the
                       watermark was inserted for the purpose of creating a soft binding,
@@ -2717,6 +2770,7 @@ components:
             - job_not_found
             - result_expired
             - internal_error
+            - receipts_not_configured
             - gone
             - conflict
             - insufficient_credits

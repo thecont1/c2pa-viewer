@@ -243,11 +243,42 @@ async function invokeRunner(env, row, mime, filename, version = {}) {
     });
 }
 
-async function processJob(env, jobId, token) {
+// Settlement for a paid obligation the deployment currently cannot honor.
+// An accepted receipt job was charged at creation, so it must finish WITH
+// its receipt — never failed, never succeeded without it — merely because
+// signing became unavailable after acceptance. Missing signing configuration
+// is transient infrastructure state, not a defect of the job: verification
+// defers patiently (the row is never claimed, the retry budget is never
+// burned, no compute is wasted) and the job completes normally once signing
+// is restored. Charge reversal is the only other correct settlement and
+// refund machinery does not exist yet. Backoff doubles per deferral, capped
+// at one hour; the count rides the message because the row stays untouched.
+function receiptDeferralDelaySeconds(deferCount) {
+    return Math.min(60 * 2 ** Math.min(deferCount, 6), 3600);
+}
+
+async function deferReceiptJob(env, jobId, deferCount) {
+    const delay = receiptDeferralDelaySeconds(deferCount);
+    console.warn(JSON.stringify({
+        event: 'receipt_signing_deferred',
+        job_id: jobId,
+        defer_count: deferCount,
+        retry_in_seconds: delay,
+    }));
+    await env.JOBS_QUEUE.send({ type: 'job', job_id: jobId, defer_count: deferCount + 1 }, { delaySeconds: delay });
+}
+
+async function processJob(env, jobId, token, deferCount = 0) {
     let row = await getJobRow(env.DB, jobId);
     if (!row) return;
     if (row.status === 'succeeded' || row.status === 'failed') {
         await maybeEnqueueWebhook(env, row); // recovery when terminal commit succeeded but enqueue failed
+        return;
+    }
+    // The deferral check runs BEFORE claiming: an unclaimed row stays queued,
+    // so the re-enqueued message can claim it later without any reset race.
+    if (row.receipt && !(await receiptsAvailable(env))) {
+        await deferReceiptJob(env, jobId, deferCount);
         return;
     }
     if (!(await claimProcessing(env, row, token))) return;
@@ -389,12 +420,20 @@ async function processJob(env, jobId, token) {
         // Receipts are minted at completion, over exactly the result about to
         // be stored — verified_at is the moment THIS verdict was reached, and
         // the webhook subsequently carries the same signed object. Creation
-        // validation already restricted receipts to format=full. A deployment
-        // without a configured key fails the job loudly rather than silently
-        // dropping the attestation the caller asked for.
+        // validation already restricted receipts to format=full. Signing
+        // availability was checked before verification ran, so this mint
+        // cannot fail for missing configuration within the same invocation;
+        // if it somehow does, the settlement is the same patient deferral —
+        // the row is released back to queued first so the re-enqueued
+        // message can claim it — never a terminal failure that strands the
+        // charge, and never a silent success without the attestation.
         if (row.receipt) {
             if (!(await receiptsAvailable(env))) {
-                throw new TerminalJobError(500, 'internal_error', 'verification receipts are not configured on this deployment');
+                await env.DB.prepare(
+                    `UPDATE jobs SET status='queued', processing_token=NULL, updated_at=? WHERE job_id=?`
+                ).bind(nowIso(), row.job_id).run();
+                await deferReceiptJob(env, jobId, deferCount);
+                return;
             }
             result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile: row.trust || 'c2pa_and_itl' }));
         }
@@ -415,13 +454,13 @@ async function processJob(env, jobId, token) {
                 candidates_tested: result.recovery.candidates_tested || 0,
             }));
         }
-        if (result && result.durability && Array.isArray(result.durability.bindings)) {
+        if (analysis && analysis.durability && Array.isArray(analysis.durability.bindings)) {
             console.log(JSON.stringify({
                 event: 'durability_detection',
                 job_id: row.job_id,
                 key_id: row.key_id,
-                bindings: result.durability.bindings.length,
-                outcomes: result.durability.bindings.map((b) => b && b.detection).filter(Boolean),
+                bindings: analysis.durability.bindings.length,
+                outcomes: analysis.durability.bindings.map((b) => b && b.detection).filter(Boolean),
             }));
         }
         await finishJob(env, row, 'succeeded', result, sizeBytes);
@@ -575,7 +614,8 @@ async function processIndexing(env, body) {
 async function handleMessage(env, message) {
     const body = message.body;
     if (body && body.type === 'job' && typeof body.job_id === 'string') {
-        await processJob(env, body.job_id, message.id);
+        const deferCount = Number.isInteger(body.defer_count) && body.defer_count > 0 ? body.defer_count : 0;
+        await processJob(env, body.job_id, message.id, deferCount);
         return;
     }
     if (body && body.type === 'webhook' && typeof body.job_id === 'string') {

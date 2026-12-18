@@ -36,7 +36,7 @@ function checkOutcome(successEntries, failureEntries, prefix) {
     const failures = byPrefix(failureEntries, prefix);
     if (failures.length > 0) return { outcome: 'fail', failures };
     const successes = byPrefix(successEntries, prefix);
-    if (successes.length > 0) return { outcome: 'pass', successes };
+    if (successes.length > 0) return { outcome: 'pass', successes, failures: [] };
     return { outcome: 'not_checked', failures: [], successes: [] };
 }
 
@@ -130,6 +130,9 @@ export function explainVerdict(result) {
                     const codes = (sig.failures || []).map((f) => f.code);
                     if (codes.some((c) => c === 'claimSignature.missing')) {
                         return 'The claim carries no embedded signature to validate — nothing cryptographic vouches for this manifest at all.';
+                    }
+                    if (codes.some((c) => c === 'claimSignature.outsideValidity')) {
+                        return 'The claim signature was created outside the signing credential’s validity period — the signing-time evidence conflicts with the certificate window, so the signature cannot be relied on as a normal valid signature.';
                     }
                     const algFailure = codes.find((c) => c === 'algorithm.unsupported' || c.endsWith('.algorithm.unsupported'));
                     if (algFailure && !codes.some((c) => c === 'claimSignature.mismatch')) {
@@ -341,18 +344,37 @@ export function explainVerdict(result) {
     if (durability && Array.isArray(durability.bindings) && durability.bindings.length > 0) {
         const states = durability.bindings.map((b) => (b && b.detection) || 'unknown');
         const matched = states.filter((st) => st === 'matched').length;
+        const partial = durability.bindings.filter((b) => b && b.detection === 'partial_match');
         const lost = durability.bindings.filter((b) => b && b.detection === 'not_detected');
         const mismatched = durability.bindings.filter((b) => b && b.detection === 'mismatch');
-        const degraded = durability.bindings.filter((b) => b && ['decoder_unavailable', 'undecodable_asset', 'unsupported_variant', 'unverifiable_declaration'].includes(b.detection));
+        const degraded = durability.bindings.filter((b) => b && ['decoder_unavailable', 'undecodable_asset', 'unsupported_variant', 'unverifiable_declaration', 'not_checked', 'unchecked_scope'].includes(b.detection));
+        // "Intact" is reserved for complete coverage: every declared binding
+        // matched, and a matched detection itself means every declared block
+        // of that binding corroborated. A partial match is affirmative
+        // evidence but never the intact claim.
         const allMatched = matched === durability.bindings.length;
+        // pass is reserved for complete coverage — every declared binding
+        // fully corroborated. Anything incomplete (a partial match, a
+        // degraded or unchecked binding alongside matches) is honest
+        // not_checked: affirmative evidence stays in the detail, but the
+        // outcome never grades the layer verified while part of it is
+        // uncorroborated or unevaluable.
         const outcome = lost.length > 0 || mismatched.length > 0 ? 'fail'
-            : degraded.length > 0 ? 'not_checked'
-                : 'pass';
+            : allMatched ? 'pass'
+                : 'not_checked';
         const parts = [];
         if (matched > 0) {
             parts.push(allMatched
                 ? `${matched} declared watermark${matched === 1 ? '' : 's'} physically verified in the pixels — the durable provenance layer is intact`
                 : `${matched} of ${durability.bindings.length} declared watermarks physically verified in the pixels`);
+        }
+        if (partial.length > 0) {
+            const coverage = partial.map((b) => {
+                const cov = b && b.coverage;
+                return cov && typeof cov.matched === 'number' && typeof cov.total === 'number'
+                    ? `${cov.matched} of ${cov.total} blocks` : 'some blocks';
+            }).join('; ');
+            parts.push(`${partial.length} declared watermark${partial.length === 1 ? ' is' : 's are'} only partially verified (${coverage}) — the unchecked or unmatched blocks are not corroborated, so the durable layer is not fully intact`);
         }
         if (lost.length > 0) parts.push(`${lost.length} declared watermark${lost.length === 1 ? ' does' : 's do'} not survive in the pixels — stripped by downstream processing, or never honestly embedded`);
         if (mismatched.length > 0) parts.push(`${mismatched.length} decode but match no declared block — re-watermarked, damaged, or coincidental extraction`);
@@ -423,15 +445,46 @@ export function explainVerdict(result) {
     } else if (status === 'trusted') {
         summary = `Trusted: the claim signature validates, the asset matches its signed hash, and the signer chains to a recognized trust list.${warnings.length ? ` Caveat: ${warnings.map((w) => w.message || w.code).join('; ')}` : ''}`;
     } else if (status === 'valid_untrusted') {
-        const why = cred.failures.length > 0
+        const revoked = credentialValidityFailures.some((f) => f.code === 'signingCredential.ocsp.revoked' || f.code.endsWith('.revoked'));
+        const why = explicitMiss.length > 0
             ? 'the signer is not on any trust list in force'
-            : 'no trust-list evidence was emitted';
+            : revoked
+                ? 'revocation evidence says the signing credential is revoked'
+                : credentialValidityFailures.length > 0
+                    ? `the signing credential itself failed validation (${credentialValidityFailures.map((f) => f.code).join(', ')})`
+                    : 'no trust-list evidence was emitted';
         summary = `Cryptographically valid but untrusted: the signature and asset binding verify, but ${why}. Provenance is intact; the signer\'s identity is simply not vouched for.`;
     } else if (status === 'invalid') {
         const reasons = [];
-        if (failedChecks.includes('asset_binding')) reasons.push('the asset bytes fail the signed hash binding — consistent with modification after signing');
-        if (failedChecks.includes('claim_signature')) reasons.push('the claim signature itself does not validate');
-        if (failedChecks.includes('assertion_integrity')) reasons.push('the manifest store was tampered with');
+        if (failedChecks.includes('asset_binding')) {
+            const codes = (binding.failures || []).map((f) => f.code);
+            if (codes.some((code) => code.endsWith('.mismatch'))) {
+                reasons.push('the asset bytes fail the signed hash binding — consistent with modification after signing');
+            } else if (codes.some((code) => code.endsWith('.malformed'))) {
+                reasons.push('the signed hash binding could not be evaluated because the binding assertion is malformed');
+            } else {
+                reasons.push('the asset hash binding fails validation');
+            }
+        }
+        if (failedChecks.includes('claim_signature')) {
+            const codes = (sig.failures || []).map((f) => f.code);
+            if (codes.includes('claimSignature.outsideValidity')) {
+                reasons.push('the claim was signed outside the credential validity period');
+            } else if (codes.includes('claimSignature.missing')) {
+                reasons.push('the claim carries no embedded signature');
+            } else {
+                reasons.push('the claim signature itself does not validate');
+            }
+        }
+        if (failedChecks.includes('assertion_integrity')) {
+            if (missingRefs.length > 0 && assertionFailures.length === 0) {
+                reasons.push('the claim references an assertion that is absent from the store');
+            } else if ((assertionFailures || []).some((f) => f.code.endsWith('.mismatch'))) {
+                reasons.push('at least one assertion does not match its signed hash');
+            } else {
+                reasons.push('manifest assertion integrity fails validation');
+            }
+        }
         if (failedChecks.includes('ingredients')) reasons.push('a parent ingredient manifest fails validation');
         if (failedChecks.includes('revocation')) reasons.push('the signing credential is revoked');
         summary = `Invalid: ${reasons.length ? reasons.join('; ') : 'validation failed'}.`;

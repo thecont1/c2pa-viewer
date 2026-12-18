@@ -43,6 +43,9 @@
     }
   ],
   "vars": {
+    // Issuer identity embedded in signed verification receipts. Keep this
+    // aligned with the public verifier origin when moving hostnames.
+    "RECEIPT_ISSUER": "https://c2pa.creds.im",
     // Public account routing value used only to construct R2 S3 endpoint URLs
     // for direct-upload presigning. Credentials remain optional secrets.
     "R2_ACCOUNT_ID": "9f6c75ebdcbc7447c7e7748b803c1c2f",

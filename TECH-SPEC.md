@@ -137,9 +137,17 @@ thumbprint of the public key, so rotation is self-describing.
 
 - Key management: generate with `bun scripts/keygen-receipt.mjs`, set the
   private JWK as the `RECEIPT_SIGNING_KEY` secret (`wrangler secret put` for
-  production; `api/.dev.vars` locally). Deployments without the key answer
+  production; `api/.dev.vars` locally). `iss` defaults to
+  `https://c2pa.creds.im`; any deployment on another origin must set
+  `RECEIPT_ISSUER` to its absolute HTTPS origin (loopback HTTP is accepted
+  only for local development). Deployments without the key answer
   `invalid_request` when a receipt is requested and 404 the JWKS route —
   silent omission is never acceptable for evidence-grade output.
+- Configuration validation: Workers cannot see secrets in a deploy-time hook,
+  so the first request each isolate serves validates the issuer and signing
+  key before routing — including `/health`. A malformed key or issuer therefore
+  makes the deployment unhealthy instead of degrading into per-request receipt
+  failures.
 - `result` inside the receipt is the verdict enum, not the full VerifyResult:
   a receipt is evidence of the verdict, and a 50 KB JWS payload would be
   useless. Correlation with the full result happens through
@@ -180,6 +188,8 @@ declared block values. The verdict is the correlation, never the extraction:
 - `unsupported_variant` — `com.adobe.trustmark.F` is in the C2PA algorithm
   list but has no published models anywhere; honest coverage gap.
 - `decoder_unavailable` / `undecodable_asset` — degraded, not fatal.
+- `not_checked` — input decode safety limits deliberately prevented the
+  check. Like every incomplete state, it is never evidence of absence.
 
 This design is dictated by a measured fact (TM2 benchmark gate,
 `spikes/trustmark`): TrustMark extraction is error-correction-tolerant and
@@ -193,10 +203,15 @@ browser workload); this is a documented engine-capability divergence, like
 crJSON.
 
 Operational bounds (TM1/TM2 measured, M-series reference): decode-only
-sessions lazy-load per variant behind a global lock, input is downscaled
-past 2048px longest side (the watermark survives aggressive resize by
-design — inference is a fixed 256×256 tensor either way), and intra-op
-threads are capped at 2. Steady-state container RSS with one variant
+sessions lazy-load per variant behind a global lock. Input decode itself is
+dimension- and allocation-bounded (4096px longest input side, 128 MiB
+allocation ceiling); inputs outside those bounds report `not_checked`
+rather than decoding at full resolution or masquerading as absent
+watermarks. Accepted input is then downscaled when its longest side exceeds
+2048px (the watermark survives aggressive resize by design — inference is a fixed
+256×256 tensor either way), and pixel decode is serialized behind the same
+lock as inference so concurrent jobs cannot multiply bounded decode buffers.
+Intra-op threads are capped at 2. Steady-state container RSS with one variant
 resident: ~310 MB; detection adds ~100 ms per declared asset. Decoder
 models are pinned by sha256 and fetched serially (parallel curl truncates
 the CDN responses) — `scripts/fetch-trustmark-models.sh` locally, the same

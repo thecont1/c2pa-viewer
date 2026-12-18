@@ -17,6 +17,7 @@ const CODE_TITLES = {
     upstream_fetch_failed: 'Upstream Fetch Failed',
     job_not_found: 'Job not found',
     internal_error: 'Internal Server Error',
+    receipts_not_configured: 'Service Unavailable',
     billing_not_configured: 'Service Unavailable',
     billing_unavailable: 'Service Unavailable',
     payment_required: 'Payment Required',
