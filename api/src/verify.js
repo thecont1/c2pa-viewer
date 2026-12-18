@@ -6,10 +6,11 @@ import {
     toApiResult,
     imageMime,
     sha256Hex,
-    isVerifiedState,
     formatDatetimeFull,
+    redactGpsDeep,
 } from '../../packages/core/src/index.js';
 import { wasmEngine } from './engine-wasm.js';
+import { signReceipt, receiptClaims, receiptsAvailable } from './receipts.js';
 import { problem, ApiError, MAX_SYNC_BYTES, MAX_RAW_BODY_BYTES, payloadTooLarge } from './errors.js';
 import { fetchAsset } from './urlfetch.js';
 import { SANDBOX_SHA256 } from './sandbox-hashes.js';
@@ -22,7 +23,7 @@ import { statusFromTrust } from '../../packages/core/src/api-result.js';
 // @contentauth/c2pa-wasm dependency in package.json (0.11.6).
 const ENGINE_INFO = { name: 'c2pa-wasm', version: '0.11.6' };
 
-const INCLUDE_ALLOWED = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest']);
+const INCLUDE_ALLOWED = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest', 'chain']);
 
 // ---------------------------------------------------------------- options --
 
@@ -53,6 +54,19 @@ export function parseStripGps(raw) {
     throw new ApiError('invalid', `invalid strip_gps value: ${JSON.stringify(raw)}`);
 }
 
+export function parseFormat(raw) {
+    if (raw === undefined || raw === null || raw === '') return 'full';
+    if (raw === 'full' || raw === 'mini' || raw === 'crjson') return raw;
+    throw new ApiError('invalid', `unknown format: ${raw}`);
+}
+
+export function parseReceipt(raw) {
+    if (raw === undefined || raw === null || raw === '') return false;
+    if (raw === true || raw === 1 || raw === '1' || raw === 'true') return true;
+    if (raw === false || raw === 0 || raw === '0' || raw === 'false') return false;
+    throw new ApiError('invalid', `invalid receipt value: ${JSON.stringify(raw)}`);
+}
+
 // Options may arrive as query parameters or as body/form fields; query wins.
 function resolveOptions(c, bodyFields) {
     const q = c.req.query();
@@ -61,6 +75,21 @@ function resolveOptions(c, bodyFields) {
         include: parseInclude(pick('include')),
         trust: parseTrust(pick('trust')),
         strip_gps: parseStripGps(pick('strip_gps')),
+        format: parseFormat(pick('format')),
+        receipt: parseReceipt(pick('receipt')),
+    };
+}
+
+// The crJSON response for an asset without a signed manifest. crJSON is a
+// serialization of a manifest store, so the honest empty shape is an empty
+// manifests array — an agent can machine-read "nothing signed here" without
+// a transport-level error.
+export function emptyCrjson() {
+    return {
+        // Same context shape both engines emit for signed assets (c2pa crate
+        // crjson exporter); empty because there is no store to serialize.
+        '@context': { '@vocab': 'https://c2pa.org/crjson', extras: 'https://c2pa.org/crjson/extras' },
+        manifests: [],
     };
 }
 
@@ -215,6 +244,8 @@ async function parseVerifyInput(c) {
                 include: form.get('include') ?? undefined,
                 trust: form.get('trust') ?? undefined,
                 strip_gps: form.get('strip_gps') ?? undefined,
+                format: form.get('format') ?? undefined,
+                receipt: form.get('receipt') ?? undefined,
             },
         };
     }
@@ -374,8 +405,17 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
     const trustProfile = parseTrust(opts.trust);
     const include = parseInclude(opts.include);
     const stripGps = parseStripGps(opts.strip_gps);
+    const format = opts.format || 'full';
+    const wantReceipt = opts.receipt === true;
 
     enforceSize(bytes.byteLength);
+
+    if (wantReceipt && format !== 'full') {
+        throw new ApiError('invalid', 'receipts attest the VerifyResult verdict and require format=full');
+    }
+    if (wantReceipt && !(await receiptsAvailable(env))) {
+        throw new ApiError('invalid', 'verification receipts are not configured on this deployment');
+    }
 
     if (keyKind === 'test') {
         const hash = await sha256Hex(bytes);
@@ -400,7 +440,7 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
             engine: wasmEngine,
             trust: { anchors: trustAnchors },
             trustProfile,
-            include: { exif: true, c2pa: true },
+            include: { exif: true, c2pa: true, crjson: format === 'crjson' },
             strict: true, // reader failures on corrupt input -> caller error, not an empty result
         });
     } catch (e) {
@@ -410,15 +450,91 @@ export async function runVerification(env, executionCtx, keyRow, bytes, declared
         throw new ApiError('invalid', 'the asset could not be read — corrupt or unparseable input');
     }
 
-    const result = toApiResult(analysis, {
-        id: `ver_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
-        engine: ENGINE_INFO,
-        include,
-        strip_gps: stripGps,
-    });
+    let result;
+    if (format === 'crjson') {
+        // crJSON is the engine-native whole-store export, not the interpreted
+        // API shape. It is a derived view over the signed data — never an
+        // independently verifiable replacement for the manifest itself.
+        // Unsigned assets have no store to export and fall back to the empty
+        // document; a signed asset whose export failed must surface as a
+        // server error rather than a silently empty manifests array.
+        if (analysis.crjson) {
+            result = stripGps ? redactGpsDeep(analysis.crjson) : analysis.crjson;
+        } else if (analysis.c2pa && analysis.c2pa.c2pa_data) {
+            throw new Error('crJSON export failed for a signed asset');
+        } else {
+            result = emptyCrjson();
+        }
+    } else if (format === 'mini') {
+        const more = opts.sourceUrl
+            ? `${VIEWER_BASE}${encodeURIComponent(opts.sourceUrl)}`
+            : VIEWER_BASE;
+        result = buildMiniBody(analysis, more);
+    } else {
+        result = toApiResult(analysis, {
+            id: `ver_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
+            engine: ENGINE_INFO,
+            include,
+            strip_gps: stripGps,
+        });
+    }
+
+    if (wantReceipt) {
+        result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile }));
+    }
 
     await meterVerification(env, keyRow, keyKind, bytes, opts.meteringReservation || opts.quotaToken);
     return result;
+}
+
+// Compact one-look verdict shared by GET /v1/verify/mini and
+// POST /v1/verify?format=mini — same label logic as the viewer's c2paMini.
+export function buildMiniBody(analysis, more) {
+    const c2pa = analysis.c2pa || {};
+    const trustBlock = c2pa.trust || {};
+    const trust = {
+        state: trustBlock.state ?? null,
+        basis: trustBlock.basis ?? null,
+    };
+    const c2paData = c2pa.c2pa_data;
+    if (!c2paData) {
+        return {
+            creator: null,
+            digital_source_type: null,
+            issued_by: null,
+            issued_on: null,
+            status: 'Unverified',
+            verification_status: statusFromTrust(c2pa, analysis.validation || null),
+            trust,
+            more,
+        };
+    }
+    const authorInfo = c2paData.author_info || {};
+    let creator = null;
+    const authors = authorInfo.author;
+    if (Array.isArray(authors) && authors.length > 0) creator = (authors[0] || {}).name ?? null;
+    else if (authors && typeof authors === 'object') creator = authors.name ?? null;
+    const sigInfo = c2paData.signature_info || {};
+    const digitalSource = c2paData.digital_source_type || {};
+    // The headline derives from the trust-aware vocabulary, not the raw
+    // validation state: a Valid signature whose signer no trust list vouches
+    // for is exactly that — a valid signature — and must not borrow the
+    // "Authenticity Verified" language the viewer reserves for trusted
+    // signers (script.js uses the same three-way mapping).
+    const verificationStatus = statusFromTrust(c2pa, analysis.validation || null);
+    const status = verificationStatus === 'trusted' ? 'Authenticity Verified'
+        : verificationStatus === 'valid_untrusted' ? 'Signature Valid'
+        : 'Unverified';
+    return {
+        creator,
+        digital_source_type: digitalSource.label ?? null,
+        issued_by: sigInfo.issuer ?? null,
+        issued_on: sigInfo.time ? formatDatetimeFull(sigInfo.time, true) : null,
+        status,
+        verification_status: verificationStatus,
+        trust,
+        more,
+    };
 }
 
 // ---------------------------------------------------------------- handlers --
@@ -455,6 +571,9 @@ export async function verifyHandler(c) {
             trust: options.trust,
             include: options.include,
             strip_gps: options.strip_gps,
+            format: options.format,
+            receipt: options.receipt,
+            sourceUrl: input.sourceUrl || null,
             keyKind: c.get('keyKind'),
             meteringReservation: c.get('meteringReservation'),
         });
@@ -466,7 +585,7 @@ export async function verifyHandler(c) {
     return withRateHeaders(Response.json(result));
 }
 
-const VIEWER_BASE = 'https://c2pa.creds.im/app/?uri=';
+export const VIEWER_BASE = 'https://c2pa.creds.im/app/?uri=';
 
 export async function miniHandler(c) {
     const sourceUrl = c.req.query('url');
@@ -480,6 +599,12 @@ export async function miniHandler(c) {
     } catch (e) {
         if (e instanceof ApiError) return apiErrorResponse(e);
         throw e;
+    }
+    // Receipts attest the VerifyResult verdict enum; the mini card carries a
+    // different status vocabulary, so a receipt request here can never be
+    // honored — reject loudly rather than silently dropping it.
+    if (options.receipt) {
+        return problem(422, 'invalid_request', { detail: 'receipts attest the VerifyResult verdict and require POST /v1/verify with format=full' });
     }
 
     let fetched;
@@ -517,47 +642,7 @@ export async function miniHandler(c) {
     });
 
     const more = `${VIEWER_BASE}${encodeURIComponent(fetched.finalUrl)}`;
-    const c2pa = analysis.c2pa || {};
-    const trustBlock = c2pa.trust || {};
-    const trust = {
-        state: trustBlock.state ?? null,
-        basis: trustBlock.basis ?? null,
-    };
-
-    const c2paData = c2pa.c2pa_data;
-    let body;
-    if (!c2paData) {
-        body = {
-            creator: null,
-            digital_source_type: null,
-            issued_by: null,
-            issued_on: null,
-            status: 'Unverified',
-            verification_status: statusFromTrust(c2pa, analysis.validation || null),
-            trust,
-            more,
-        };
-    } else {
-        // Same label logic as the viewer's c2paMini.
-        const authorInfo = c2paData.author_info || {};
-        let creator = null;
-        const authors = authorInfo.author;
-        if (Array.isArray(authors) && authors.length > 0) creator = (authors[0] || {}).name ?? null;
-        else if (authors && typeof authors === 'object') creator = authors.name ?? null;
-
-        const sigInfo = c2paData.signature_info || {};
-        const digitalSource = c2paData.digital_source_type || {};
-        body = {
-            creator,
-            digital_source_type: digitalSource.label ?? null,
-            issued_by: sigInfo.issuer ?? null,
-            issued_on: sigInfo.time ? formatDatetimeFull(sigInfo.time, true) : null,
-            status: isVerifiedState(c2paData.validation_state) ? 'Authenticity Verified' : 'Unverified',
-            verification_status: statusFromTrust(c2pa, analysis.validation || null),
-            trust,
-            more,
-        };
-    }
+    const body = buildMiniBody(analysis, more);
 
     await meter(c, fetched.bytes);
     return withRateHeaders(Response.json(body));

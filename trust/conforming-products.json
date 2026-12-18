@@ -1,0 +1,1770 @@
+{
+  "version": 1,
+  "source_sha256": "99bffff4d14f14a895a208cc9af154a9ebc079b639810977f1d4a32cf0993ee5",
+  "products": {
+    "addi ai platform": {
+      "name": "Addi AI Platform",
+      "organization": "Addi, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "adgentic ai": {
+      "name": "ADGENTIC AI",
+      "organization": "ADGENTIC Global SA",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "adobe experience manager assets": {
+      "name": "Adobe Experience Manager Assets",
+      "organization": "Adobe Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "agnus.chat": {
+      "name": "agnus.chat",
+      "organization": "AGNUS CLOUD TECNOLOGIA DA INFORMACAO LTDA",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "agravity dam": {
+      "name": "Agravity DAM",
+      "organization": "Agravity GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ai ad studio": {
+      "name": "AI Ad Studio",
+      "organization": "Adspire Deutschland GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ai-id": {
+      "name": "AI-ID",
+      "organization": "AI-ID Center",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "aitonft": {
+      "name": "AItoNFT",
+      "organization": "ChainAI Networks GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "aiwatermark": {
+      "name": "AIWatermark",
+      "organization": "Retiretainment, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "amazon ads": {
+      "name": "Amazon Ads",
+      "organization": "Amazon.com Services LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "amazon bedrock": {
+      "name": "Amazon Bedrock",
+      "organization": "Amazon Development Center U.S., Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "anex": {
+      "name": "anex",
+      "organization": "MITON AI Spice s.r.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "anthill ai": {
+      "name": "Anthill AI",
+      "organization": "Anthill A/S",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "archibal": {
+      "name": "Archibal",
+      "organization": "Archibal Intelligence OU",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "archive origin": {
+      "name": "Archive Origin",
+      "organization": "Archive Origin LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ariadne mark exporter": {
+      "name": "Ariadne Mark Exporter",
+      "organization": "Griffonix Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "arkaeon trading": {
+      "name": "Arkaeon Trading",
+      "organization": "Osman Demirtas Sole Proprietorship",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "artimis": {
+      "name": "Artimis",
+      "organization": "Okeanos B.V.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "assetgen": {
+      "name": "AssetGen",
+      "organization": "Randstad B.V",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "atlassian": {
+      "name": "Atlassian",
+      "organization": "Atlassian Pty Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "authoreyes engine": {
+      "name": "AuthorEyes Engine",
+      "organization": "AuthorEyes",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "autoenhance.ai": {
+      "name": "Autoenhance.ai",
+      "organization": "Autoenhance.AI Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "autonomah": {
+      "name": "Autonomah",
+      "organization": "DX CLOUDITIVE LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "avatalk": {
+      "name": "AVATALK",
+      "organization": "AVATALK, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "avatect contents protection": {
+      "name": "AVATECT Contents Protection",
+      "organization": "TOPPAN Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "awen": {
+      "name": "Awen",
+      "organization": "Awen AI Corporation",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "bbc image distribution services": {
+      "name": "BBC Image Distribution Services",
+      "organization": "British Broadcasting Corporation",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "big blue marble": {
+      "name": "Big Blue Marble",
+      "organization": "Big Blue Marble Sp. z o.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "brahma ai": {
+      "name": "Brahma AI",
+      "organization": "Brahma AI LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "brand studio, stable audio and developer platform api": {
+      "name": "Brand Studio, Stable Audio and Developer Platform API",
+      "organization": "Stability AI US Services Corporation",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "brandmachine": {
+      "name": "Brandmachine",
+      "organization": "Brandmachine GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "brandreef media processing services": {
+      "name": "Brandreef Media Processing Services",
+      "organization": "DSA & Brands FlexCo",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "brands of scandinavia content signer": {
+      "name": "Brands of Scandinavia Content Signer",
+      "organization": "BRANDS OF SCANDINAVIA A/S",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "brennermedien gmbh ai generator": {
+      "name": "BrennerMedien GmbH AI Generator",
+      "organization": "BrennerMedien GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "captilo": {
+      "name": "Captilo",
+      "organization": "Validag Solutions Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "cbc/radio-canada content provenance platform": {
+      "name": "CBC/Radio-Canada Content Provenance Platform",
+      "organization": "Canadian Broadcasting Corporation / Radio-Canada",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "certifiedphotos android": {
+      "name": "CertifiedPhotos Android",
+      "organization": "Platform Technology Ventures LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "certifiedphotos ios": {
+      "name": "CertifiedPhotos iOS",
+      "organization": "Platform Technology Ventures LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "certifiel": {
+      "name": "Certifiel",
+      "organization": "Certifiel SAS",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "checkhc": {
+      "name": "CHECKHC",
+      "organization": "CHECKHC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "cibotti": {
+      "name": "Cibotti",
+      "organization": "Cibotti, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "clicgen": {
+      "name": "Clicgen",
+      "organization": "Devocops Solutions",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "clipstudios.ai": {
+      "name": "Clipstudios.ai",
+      "organization": "Clipstudios.ai",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "cloudflare images": {
+      "name": "Cloudflare Images",
+      "organization": "Cloudflare, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "cloudinary": {
+      "name": "Cloudinary",
+      "organization": "Cloudinary LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "contentlens": {
+      "name": "ContentLens",
+      "organization": "Inborn Technologies Private Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "contents defence": {
+      "name": "Contents Defence",
+      "organization": "MuseBlossom Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 3
+    },
+    "copyrise": {
+      "name": "CopyRise",
+      "organization": "CopyRise Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "creative force c2pa claim signer al1": {
+      "name": "Creative Force C2PA Claim Signer AL1",
+      "organization": "Creativeforce.io, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "crust for windows": {
+      "name": "Crust for Windows",
+      "organization": "Smulp AB",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "crust": {
+      "name": "Crust",
+      "organization": "Smulp AB",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ctc voiceguard": {
+      "name": "CTC VoiceGuard",
+      "organization": "Compare the Cloud Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "daegis pro": {
+      "name": "DAEGIS Pro",
+      "organization": "Jaded Content LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "dark tsunami sovereign stamp": {
+      "name": "Dark Tsunami Sovereign Stamp",
+      "organization": "Ride The Wave Media, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "dataflow.photo": {
+      "name": "dataflow.photo",
+      "organization": "DATAFLOW.PHOTO",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "dazzl": {
+      "name": "Dazzl",
+      "organization": "Dazzl Inc",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "depositphotos-vistacreate c2pa signing service": {
+      "name": "Depositphotos-Vistacreate C2PA Signing Service",
+      "organization": "Depositphotos Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "digicert content trust manager": {
+      "name": "DigiCert Content Trust Manager",
+      "organization": "DigiCert, Inc.",
+      "assurance_level": 1,
+      "record_count": 3
+    },
+    "digimarc validate content authenticity": {
+      "name": "Digimarc Validate Content Authenticity",
+      "organization": "DMRC LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "digitality consulting secure content engine": {
+      "name": "Digitality Consulting Secure Content Engine",
+      "organization": "Digitality Consulting S.r.l.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "digitalmuse content labeling workflow": {
+      "name": "Digitalmuse Content Labeling Workflow",
+      "organization": "Digitalmuse GmbH & Co. KG",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "digitum entreprise": {
+      "name": "DIGITUM Entreprise",
+      "organization": "DIGITUM CONSULTING",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "diker": {
+      "name": "Diker",
+      "organization": "Okeanos B.V.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "dynamicsigner": {
+      "name": "DynamicSigner",
+      "organization": "EZDRM, INC",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "eaf": {
+      "name": "EAF",
+      "organization": "Evixar Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "eddie ai": {
+      "name": "Eddie AI",
+      "organization": "Press Play Labs, Inc.",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "encypher": {
+      "name": "Encypher",
+      "organization": "Encypher Corporation",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "euaiact watermark toolkit": {
+      "name": "euaiact watermark toolkit",
+      "organization": "Deep Blue Coding Company Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "everstamp for android": {
+      "name": "EverStamp for Android",
+      "organization": "Digital Sandbox B.V.",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "everstamp for ios": {
+      "name": "EverStamp for iOS",
+      "organization": "Digital Sandbox B.V.",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "evidiq proof api": {
+      "name": "Evidiq Proof API",
+      "organization": "Evidiq",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "filmatica studio": {
+      "name": "Filmatica Studio",
+      "organization": "Stefan Fischnaller",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "fotomatika": {
+      "name": "Fotomatika",
+      "organization": "Ingenium Labor, S.L.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "fototrafix": {
+      "name": "FotoTrafiX",
+      "organization": "Air4media LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "fylms": {
+      "name": "FYLMS",
+      "organization": "Deniz Senol, trading as DS Marketing",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "gelatin labs film scanner": {
+      "name": "Gelatin Labs Film Scanner",
+      "organization": "Gelatin Labs LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "genera space": {
+      "name": "Genera Space",
+      "organization": "EVOLOX, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "generiram.bg": {
+      "name": "generiram.bg",
+      "organization": "EDITING BG LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "getty images ai-generated image": {
+      "name": "Getty Images AI-Generated Image",
+      "organization": "Getty Images (US), Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "getty images ai-modified image": {
+      "name": "Getty Images AI-Modified Image",
+      "organization": "Getty Images (US), Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "getty images creative": {
+      "name": "Getty Images Creative",
+      "organization": "Getty Images (US), Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "gigamotion": {
+      "name": "GigaMotion",
+      "organization": "Gigaflux Studio (Sofiane Ben Ihaddadene)",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "gingco provenance service": {
+      "name": "Gingco Provenance Service",
+      "organization": "Gingco Communication GmbH & Co. KG",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "glassplateworks": {
+      "name": "Glassplateworks",
+      "organization": "Glass Plate Works LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "glimmerglass": {
+      "name": "Glimmerglass",
+      "organization": "Michael Kochenburger dba The House of Koco",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "glowniq marketing pipeline": {
+      "name": "GlowNiq Marketing Pipeline",
+      "organization": "Ertekin, Halil",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "golden codex studio": {
+      "name": "Golden Codex Studio",
+      "organization": "Metavolve Labs, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "google flow music": {
+      "name": "Google Flow Music",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "google flow": {
+      "name": "Google Flow",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "google maps imagery services": {
+      "name": "Google Maps Imagery Services",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "google media processing services": {
+      "name": "Google Media Processing Services",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 25
+    },
+    "google messages": {
+      "name": "Google Messages",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "google music ai sandbox": {
+      "name": "Google Music AI Sandbox",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "google photos": {
+      "name": "Google Photos",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 4
+    },
+    "google shopping media processing services": {
+      "name": "Google Shopping Media Processing Services",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "greencheckmark - android": {
+      "name": "GreenCheckmark - Android",
+      "organization": "Evergreen Labs",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "greencheckmark - ios": {
+      "name": "GreenCheckmark - iOS",
+      "organization": "Evergreen Labs",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ground6": {
+      "name": "ground6",
+      "organization": "upperfast GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "hespera": {
+      "name": "Hespera",
+      "organization": "Hespera AI, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "heygen": {
+      "name": "HeyGen",
+      "organization": "HeyGen Technology Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "honestli - android": {
+      "name": "Honestli - Android",
+      "organization": "Honestli Idiotiki Kefalaiouchiki Etaireia",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "hubfluencer studio": {
+      "name": "Hubfluencer Studio",
+      "organization": "Monocursive",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "hubfluencer": {
+      "name": "Hubfluencer",
+      "organization": "Monocursive",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "i3 academy": {
+      "name": "i3 Academy",
+      "organization": "inidin OU",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "identay": {
+      "name": "Identay",
+      "organization": "UBITC Bro LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "identifai watermarking platform": {
+      "name": "identifAI Watermarking Platform",
+      "organization": "identifAI Labs S.p.A.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "imatag authenticity": {
+      "name": "IMATAG AUTHENTICITY",
+      "organization": "IMATAG",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "imgix rendering api": {
+      "name": "Imgix Rendering API",
+      "organization": "Imgix, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "immostory video generator": {
+      "name": "ImmoStory Video Generator",
+      "organization": "Erbas, Ramazan",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "inreality capture - android": {
+      "name": "InReality Capture - Android",
+      "organization": "InReality ApS",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "inreality capture - ios": {
+      "name": "InReality Capture - iOS",
+      "organization": "InReality ApS",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "inreality signing service": {
+      "name": "InReality Signing Service",
+      "organization": "InReality ApS",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "inspectionscan": {
+      "name": "INSPECTIONscan",
+      "organization": "Cube-Tec International GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "invinoveritas media verifier": {
+      "name": "invinoveritas media verifier",
+      "organization": "Invinoveritas SpA",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "iptc c2pa signer tool": {
+      "name": "IPTC C2PA Signer Tool",
+      "organization": "Comite International des Telecommunications de Presse",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "iptc content credentials signing service": {
+      "name": "IPTC Content Credentials Signing Service",
+      "organization": "Comite International des Telecommunications de Presse",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "istock ai-generated image": {
+      "name": "iStock AI-Generated Image",
+      "organization": "Getty Images (US), Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "istock ai-modified image": {
+      "name": "iStock AI-Modified Image",
+      "organization": "Getty Images (US), Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "jasper": {
+      "name": "Jasper",
+      "organization": "Jasper AI Global, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "jovi albums": {
+      "name": "JOVI Albums",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "jovi camera": {
+      "name": "JOVI Camera",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "jovi macos": {
+      "name": "Jovi macOS",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "jovi windows": {
+      "name": "Jovi Windows",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "jukee ad creator": {
+      "name": "Jukee Ad Creator",
+      "organization": "Jukee.AI Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "kinderverhaal ai story generator": {
+      "name": "Kinderverhaal AI Story Generator",
+      "organization": "Ertekin, Halil",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "klarum": {
+      "name": "Klarum",
+      "organization": "Klarum Technologies AB",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "kontainer": {
+      "name": "Kontainer",
+      "organization": "Kontainer A/S",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "kontiqo": {
+      "name": "kontiqo",
+      "organization": "DIGITALPASSION LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "laria": {
+      "name": "laria",
+      "organization": "Paia Intelligence GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ledra": {
+      "name": "Ledra",
+      "organization": "HOLY Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "lens proof sign": {
+      "name": "Lens Proof Sign",
+      "organization": "Fieldnotes dot Dev Opc",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "lens proof-of-work": {
+      "name": "Lens Proof-of-Work",
+      "organization": "Fieldnotes dot Dev Opc",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "limbo integrity": {
+      "name": "Limbo Integrity",
+      "organization": "Limbo AI, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "listingsalive": {
+      "name": "ListingsAlive",
+      "organization": "PLWebsites",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ltx": {
+      "name": "LTX",
+      "organization": "Lightricks Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "lucas ai video": {
+      "name": "Lucas AI Video",
+      "organization": "Idomoo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "luma": {
+      "name": "Luma",
+      "organization": "Luma AI, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "lumen5": {
+      "name": "Lumen5",
+      "organization": "Lumen5 Technologies Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "lumid": {
+      "name": "Lumid",
+      "organization": "Valid Technologies GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "luminar": {
+      "name": "Luminar",
+      "organization": "Shinyfields Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "macaron ai": {
+      "name": "MACARON AI",
+      "organization": "Mindverse Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "magnific ai suite": {
+      "name": "Magnific AI Suite",
+      "organization": "MAGNIFIC AI SL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "magnifiq": {
+      "name": "Magnifiq",
+      "organization": "Zen Network AB",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "mai edge": {
+      "name": "mAI Edge",
+      "organization": "mAI Edge s.r.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "mamapapa ai story generator": {
+      "name": "MamaPapa AI Story Generator",
+      "organization": "Ertekin, Halil",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "markany ai trust": {
+      "name": "MarkAny AI Trust",
+      "organization": "MarkAny",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "markertag": {
+      "name": "Markertag",
+      "organization": "Arcisphere Technology Group INC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "markmaker signer": {
+      "name": "Markmaker Signer",
+      "organization": "MarkMaker LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "meshy": {
+      "name": "Meshy",
+      "organization": "Meshy LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "metaro studio": {
+      "name": "Metaro Studio",
+      "organization": "Metaro",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ming c2pa signer": {
+      "name": "Ming C2PA Signer",
+      "organization": "ming UG (haftungsbeschraenkt)",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "mirrormirrorai studio": {
+      "name": "MirrorMirrorAI Studio",
+      "organization": "MIRROR MIRROR AI, INC.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "mistral ai suite": {
+      "name": "Mistral AI Suite",
+      "organization": "MISTRAL AI",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "modelia": {
+      "name": "Modelia",
+      "organization": "Modelia, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "moises": {
+      "name": "Moises",
+      "organization": "Moises Systems, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "moncler ai virtual try-on": {
+      "name": "Moncler AI Virtual Try-On",
+      "organization": "MONOGRID S.r.l.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "monolith": {
+      "name": "Monolith",
+      "organization": "Stability Solutions Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "narrative nexus": {
+      "name": "Narrative Nexus",
+      "organization": "Narrative Nexus LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "neat photo": {
+      "name": "Neat Photo",
+      "organization": "Copihue Studio, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "nocturn i.a.d.r.": {
+      "name": "Nocturn I.A.D.R.",
+      "organization": "SEZ S.A.S.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "noosphere technologies": {
+      "name": "Noosphere Technologies",
+      "organization": "Noosphere Technologies, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "notebooklm": {
+      "name": "NotebookLM",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "notes": {
+      "name": "Notes",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "nsk powerki": {
+      "name": "NSK PowerKI",
+      "organization": "Nord-Salten Kraft Holding AS",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "nuance content credentials": {
+      "name": "Nuance Content Credentials",
+      "organization": "Adapt Global Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "oddr": {
+      "name": "ODDR",
+      "organization": "ODDR Group Pty Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "on record camera": {
+      "name": "On Record Camera",
+      "organization": "IMMCA GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "on:mint content credentials": {
+      "name": "on:mint Content Credentials",
+      "organization": "on:mint GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "openai media service": {
+      "name": "OpenAI Media Service",
+      "organization": "OpenAI OpCo, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "oprindo": {
+      "name": "Oprindo",
+      "organization": "Hamsa Software LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "or3l studio": {
+      "name": "OR3L Studio",
+      "organization": "Hypercut",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "orbisync": {
+      "name": "OrbiSync",
+      "organization": "Orbit Olive, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "original pictures android generator product": {
+      "name": "Original Pictures Android Generator Product",
+      "organization": "Original Pictures Technologies, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "original pictures generator product": {
+      "name": "Original Pictures Generator Product",
+      "organization": "Original Pictures Technologies, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "original pictures ios generator product": {
+      "name": "Original Pictures iOS Generator Product",
+      "organization": "Original Pictures Technologies, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "originote": {
+      "name": "ORIGINOTE",
+      "organization": "Tenrokubeya Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "oripics": {
+      "name": "OriPics",
+      "organization": "SantaHades Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "oriproof c2pa signer": {
+      "name": "ORIproof C2PA Signer",
+      "organization": "Castlabs GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "photo mechanic": {
+      "name": "Photo Mechanic",
+      "organization": "Camera Bits, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "pit custody stamp": {
+      "name": "PIT Custody Stamp",
+      "organization": "1412 Labs, LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "pixel camera": {
+      "name": "Pixel Camera",
+      "organization": "Google LLC",
+      "assurance_level": 2,
+      "record_count": 3
+    },
+    "pixel recorder": {
+      "name": "Pixel Recorder",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "pixel studio": {
+      "name": "Pixel Studio",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "pixelstream": {
+      "name": "Pixelstream",
+      "organization": "Pixelstream, Inc.",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "pixlmob image processing service": {
+      "name": "Pixlmob Image Processing Service",
+      "organization": "Pixlmob Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "pixometry cloud": {
+      "name": "Pixometry Cloud",
+      "organization": "Elpical Software B.V.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "pixpax": {
+      "name": "PixPax",
+      "organization": "Pixmine AB",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "pomelli by google": {
+      "name": "Pomelli by Google",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "postmaestro.ai": {
+      "name": "PostMaestro.ai",
+      "organization": "Nexaluna AI Solutions UG (haftungsbeschraenkt)",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "priorframe": {
+      "name": "Priorframe",
+      "organization": "Star & Partners Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "project genie by google": {
+      "name": "Project Genie by Google",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "proof of publish": {
+      "name": "Proof of Publish",
+      "organization": "Proof of Publish LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proofcan": {
+      "name": "Proofcan",
+      "organization": "Volkan Catak Sole Proprietorship",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proofmode for android": {
+      "name": "Proofmode for Android",
+      "organization": "Proofmode Reality Systems LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proofmode for ios": {
+      "name": "Proofmode for iOS",
+      "organization": "Proofmode Reality Systems LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proofsnap android": {
+      "name": "ProofSnap Android",
+      "organization": "Numbers Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proofsnap ios": {
+      "name": "ProofSnap iOS",
+      "organization": "Numbers Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proofsnap": {
+      "name": "ProofSnap",
+      "organization": "Software Innovations Group LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "provenance": {
+      "name": "Provenance",
+      "organization": "Nostromo Labs S.L.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "proxies": {
+      "name": "PROXIES",
+      "organization": "NO LIGHT / NO DARK s.r.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "quatmark": {
+      "name": "QuatMark",
+      "organization": "QUATVISION YAZILIM TEKNOLOJI SANAYI TICARET ANONIM SIRKETI",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "rajisg provenance & content authenticity (rpca)": {
+      "name": "RajISG Provenance & Content Authenticity (RPCA)",
+      "organization": "RajISG",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ravn": {
+      "name": "RAVN",
+      "organization": "RAVN Networks, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "realreel android": {
+      "name": "RealReel Android",
+      "organization": "Whole Earth Labs LLC",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "realreel ios": {
+      "name": "RealReel iOS",
+      "organization": "Whole Earth Labs LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "realz - android": {
+      "name": "Realz - Android",
+      "organization": "Kapsdevelopment AS",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "realz - ios": {
+      "name": "Realz - iOS",
+      "organization": "Kapsdevelopment AS",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "reconize": {
+      "name": "Reconize",
+      "organization": "Lil Dog Productions, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "refaceai": {
+      "name": "RefaceAI",
+      "organization": "Neocortext Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "reference models": {
+      "name": "Reference Models",
+      "organization": "REVERCE GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "replixcast": {
+      "name": "ReplixCast",
+      "organization": "Viktor Scheiermann (Einzelunternehmen), trading as ReplixCast",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "rheely for android": {
+      "name": "Rheely for Android",
+      "organization": "Rheely Inc.",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "rheely for ios": {
+      "name": "Rheely for iOS",
+      "organization": "Rheely Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ring verify": {
+      "name": "Ring Verify",
+      "organization": "Ring LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "runner": {
+      "name": "Runner",
+      "organization": "SHMAPLEX",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "runware": {
+      "name": "Runware",
+      "organization": "Runware Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "runway": {
+      "name": "Runway",
+      "organization": "Runway AI, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "samsa media service": {
+      "name": "Samsa Media Service",
+      "organization": "Samsa Labs AG",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "samsung tv": {
+      "name": "Samsung TV",
+      "organization": "Samsung Electronics Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "samurai": {
+      "name": "SamuRAI",
+      "organization": "SamuRAI OS",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "sap watermark service": {
+      "name": "SAP Watermark Service",
+      "organization": "SAP SE",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "say it again": {
+      "name": "Say It Again",
+      "organization": "Apolonis Social Media Management Services - FZCO",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "scc mediaserver cloud edition digital asset management system": {
+      "name": "SCC MediaServer Cloud Edition Digital Asset Management System",
+      "organization": "The Software Construction Company, Inc",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "scenario": {
+      "name": "Scenario",
+      "organization": "Scenario, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "shamaru camera": {
+      "name": "Shamaru Camera",
+      "organization": "KARIROE, K.K.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "signaip": {
+      "name": "SignaIP",
+      "organization": "Inspireip Tecnologia Blockchain LTDA",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "signed sound": {
+      "name": "SIGNED SOUND",
+      "organization": "Shachihata Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "skrewai for android": {
+      "name": "SkrewAI for Android",
+      "organization": "SkrewAI LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "skrewai for ios": {
+      "name": "SkrewAI for iOS",
+      "organization": "SkrewAI LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "sledna": {
+      "name": "Sledna",
+      "organization": "Herman Kolar s.p.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "snapdragon 8 elite gen 5": {
+      "name": "Snapdragon 8 Elite Gen 5",
+      "organization": "Qualcomm Technologies, Inc.",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "snapseed": {
+      "name": "Snapseed",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "sonicorigin sign": {
+      "name": "SonicOrigin Sign",
+      "organization": "SonicOrigin",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "soundmarque": {
+      "name": "Soundmarque",
+      "organization": "Soundmarque Inc.",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "spnid creations": {
+      "name": "Spnid Creations",
+      "organization": "SPNID, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "spotklikk": {
+      "name": "SpotKlikk",
+      "organization": "Barna Peter E.V.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "spotlight suite": {
+      "name": "SpotLight Suite",
+      "organization": "ZeroLight Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "ssl provenance api": {
+      "name": "SSL Provenance API",
+      "organization": "SSL Corp",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "storm": {
+      "name": "StorM",
+      "organization": "BESTSELLER A/S",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "storyteq": {
+      "name": "Storyteq",
+      "organization": "Trufo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "streemix media": {
+      "name": "Streemix Media",
+      "organization": "Streemix S.r.l.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "stroma": {
+      "name": "Stroma",
+      "organization": "UX Vision LLC",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "sumvadis-fabrique": {
+      "name": "sumvadis-fabrique",
+      "organization": "RIGHT-ON-SKILL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "suspilne media": {
+      "name": "Suspilne Media",
+      "organization": "Joint Stock Company \"Public Broadcasting Company of Ukraine\"",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "swiss copyright office": {
+      "name": "Swiss Copyright Office",
+      "organization": "Swiss Trust Layer AG",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "takibi": {
+      "name": "Takibi",
+      "organization": "Nobyunjungdam",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "tangiblee ai": {
+      "name": "Tangiblee AI",
+      "organization": "yRuler Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tauthid": {
+      "name": "TauthID",
+      "organization": "Tauth Labs Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "teila": {
+      "name": "Teila",
+      "organization": "Teila Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tellmark": {
+      "name": "Tellmark",
+      "organization": "Digital Elevation (Pty) Ltd",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "tenprint": {
+      "name": "TenPrint",
+      "organization": "Echelon Intelligence Group LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "themes": {
+      "name": "Themes",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tikbox.io": {
+      "name": "TikBox.io",
+      "organization": "TikBox.io Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "time2prove android": {
+      "name": "TIME2PROVE Android",
+      "organization": "time2prove S.L",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "timelimit content credentials": {
+      "name": "Timelimit Content Credentials",
+      "organization": "Timelimit Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tmkr": {
+      "name": "TMKR",
+      "organization": "TMKR AI, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "toonhub ai marking service": {
+      "name": "ToonHub AI Marking Service",
+      "organization": "TOONHUB TECH LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "traceframe app": {
+      "name": "Traceframe App",
+      "organization": "Timo Schusser, trading as Traceframe",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "trion stamp": {
+      "name": "TRION STAMP",
+      "organization": "TRION SECURITY, SL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "truetake": {
+      "name": "TrueTake",
+      "organization": "TrueTake Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "trufo ai labeling service": {
+      "name": "Trufo AI Labeling Service",
+      "organization": "Trufo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "trufo provenance distributed service": {
+      "name": "Trufo Provenance Distributed Service",
+      "organization": "Trufo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "trufo provenance platform": {
+      "name": "Trufo Provenance Platform",
+      "organization": "Trufo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "trufo provenance service": {
+      "name": "Trufo Provenance Service",
+      "organization": "Trufo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "trustmycontent signing": {
+      "name": "TrustMyContent Signing",
+      "organization": "TrustMyContent",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tryvidimus proof capture": {
+      "name": "tryVidimus Proof Capture",
+      "organization": "Fyher",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "upp campaign studio": {
+      "name": "UPP Campaign Studio",
+      "organization": "Unified Production Platform, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "vbrick video platform": {
+      "name": "VBrick Video Platform",
+      "organization": "VBrick Systems, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "vcdi media service": {
+      "name": "VCDI Media Service",
+      "organization": "Vietnam Copyright and Creative Development Research Institute",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "verda": {
+      "name": "Verda",
+      "organization": "Verda Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "verifi": {
+      "name": "Verifi",
+      "organization": "Reality Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "verity": {
+      "name": "Verity",
+      "organization": "Veritypress, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "verstag": {
+      "name": "verstag",
+      "organization": "REVERCE GmbH",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "vibetasking": {
+      "name": "VibeTasking",
+      "organization": "Xplosion AI, SL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "video boost by pixel camera": {
+      "name": "Video Boost by Pixel Camera",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "videospace studio": {
+      "name": "VIDEOSPACE Studio",
+      "organization": "VIDEOSPACE Sp. z o.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "vivo albums": {
+      "name": "vivo Albums",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "vivo camera": {
+      "name": "vivo Camera",
+      "organization": "vivo Mobile Communication Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 3
+    },
+    "voicefinder": {
+      "name": "Voicefinder",
+      "organization": "Voicefinderapp, S.L.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "voices247 speak studio": {
+      "name": "Voices247 Speak Studio",
+      "organization": "Kim Selch Speak ApS",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "voiseed studio": {
+      "name": "VOISEED STUDIO",
+      "organization": "VOISEED SRL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "vwfndr mbl android": {
+      "name": "VWFNDR MBL Android",
+      "organization": "Nuevo.Studio LLC",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "vwfndr mbl ios": {
+      "name": "VWFNDR MBL iOS",
+      "organization": "Nuevo.Studio LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "wiztrust protect": {
+      "name": "Wiztrust Protect",
+      "organization": "Trufo Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "xiaomi camera": {
+      "name": "Xiaomi Camera",
+      "organization": "Xiaomi Communications Co., Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "xiaomi mediaeditor": {
+      "name": "Xiaomi MediaEditor",
+      "organization": "Xiaomi Communications Co., Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "xiaomi server-side c2pa signing service": {
+      "name": "Xiaomi Server-side C2PA Signing Service",
+      "organization": "Xiaomi Communications, Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "xtm-vcc": {
+      "name": "XTM-VCC",
+      "organization": "XTM International Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "youtube create": {
+      "name": "YouTube Create",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 4
+    },
+    "youtube media processing services": {
+      "name": "YouTube Media Processing Services",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 2
+    },
+    "youtube video processing services": {
+      "name": "YouTube Video Processing Services",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "youtube": {
+      "name": "YouTube",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 4
+    },
+    "zerofake": {
+      "name": "Zerofake",
+      "organization": "Actual Intelligence Pty Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "zoviz ai": {
+      "name": "Zoviz AI",
+      "organization": "Zoviz Inc",
+      "assurance_level": 1,
+      "record_count": 1
+    }
+  }
+}

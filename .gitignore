@@ -79,3 +79,7 @@ api/container-rs/target
 .dev.vars
 api/.dev.vars
 .wrangler-contract.gen.json
+spikes/trustmark/models/
+spikes/trustmark/target/
+api/container-rs/models/
+api/container-rs/vendor/trustmark/target/

@@ -31,6 +31,38 @@ const metadataMappings = {
         'c2pa.filtered': {
             icon: '🔮',
             description: 'Applied filters or effects'
+        },
+        'c2pa.created': {
+            icon: '✨',
+            description: 'Created a new asset'
+        },
+        'c2pa.repaired': {
+            icon: '🩹',
+            description: 'Repaired or reconstructed part of the asset'
+        },
+        'c2pa.reviewed': {
+            icon: '👁️',
+            description: 'Content was reviewed without being changed'
+        },
+        'c2pa.rendered': {
+            icon: '🎬',
+            description: 'Produced by interpreting structured source data (e.g. SVG or 3D scene data)'
+        },
+        'c2pa.modified': {
+            icon: '✏️',
+            description: 'Modified the content (general edit)'
+        },
+        'c2pa.watermarked': {
+            icon: '💧',
+            description: 'Embedded a watermark (legacy action name)'
+        },
+        'c2pa.watermarked.bound': {
+            icon: '💧',
+            description: 'Embedded a watermark bound to this asset'
+        },
+        'c2pa.watermarked.unbound': {
+            icon: '💧',
+            description: 'Embedded a watermark that is not bound to this asset'
         }
     },
     // Adobe Camera Raw parameter names to user-friendly labels
@@ -174,63 +206,133 @@ function hideLoading() {
     });
 }
 
-function updateC2PAStatus(hasC2PA, provenanceCount = 0) {
-    const statusCard = document.getElementById('ccStatusCard');
-    const statusValue = document.getElementById('ccStatusValue');
-    const statusLabel = document.getElementById('ccStatusLabel');
-    const statusDetails = document.getElementById('ccStatusDetails');
-    const statusDescription = document.getElementById('ccStatusDescription');
-    
-    if (!statusCard || !statusValue) return;
-    
-    if (hasC2PA) {
-        statusCard.classList.add('verified');
-        statusCard.classList.remove('unverified');
-        statusValue.textContent = 'Authenticity Verified';
-        if (statusDescription) {
-            statusDescription.textContent = `${provenanceCount} provenance entries found`;
-        }
-        if (statusDetails) {
-            statusDetails.style.display = 'block';
-        }
-    } else {
-        statusCard.classList.add('unverified');
-        statusCard.classList.remove('verified');
-        statusValue.textContent = 'Not Found';
-        if (statusDescription) {
-            statusDescription.textContent = 'No Content Credentials detected in this image';
-        }
-        if (statusDetails) {
-            statusDetails.style.display = 'block';
-        }
-    }
+// The hero badge states the engine's verdict, never mere credential presence:
+// a tampered asset carries credentials and must NOT read as verified. The
+// established trichotomy is computed engine-side in both lanes, so the viewer
+// does not re-litigate validation here. `verdictState` is the established
+// answer ('valid_trusted' | 'valid_untrusted' | 'invalid') or null when the
+// engine could not say — which is shown as caution, never confidence.
+function establishedAnswerOf(aiDisclosure) {
+    const questions = aiDisclosure && aiDisclosure.questions;
+    const established = questions && questions.established;
+    return established && typeof established.answer === 'string' ? established.answer : null;
 }
 
-function updateDigitalSourceType(digitalSourceType) {
+function updateC2PAStatus(hasC2PA, provenanceCount = 0, verdictState = null) {
+    const statusCard = document.getElementById('ccStatusCard');
+    const statusValue = document.getElementById('ccStatusValue');
+    const statusSubline = document.getElementById('ccStatusSubline');
+
+    if (!statusCard || !statusValue) return;
+
+    statusCard.classList.remove('verified', 'unverified', 'invalid', 'empty');
+
+    if (!hasC2PA) {
+        statusCard.dataset.state = 'none';
+        statusValue.textContent = 'No Credentials Found';
+        if (statusSubline) statusSubline.textContent = 'Nothing here vouches for this image.';
+        return;
+    }
+
+    if (verdictState === 'invalid') {
+        statusCard.dataset.state = 'invalid';
+        statusValue.textContent = 'Verification Failed';
+        if (statusSubline) statusSubline.textContent = 'The file does not match its signed record. Treat every claim in it as untrustworthy.';
+        return;
+    }
+
+    if (verdictState === 'valid_trusted') {
+        statusCard.dataset.state = 'valid_trusted';
+        statusValue.textContent = 'Authenticity Verified';
+        if (statusSubline) statusSubline.textContent = 'Valid signature by a trusted signer.';
+        return;
+    }
+
+    if (verdictState === 'valid_untrusted') {
+        // The cryptography holds but no trust list vouches for the signer —
+        // caution, neither confidence nor alarm.
+        statusCard.dataset.state = 'valid_untrusted';
+        statusValue.textContent = 'Signature Valid';
+        if (statusSubline) statusSubline.textContent = 'The signer is not on a trust list.';
+        return;
+    }
+
+    // Anything else — null, 'unknown', or a value this build does not
+    // recognize — means the engine could not establish a verification
+    // outcome. Unknown is not a passing grade: never present it as one.
+    statusCard.dataset.state = 'unknown';
+    statusValue.textContent = 'Verification status unknown';
+    if (statusSubline) statusSubline.textContent = 'The verification outcome could not be determined — treat every claim as unverified.';
+}
+
+function updateDigitalSourceType(digitalSourceType, hints) {
     const section = document.getElementById('digitalSourceSection');
     const card = document.getElementById('digitalSourceCard');
     const label = document.getElementById('digitalSourceLabel');
-    const icon = document.getElementById('digitalSourceIcon');
-    
+    const hintEl = document.getElementById('digitalSourceHint');
+
     if (!section || !card || !label) return;
-    
+
     if (digitalSourceType && digitalSourceType.label) {
-        label.textContent = digitalSourceType.label;
         section.style.display = 'block';
-        
-        // Remove previous state classes
-        card.classList.remove('verified', 'ai-generated');
-        
-        // Add appropriate class based on source type
-        if (digitalSourceType.code === 'trainedAlgorithmicMedia' || digitalSourceType.code === 'algorithmicallyEnhanced') {
-            // AI-generated content - orange/warning style
-            card.classList.add('ai-generated');
+        card.classList.remove('verified', 'declared', 'ai-generated', 'undeclared', 'inferred-ai');
+        const code = digitalSourceType.code;
+        const basis = digitalSourceType.basis;
+        const aiCodes = new Set([
+            'trainedAlgorithmicMedia',
+            'algorithmicallyEnhanced',
+            'compositeWithTrainedAlgorithmicMedia',
+            'algorithmicMedia',
+        ]);
+        const declared = code && basis !== 'none';
+        const hint = Array.isArray(hints) && hints[0];
+
+        if (!declared) {
+            card.classList.add('undeclared');
+            // Layperson framing: when the signer stayed silent but evidence
+            // exists, the evidence IS the answer to "where did this come
+            // from" — lead with it in plain language, grade it in the
+            // subline. The dashed border is the honest visual grade: same
+            // color family as declared evidence, but not solid.
+            const nbsp = '\u00a0';
+            const inferredHeadlines = {
+                'compositeWithTrainedAlgorithmicMedia': `Edited with Generative${nbsp}AI`,
+                'trainedAlgorithmicMedia': 'AI-generated',
+                'algorithmicallyEnhanced': `Enhanced with${nbsp}AI`,
+            };
+            if (hint && aiCodes.has(hint.code)) {
+                card.classList.add('inferred-ai');
+                label.textContent = inferredHeadlines[hint.code] || hint.label;
+            } else {
+                label.textContent = digitalSourceType.label;
+            }
         } else {
-            // Camera capture or other verified source - green/success style
-            card.classList.add('verified');
+            label.textContent = digitalSourceType.label;
+            if (aiCodes.has(code)) {
+                card.classList.add('ai-generated');
+            } else {
+                // A declared capture type is a fact about the content, not a
+                // trust state — it gets typographic weight, not the green that
+                // belongs to verification alone.
+                card.classList.add('declared');
+            }
+        }
+        if (hintEl) {
+            let hintText = '';
+            if (!declared) {
+                if (hint && aiCodes.has(hint.code)) {
+                    hintText = hint.reason === 'action'
+                        ? 'The signer didn’t declare a source type — but the signed edit history shows AI-generated content was added.'
+                        : 'The signer didn’t declare a source type — the signing tool’s identity suggests AI involvement.';
+                } else {
+                    hintText = 'The signer didn’t say how this image was made.';
+                }
+            }
+            hintEl.textContent = hintText;
         }
     } else {
         section.style.display = 'none';
+        if (hintEl) hintEl.textContent = '';
     }
 }
 
@@ -386,6 +488,15 @@ async function loadC2PAMetadataFromApi(uri) {
             provenance: data.provenance,
             thumbnails: data.thumbnails || {},
             digital_source_type: data.digital_source_type || null,
+            inferred_hints: data.inferred_hints || [],
+            ai_disclosure: data.ai_disclosure ?? null,
+            linked_resources: data.linked_resources ?? null,
+            identity: data.identity ?? null,
+            revocation: data.revocation ?? null,
+            conforming_product: data.conforming_product ?? null,
+            bounded_times: data.bounded_times ?? null,
+            chain: data.chain || [],
+            trust: data.trust ?? null,
             author_info: data.author_info || null
         };
     } catch (error) {
@@ -487,7 +598,7 @@ function formatActionParameters(parameters) {
     return parts.length > 0 ? parts.join(', ') : null;
 }
 
-function renderC2PAMetadata(provenance, hasC2PA = true) {
+function renderC2PAMetadata(provenance, hasC2PA = true, trustInfo = null, verificationExtras = null) {
     const provenanceList = document.getElementById('provenanceList');
     const provenanceEmpty = document.getElementById('provenanceEmpty');
     
@@ -502,17 +613,17 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
     provenanceEmpty.style.display = 'none';
     
     // Extract author info from provenance
-    let authorInfo = null;
+    const authors = [];
     const filteredProvenance = provenance.filter(item => {
         if (item.name === 'Author' && item.author_details) {
-            authorInfo = item.author_details;
+            authors.push(item);
+            return authors.length > 1;
         }
-        return item.name !== 'Author' || !item.author_details;
+        return true;
     });
-    
-    // Render author info in Creator section if available
-    if (authorInfo) {
-        renderAuthorInfo(authorInfo);
+
+    if (authors[0]) {
+        renderAuthorInfo(authors[0].author_details);
     }
     
     const totalItems = filteredProvenance.length;
@@ -540,6 +651,7 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
                     <p>${escHtml(description)}</p>
                     ${item.software ? `<p class="timestamp">Tool: ${escHtml(item.software)}</p>` : ''}
                     ${item.when ? `<p class="timestamp">${escHtml(item.when)}</p>` : ''}
+                    ${item.when_iso ? `<p class="timestamp">${escHtml(item.when_iso)}</p>` : ''}
                 </li>
             `;
         } else if (item.name === 'Ingredient') {
@@ -555,6 +667,10 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
                 <li class="provenance-item ${item.trust.startsWith('Trusted') ? 'verified' : ''} ${collapsedClass}" ${hiddenClass}>
                     <strong>🔏 Signer Trust</strong>
                     <p>${escHtml(item.trust)}</p>
+                    ${trustInfo && trustInfo.lists && trustInfo.lists.c2pa && trustInfo.lists.c2pa.issued_at ? `<p class="timestamp">Trust list as of ${escHtml(String(trustInfo.lists.c2pa.issued_at).slice(0, 10))}</p>` : ''}
+                    ${((trustInfo && trustInfo.warnings) || []).map(w => `<p class="trust-warning">${escHtml(w.message || '')}</p>`).join('')}
+                    ${verificationExtras && verificationExtras.revocation ? `<p class="timestamp">Revocation: ${escHtml(revocationStatusText(verificationExtras.revocation.status))}</p>` : ''}
+                    ${verificationExtras && verificationExtras.conforming_product ? `<p class="timestamp">Conforming product: ${escHtml(conformingProductText(verificationExtras.conforming_product))}</p>` : ''}
                 </li>
             `;
         } else if (item.verification) {
@@ -585,6 +701,21 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
                 <li class="provenance-item ${collapsedClass}" ${hiddenClass}>
                     <strong>📅 Issued On</strong>
                     <p>${escHtml(item.date)}</p>
+                    ${item.date_iso ? `<p class="timestamp">${escHtml(item.date_iso)}</p>` : ''}
+                </li>
+            `;
+        } else if (item.name === 'Copyright' && item.copyright) {
+            return `
+                <li class="provenance-item ${collapsedClass}" ${hiddenClass}>
+                    <strong>© Copyright</strong>
+                    <p>${escHtml(item.copyright)}</p>
+                </li>
+            `;
+        } else if (item.name === 'History completeness' && item.statement) {
+            return `
+                <li class="provenance-item ${collapsedClass}" ${hiddenClass}>
+                    <strong>History completeness</strong>
+                    <p>${escHtml(item.statement)}</p>
                 </li>
             `;
         } else if (item.author) {
@@ -642,13 +773,327 @@ function renderC2PAMetadata(provenance, hasC2PA = true) {
         // Show last item (Verification)
         html += renderItem(filteredProvenance[totalItems - 1], false);
     } else {
-        // Show remaining items (no collapse needed)
-        for (let i = 1; i < totalItems; i++) {
-            html += renderItem(filteredProvenance[i], false);
-        }
+        // No collapse: the first loop already rendered every row except the
+        // last (the i < totalItems - 1 guard), so only the final row remains.
+        // Re-rendering the middle rows here duplicated them.
+        html += renderItem(filteredProvenance[totalItems - 1], false);
     }
     
     provenanceList.innerHTML = html;
+}
+
+function chainVerdictText(node) {
+    if (node.missing) return 'Not verified';
+    if (node.signature === 'invalid') return 'Signature invalid';
+    if (node.signature === 'valid') {
+        if (node.signer_trust === 'trusted') return 'Signature valid · Trusted';
+        if (node.signer_trust === 'untrusted') return 'Signature valid · Untrusted signer';
+        return 'Signature valid';
+    }
+    return 'Not verified';
+}
+
+function oversightText(level) {
+    return typeof level === 'string' && level ? level.replaceAll('_', ' ') : null;
+}
+
+function disclosureLine(disclosure) {
+    const name = disclosure.model_name || disclosure.model_type || 'Unnamed model';
+    const oversight = oversightText(disclosure.human_oversight_level);
+    return oversight ? `${name} · human oversight: ${oversight}` : name;
+}
+
+// The softwareAgent is where the layperson-meaningful evidence lives:
+// "c2pa.drawing" is jargon, but "Adobe Firefly" is a name people recognize.
+// The flattened action list never reaches the viewer (c2pa_data stays in the
+// worker), but every action is already projected into the provenance rows as
+// { name: 'Action', action, software } — join against those instead.
+// The producer's agent list is authoritative: it is built from the exact
+// actions that qualified as AI edits. The name-join below is the fallback
+// for data captured before the producer emitted agents, and it can over-
+// credit: a generative c2pa.edited and an ordinary c2pa.edited share the
+// action name, so the join cannot exclude the ordinary editor's software.
+function aiEditAgents(editActionNames, provenance, producerAgents) {
+    if (Array.isArray(producerAgents) && producerAgents.length) {
+        const distinct = [];
+        for (const agent of producerAgents) {
+            const name = typeof agent === 'string' ? agent.trim() : '';
+            if (name && !distinct.includes(name)) distinct.push(name);
+        }
+        return distinct;
+    }
+    const names = new Set(editActionNames || []);
+    const agents = [];
+    for (const row of provenance || []) {
+        if (!row || row.name !== 'Action' || !names.has(row.action)) continue;
+        const agent = typeof row.software === 'string' ? row.software.trim() : '';
+        if (agent && !agents.includes(agent)) agents.push(agent);
+    }
+    return agents;
+}
+
+// Rows carry a tone: 'attention' marks the content-affirmative answers a
+// layperson scans for — AI-generated or AI-edited content — rendered in the
+// alert color. Publisher disclosure is meta-information about the signer's
+// process, not a content property, so it never gets the alarm treatment.
+function aiAnswerRows(ai, digitalSourceType, provenance) {
+    const questions = ai && ai.questions ? ai.questions : {};
+    const original = questions.original_generated || {};
+    const edits = questions.subsequent_ai_edits || {};
+    const ingredients = questions.ai_ingredients || {};
+    const publisher = questions.publisher_disclosure || {};
+    const established = questions.established || {};
+    const dstLabel = (digitalSourceType && digitalSourceType.label) || 'the declared source type';
+
+    let originalText = 'Not declared.';
+    let originalTone = null;
+    if (original.answer === 'yes') {
+        originalText = 'Yes — declared by the signer as AI-generated.';
+        originalTone = 'attention';
+    } else if (original.answer === 'partial') {
+        originalText = 'Partly — declared as a composite that includes AI-generated content.';
+        originalTone = 'attention';
+    } else if (original.answer === 'no') {
+        const declared = original.basis === 'signed_action' || original.basis === 'signed_metadata';
+        originalText = declared
+            ? `No — declared by the signer as ${dstLabel}.`
+            : `No — the signed ingredient chain indicates ${dstLabel}.`;
+    }
+
+    let editsText = 'No AI edits recorded, but the history may be incomplete.';
+    let editsTone = null;
+    if (edits.answer === 'yes') {
+        const agents = aiEditAgents(edits.actions, provenance, edits.agents);
+        editsText = agents.length
+            ? `Yes — generative AI (${agents.join(', ')}) was used to edit this image.`
+            : `Yes — the signed history records generative-AI edits (${(edits.actions || []).join(', ')}).`;
+        editsTone = 'attention';
+    } else if (edits.answer === 'no') {
+        editsText = 'No AI edits recorded, and the signer declares the history is complete.';
+    }
+
+    let ingredientsText = 'No ingredient declares AI generation.';
+    let ingredientsTone = null;
+    if (ingredients.answer === 'yes') {
+        const titles = (ingredients.ingredients || []).map((title) => title || 'Untitled ingredient');
+        ingredientsText = `Yes — ${titles.join(', ')}.`;
+        ingredientsTone = 'attention';
+    }
+
+    let establishedText = 'Signature status unknown.';
+    if (established.answer === 'valid_trusted') establishedText = 'These answers come from a valid signature by a trusted signer.';
+    else if (established.answer === 'valid_untrusted') establishedText = 'Valid signature, but the signer is not on a trust list.';
+    else if (established.answer === 'invalid') establishedText = 'The credential failed validation; treat these answers as unverified.';
+
+    return [
+        { q: 'Was the original generated by AI?', a: originalText, tone: originalTone },
+        { q: 'Was generative AI used in later edits?', a: editsText, tone: editsTone },
+        { q: 'Were AI-generated elements incorporated?', a: ingredientsText, tone: ingredientsTone },
+        { q: 'What does the publisher disclose?', a: publisher.answer === 'yes' ? null : 'No AI disclosure assertion.', tone: null },
+        { q: 'Can this be established?', a: establishedText, tone: null },
+    ];
+}
+
+// Progressive disclosure, per the design principle "verdict first, evidence
+// second": when nothing in the signed record indicates AI and the credential
+// is valid, the five negative answers are evidence, not verdict — they
+// collapse behind a single honest summary line. Any affirmative answer, or a
+// broken credential (whose negatives mean nothing), expands the full detail.
+function aiSectionIsAffirmative(aiDisclosure) {
+    const questions = (aiDisclosure && aiDisclosure.questions) || {};
+    const affirmative = (entry) => entry && (entry.answer === 'yes' || entry.answer === 'partial');
+    return affirmative(questions.original_generated)
+        || affirmative(questions.subsequent_ai_edits)
+        || affirmative(questions.ai_ingredients)
+        || affirmative(questions.publisher_disclosure)
+        || (Array.isArray(aiDisclosure.disclosures) && aiDisclosure.disclosures.length > 0);
+}
+
+function renderAiInvolvement(aiDisclosure, digitalSourceType, provenance) {
+    const section = document.getElementById('aiInvolvementSection');
+    const list = document.getElementById('aiInvolvementList');
+    const summary = document.getElementById('aiSummary');
+    const summaryText = document.getElementById('aiSummaryText');
+    const detailWrap = document.getElementById('aiDetailWrap');
+    if (!section || !list) return;
+    if (!aiDisclosure || !aiDisclosure.questions) {
+        list.innerHTML = '';
+        section.hidden = true;
+        return;
+    }
+
+    const rows = aiAnswerRows(aiDisclosure, digitalSourceType, provenance);
+    let html = '';
+    for (const { q, a, tone } of rows) {
+        html += `<div class="ai-involvement-row"><dt>${escHtml(q)}</dt>`;
+        if (a !== null) {
+            html += `<dd${tone === 'attention' ? ' class="ai-attention"' : ''}>${escHtml(a)}</dd>`;
+        } else {
+            html += '<dd>';
+            for (const disclosure of aiDisclosure.disclosures || []) {
+                html += `<span class="ai-disclosure-line">${escHtml(disclosureLine(disclosure))}</span>`;
+            }
+            html += '</dd>';
+        }
+        html += '</div>';
+    }
+    list.innerHTML = html;
+
+    const established = establishedAnswerOf(aiDisclosure);
+    const collapsible = !aiSectionIsAffirmative(aiDisclosure)
+        && (established === 'valid_trusted' || established === 'valid_untrusted');
+
+    if (summary && summaryText && detailWrap) {
+        if (collapsible) {
+            summaryText.textContent = 'No AI involvement in the signed record.';
+            setAiDetailExpanded(false);
+            summary.hidden = false;
+        } else {
+            if (aiSectionIsAffirmative(aiDisclosure)) {
+                summaryText.textContent = 'AI involvement declared in the signed record.';
+            } else if (established === 'invalid') {
+                summaryText.textContent = 'AI answers unverified — the credential failed validation.';
+            } else if (established !== 'valid_trusted' && established !== 'valid_untrusted') {
+                // No affirmative answer, but the engine never established a
+                // verification outcome either — a confident negative would
+                // overclaim what the signed record proves.
+                summaryText.textContent = 'AI answers could not be verified.';
+            } else {
+                summaryText.textContent = 'No AI involvement in the signed record.';
+            }
+            setAiDetailExpanded(true);
+            summary.hidden = false;
+        }
+    }
+    section.hidden = false;
+}
+
+function setAiDetailExpanded(expanded) {
+    const summary = document.getElementById('aiSummary');
+    const detailWrap = document.getElementById('aiDetailWrap');
+    if (!summary || !detailWrap) return;
+    summary.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    detailWrap.classList.toggle('expanded', expanded);
+}
+
+document.addEventListener('click', (e) => {
+    const summary = e.target.closest('#aiSummary');
+    if (!summary) return;
+    setAiDetailExpanded(summary.getAttribute('aria-expanded') !== 'true');
+});
+
+function revocationStatusText(status) {
+    if (status === 'revoked') return 'revoked';
+    if (status === 'not_revoked') return 'not revoked (embedded status)';
+    if (status === 'unknown') return 'unknown';
+    return 'not checked';
+}
+
+function conformingProductText(product) {
+    const parts = [];
+    if (product.name) parts.push(product.name);
+    if (product.organization) parts.push(product.organization);
+    const assurance = typeof product.assurance_level === 'number' ? `assurance level ${product.assurance_level}` : null;
+    const base = parts.length ? parts.join(' — ') : 'Listed product';
+    return assurance ? `${base} (${assurance})` : base;
+}
+
+function identityOutcomeText(outcome) {
+    if (outcome === 'trusted') return 'Identity verified by a trusted credential.';
+    if (outcome === 'well_formed') return 'Identity is well-formed; trust was not established.';
+    if (outcome === 'untrusted') return 'Identity signature is valid, but the credential is not trusted.';
+    if (outcome === 'invalid') return 'Identity assertion failed validation.';
+    return 'Identity status unknown.';
+}
+
+function identityCredentialType(kind) {
+    if (kind === 'x509') return 'X.509 certificate';
+    if (kind === 'identity_claims_aggregation') return 'Identity claims aggregation';
+    return 'Unknown';
+}
+
+function verifiedIdentityText(identity) {
+    const parts = [];
+    if (identity.name) parts.push(identity.name);
+    if (identity.username) parts.push(`@${identity.username}`);
+    if (identity.type) parts.push(identity.type);
+    const providerName = identity.provider && typeof identity.provider === 'object' ? identity.provider.name : null;
+    if (providerName) parts.push(`via ${providerName}`);
+    if (identity.uri) parts.push(identity.uri);
+    return parts.length ? parts.join(' · ') : 'Verified identity';
+}
+
+function renderNamedActor(identity) {
+    const section = document.getElementById('identitySection');
+    const list = document.getElementById('identityList');
+    if (!section || !list) return;
+    if (!Array.isArray(identity) || identity.length === 0) {
+        list.innerHTML = '';
+        section.hidden = true;
+        return;
+    }
+
+    let html = '';
+    for (const item of identity) {
+        const actor = item.named_actor || null;
+        const heading = actor && actor.name ? actor.name : 'Identity assertion';
+        const referenced = Array.isArray(item.referenced_assertions) && item.referenced_assertions.length
+            ? item.referenced_assertions.join(', ')
+            : 'No referenced assertions.';
+        html += `<section class="identity-actor">
+            <h3 class="identity-actor-title">${escHtml(heading)}</h3>
+            <dl class="identity-rows">
+                <div class="identity-row"><dt>Credential type</dt><dd>${escHtml(identityCredentialType(item.kind))}</dd></div>
+                <div class="identity-row"><dt>Outcome</dt><dd>${escHtml(identityOutcomeText(item.outcome))}</dd></div>
+                <div class="identity-row"><dt>Signs for</dt><dd>${escHtml(referenced)}</dd></div>`;
+        if (actor && Array.isArray(actor.verified_identities) && actor.verified_identities.length) {
+            html += '<div class="identity-row"><dt>Verified identities</dt><dd>';
+            for (const verified of actor.verified_identities) {
+                html += `<span class="identity-verified-line">${escHtml(verifiedIdentityText(verified))}</span>`;
+            }
+            html += '</dd></div>';
+        }
+        html += '</dl></section>';
+    }
+    list.innerHTML = html;
+    section.hidden = false;
+}
+
+function renderProvenanceChain(chain) {
+    const section = document.getElementById('chainSection');
+    const list = document.getElementById('chainList');
+    if (!section || !list) return;
+    if (!Array.isArray(chain) || chain.length < 2) {
+        list.innerHTML = '';
+        section.hidden = true;
+        return;
+    }
+
+    let html = '';
+    for (const node of chain) {
+        const depth = Number.isInteger(node.depth) ? Math.max(0, Math.min(node.depth, 16)) : 0;
+        const title = node.title || node.label || 'Untitled manifest';
+        const verdict = chainVerdictText(node);
+        const verdictClass = node.missing || node.signature !== 'valid'
+            ? (node.signature === 'invalid' ? 'invalid' : 'unknown')
+            : 'valid';
+        const indent = depth
+            ? `margin-left: calc(${Array(depth).fill('var(--space-5)').join(' + ')});`
+            : '';
+        html += `
+            <li class="chain-node chain-node-${verdictClass}" style="${indent}">
+                <div class="chain-node-head">
+                    <strong>${escHtml(title)}</strong>
+                    <span class="chain-verdict chain-verdict-${verdictClass}">${escHtml(verdict)}</span>
+                </div>
+                ${node.claim_generator ? `<p>Claim generator: ${escHtml(node.claim_generator)}</p>` : ''}
+                ${depth > 0 ? `<p>via ${escHtml(node.via || 'unknown relationship')}</p>` : ''}
+                ${node.missing ? '<p>Manifest referenced but not in this file</p>' : ''}
+            </li>
+        `;
+    }
+    list.innerHTML = html;
+    section.hidden = false;
 }
 
 function renderAuthorInfo(authorInfo) {
@@ -952,6 +1397,9 @@ function clearAllMetadata() {
     if (provenanceEmpty) {
         provenanceEmpty.style.display = 'flex';
     }
+    renderProvenanceChain(null);
+    renderAiInvolvement(null, null, null);
+    renderNamedActor(null);
     
     // Clear Description
     const imageDescription = document.getElementById('imageDescription');
@@ -997,14 +1445,17 @@ async function uploadImageFile(file) {
         
         // Update Content Credentials status
         const hasProvenance = metadata.provenance && metadata.provenance.length > 0;
-        updateC2PAStatus(hasProvenance, metadata.provenance?.length || 0);
+        updateC2PAStatus(hasProvenance, metadata.provenance?.length || 0, establishedAnswerOf(metadata.ai_disclosure));
         
         // Render C2PA provenance data from upload response
         if (hasProvenance) {
-            renderC2PAMetadata(metadata.provenance, true);
+            renderC2PAMetadata(metadata.provenance, true, metadata.trust, { revocation: metadata.revocation, conforming_product: metadata.conforming_product });
         } else {
             renderC2PAMetadata(null, false);
         }
+        renderProvenanceChain(metadata.chain);
+        renderAiInvolvement(metadata.ai_disclosure, metadata.digital_source_type, metadata.provenance);
+        renderNamedActor(metadata.identity);
         
         // Render author info from C2PA data if available
         if (metadata.author_info) {
@@ -1012,7 +1463,7 @@ async function uploadImageFile(file) {
         }
         
         // Update digital source type badge
-        updateDigitalSourceType(metadata.digital_source_type);
+        updateDigitalSourceType(metadata.digital_source_type, metadata.inferred_hints);
         
         // Load and display C2PA metadata
         if (metadata.thumbnails && metadata.thumbnails.ingredient_thumbnail) {
@@ -1151,12 +1602,15 @@ async function init() {
             // Load C2PA metadata (slower, involves cryptographic verification)
             const c2paData = await loadC2PAMetadataFromApi(params.imageUri);
             if (c2paData && c2paData.provenance && c2paData.provenance.length > 0) {
-                updateC2PAStatus(true, c2paData.provenance.length);
-                renderC2PAMetadata(c2paData.provenance, true);
+                updateC2PAStatus(true, c2paData.provenance.length, establishedAnswerOf(c2paData.ai_disclosure));
+                renderC2PAMetadata(c2paData.provenance, true, c2paData.trust, { revocation: c2paData.revocation, conforming_product: c2paData.conforming_product });
             } else {
-                updateC2PAStatus(false, 0);
+                updateC2PAStatus(false, 0, null);
                 renderC2PAMetadata(null, false);
             }
+            renderProvenanceChain(c2paData && c2paData.chain);
+            renderAiInvolvement(c2paData && c2paData.ai_disclosure, c2paData && c2paData.digital_source_type, c2paData && c2paData.provenance);
+            renderNamedActor(c2paData && c2paData.identity);
             
             // Render author info from C2PA data if available
             if (c2paData && c2paData.author_info) {
@@ -1164,7 +1618,7 @@ async function init() {
             }
             
             // Update digital source type badge
-            updateDigitalSourceType(c2paData?.digital_source_type);
+            updateDigitalSourceType(c2paData?.digital_source_type, c2paData?.inferred_hints);
             
             // Render thumbnails from C2PA data
             renderSourceThumbnail(c2paData?.thumbnails);
@@ -1233,7 +1687,7 @@ function initResetButton() {
         }
         
         // Reset C2PA status
-        updateC2PAStatus(false, 0);
+        updateC2PAStatus(false, 0, null);
         
         // Reset digital source type
         updateDigitalSourceType(null);

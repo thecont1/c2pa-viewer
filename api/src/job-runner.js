@@ -104,6 +104,7 @@ export class JobRunner extends DurableObject {
                 'x-filename': encodeURIComponent(spec.filename || 'image'),
                 'x-trust-profile': spec.trust_profile || 'c2pa_and_itl',
                 'x-c2pa-settings': spec.settings || '',
+                ...(spec.include_crjson ? { 'x-c2pa-include': 'crjson' } : {}),
             };
             const port = this.ctx.container.getTcpPort(PORT);
             const upstream = new Request('http://container/verify', {

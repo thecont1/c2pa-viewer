@@ -49,10 +49,10 @@
 //                             ingredient_thumbnails:[{mime,data_base64}]
 //   raw_manifest           <- analysis.c2pa.c2pa_data (include: "raw_manifest")
 //
-// include is a subset of ["exif","iptc","gps","thumbnails","raw_manifest"];
+// include is a subset of ["exif","iptc","gps","thumbnails","raw_manifest","chain"];
 // default ["exif","iptc","thumbnails"]. Sections not listed are omitted.
 
-import { emptyC2paResult } from './c2pa.js';
+import { emptyC2paResult, claimGeneratorDisplay } from './c2pa.js';
 
 export async function sha256Hex(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -60,7 +60,7 @@ export async function sha256Hex(bytes) {
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const API_INCLUDE = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest']);
+const API_INCLUDE = new Set(['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest', 'chain']);
 
 function normalizeInclude(include) {
     const list = Array.isArray(include) && include.length ? include : ['exif', 'iptc', 'thumbnails'];
@@ -135,8 +135,9 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
 
     const trustBlock = c2pa.trust || null;
     const trustLists = (trustBlock && trustBlock.lists) || {
-        c2pa: { commit: null, date: null },
+        c2pa: { commit: null, date: null, sequence_number: null, issued_at: null },
         itl: { fetched_at: null },
+        tsa: { commit: null, date: null, sequence_number: null, issued_at: null },
     };
 
     const out = {
@@ -147,14 +148,32 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
             trust_lists: trustLists,
         },
         status: statusFromTrust(c2pa, validation),
-        trust: { basis: trustBlock ? (trustBlock.basis ?? null) : null },
+        trust: {
+            basis: trustBlock ? (trustBlock.basis ?? null) : null,
+            trust_list_snapshot: trustBlock ? (trustBlock.trust_list_snapshot ?? null) : null,
+            tsa_list_snapshot: trustBlock ? (trustBlock.tsa_list_snapshot ?? null) : null,
+            tsa_applied: trustBlock ? (trustBlock.tsa_applied ?? false) : false,
+            trust_list_uris: trustBlock ? (trustBlock.trust_list_uris ?? []) : [],
+            warnings: trustBlock ? (trustBlock.warnings ?? []) : [],
+        },
         validation: {
             state: validation ? validation.state : null,
             success: (validation && validation.results && validation.results.success) || [],
             informational: (validation && validation.results && validation.results.informational) || [],
             failure: (validation && validation.results && validation.results.failure) || [],
         },
+        // TrustMark detection correlation — present only when the async
+        // container ran detection (a trustmark-family soft binding was
+        // declared). The sync wasm lane never detects: 165 MB of ONNX
+        // models are not a browser/workerd workload. null means "no
+        // detection performed", for whatever reason — the engine block
+        // identifies which lane produced the result.
+        durability: analysis.durability ?? null,
         active_manifest: null,
+        ...(inc.has('chain') ? {
+            manifests: c2pa.chain || [],
+            ingredient_validation: (validation && validation.ingredient_deltas) || [],
+        } : {}),
         provenance: c2pa.provenance || [],
         metadata: {},
         asset: {
@@ -166,6 +185,15 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
         },
     };
 
+    const failureCodes = out.validation.failure.map((entry) => entry && entry.code);
+    if (failureCodes.includes('algorithm.unsupported') || failureCodes.includes('cawg.x509.algorithm.unsupported')) {
+        // ML-DSA and other algorithms c2pa-rs cannot verify. This is not a
+        // tamper finding. The rolled-up status stays `invalid` because the
+        // public vocabulary is the four statuses; clients distinguish this
+        // case with unsupported_algorithm.
+        out.validation.unsupported_algorithm = true;
+    }
+
     if (hasManifest) {
         const data = c2pa.c2pa_data;
         const basic = data.basic_info || {};
@@ -173,7 +201,8 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
         const author = nonEmpty(data.author_info) ? data.author_info : null;
         out.active_manifest = {
             label: analysis.manifest ? analysis.manifest.label : null,
-            claim_generator: basic.claim_generator ?? null,
+            claim_generator: basic.claim_generator || claimGeneratorDisplay(basic.claim_generator_info),
+            claim_generator_info: basic.claim_generator_info || [],
             signer: {
                 issuer: sig.issuer ?? null,
                 common_name: sig.common_name ?? null,
@@ -181,6 +210,15 @@ export function toApiResult(analysis, { id, engine, include, strip_gps = true } 
                 signed_at: sig.time ?? null,
             },
             digital_source_type: data.digital_source_type || null,
+            inferred_hints: data.inferred_hints || [],
+            actions_completeness: data.actions_completeness ?? null,
+            ai_disclosure: data.ai_disclosure ?? null,
+            linked_resources: data.linked_resources ?? null,
+            identity: data.identity ?? [],
+            revocation: data.revocation ?? null,
+            conforming_product: data.conforming_product ?? null,
+            bounded_times: data.bounded_times ?? null,
+            soft_bindings: data.soft_bindings ?? [],
             author,
             actions: data.actions || [],
             ingredients: data.ingredients || [],

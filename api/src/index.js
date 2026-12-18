@@ -23,6 +23,7 @@ import { QuotaCounter } from './quota-do.js';
 import { mcpAuthMw, mcpHandler, mcpOptionsHandler } from './mcp.js';
 import { problem } from './errors.js';
 import { TRUST_ANCHORS, trustListsPayload } from './trust-info.js';
+import { jwksDocument } from './receipts.js';
 import openapiYaml from '../openapi.yaml';
 
 // Parsed once per isolate at startup.
@@ -91,6 +92,15 @@ app.post('/v1/site-keys/revoke', authMw, rateLimitMw, siteKeysRevokeHandler);
 
 // Public endpoints.
 app.get('/v1/trust-lists', async (c) => c.json(await trustListsPayload()));
+
+// Public JWKS for verification receipts — the independent-verification half
+// of the receipt contract. 404 when the deployment has no signing key
+// configured, because then there is nothing to publish.
+app.get('/v1/jwks.json', async (c) => {
+    const doc = await jwksDocument(c.env);
+    if (!doc) return problem(404, 'not_found', { detail: 'Verification receipts are not configured on this deployment.' });
+    return c.json(doc);
+});
 
 app.get('/v1/openapi.json', async (c) => {
     const { openapiDoc } = await startup();

@@ -85,6 +85,11 @@ jobs:
         with:
           bun-version: 1.4.4
 
+      # parity-container imports the frozen trust-canary table; install the
+      # repo dependencies so that module graph resolves in this job too.
+      - name: Install dependencies
+        run: cd "$GITHUB_WORKSPACE" && bun install --frozen-lockfile
+
       # ubuntu-latest ships rustup with stable Rust — no extra action needed.
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
@@ -102,8 +107,24 @@ jobs:
       - name: Build container (locked)
         run: cargo build --release --locked
 
-      - name: Run golden parity against frozen Node references
+      # The TrustMark decoder models are ~165 MB and deliberately not in git.
+      # The pins never change, so the cache key is effectively permanent;
+      # the fetch script revalidates sha256 either way and refetches anything
+      # corrupt. Same provisioning the Dockerfile performs for the image.
+      - name: Cache TrustMark models
+        uses: actions/cache@v4
+        with:
+          path: api/container-rs/models
+          key: trustmark-models-v1
+
+      - name: Fetch TrustMark decoder models (pinned sha256)
+        run: api/container-rs/scripts/fetch-models.sh
         working-directory: .
+
+      - name: Run golden parity against v2 container goldens
+        working-directory: .
+        env:
+          TRUSTMARK_MODELS_DIR: ${{ github.workspace }}/api/container-rs/models
         run: |
           api/container-rs/target/release/c2pa-verify-container &
           CONTAINER_PID=$!

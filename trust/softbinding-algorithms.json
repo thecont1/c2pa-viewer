@@ -1,0 +1,644 @@
+{
+  "version": 1,
+  "source_sha256": "a8f387116fb44dd6d782216703e452245aeaa6db9381d5e214367c21de96f0bb",
+  "algorithms": {
+    "com.digimarc.validate.1": {
+      "id": 1,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "video",
+        "text",
+        "image"
+      ]
+    },
+    "org.atsc.a336": {
+      "id": 2,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "video"
+      ]
+    },
+    "io.iscc.v0": {
+      "id": 3,
+      "type": "fingerprint",
+      "media": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "application"
+      ]
+    },
+    "com.adobe.trustmark.Q": {
+      "id": 4,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.adobe.trustmark.C": {
+      "id": 5,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.adobe.icn.dense": {
+      "id": 6,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.steg.api": {
+      "id": 7,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video",
+        "application"
+      ]
+    },
+    "ai.trufo.pawprint.watermark": {
+      "id": 8,
+      "type": "watermark",
+      "media": [
+        "image",
+        "audio",
+        "video"
+      ]
+    },
+    "ai.trufo.pawprint.fingerprint": {
+      "id": 9,
+      "type": "fingerprint",
+      "media": [
+        "image",
+        "audio",
+        "video"
+      ]
+    },
+    "app.overlai.watermark.1": {
+      "id": 10,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "tv.kinetiq.watercast.48.1": {
+      "id": 11,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "castLabs.watermark.1": {
+      "id": 12,
+      "type": "watermark",
+      "media": [
+        "video",
+        "image",
+        "audio"
+      ]
+    },
+    "com.adobe.trustmark.P": {
+      "id": 13,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.imatag.lamark.v1": {
+      "id": 14,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.nagra.nexguard.watermark.1": {
+      "id": 15,
+      "type": "watermark",
+      "media": [
+        "video",
+        "audio",
+        "image"
+      ]
+    },
+    "com.mentaport.watermark.1": {
+      "id": 16,
+      "type": "watermark",
+      "media": [
+        "video",
+        "audio",
+        "image"
+      ]
+    },
+    "com.digicaps.fingerprint.1": {
+      "id": 17,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "com.sonicorigin.watermark.1": {
+      "id": 18,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "video"
+      ]
+    },
+    "com.microsoft.invismark.1": {
+      "id": 19,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video"
+      ]
+    },
+    "com.microsoft.wavmark.1": {
+      "id": 20,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "video"
+      ]
+    },
+    "ai.contentlens.image.basewmk": {
+      "id": 21,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.contentlens.image.ensemblewmk": {
+      "id": 22,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.contentlens.image.customwmk": {
+      "id": 23,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.contentlens.audio.mono": {
+      "id": 24,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "ai.contentlens.audio.stereo": {
+      "id": 25,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "es.lumatrace": {
+      "id": 26,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.markany.watermark.1": {
+      "id": 27,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video",
+        "audio"
+      ]
+    },
+    "com.verimatrix.watermark.1": {
+      "id": 28,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "com.writerslogic.zwc-watermark.1": {
+      "id": 29,
+      "type": "watermark",
+      "media": []
+    },
+    "com.aiwatermark.videoseal.1": {
+      "id": 30,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "com.aiwatermark.pixelseal.1": {
+      "id": 31,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.aiwatermark.audioseal.1": {
+      "id": 32,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "eu.sasha.softbinding.v1": {
+      "id": 33,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.verda.watermark.image.1": {
+      "id": 34,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.verda.watermark.video.1": {
+      "id": 35,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "ai.verda.watermark.audio.1": {
+      "id": 36,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.evixar.eaw.1": {
+      "id": 37,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "video"
+      ]
+    },
+    "com.evixar.efp.type3.1": {
+      "id": 38,
+      "type": "fingerprint",
+      "media": [
+        "audio",
+        "video"
+      ]
+    },
+    "com.cognitive-proof.vsrmark.1": {
+      "id": 39,
+      "type": "watermark",
+      "media": [
+        "text"
+      ]
+    },
+    "me.deepmark.audio.vigil.128": {
+      "id": 40,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.writerslogic.text-fingerprint.1": {
+      "id": 41,
+      "type": "fingerprint",
+      "media": []
+    },
+    "com.writerslogic.zwc-watermark.2": {
+      "id": 42,
+      "type": "watermark",
+      "media": []
+    },
+    "com.writerslogic.text-structure.1": {
+      "id": 43,
+      "type": "fingerprint",
+      "media": []
+    },
+    "com.writerslogic.text-minhash.1": {
+      "id": 44,
+      "type": "fingerprint",
+      "media": []
+    },
+    "io.blockfact.audio.watermark.32": {
+      "id": 45,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.doverunner.watermark.1": {
+      "id": 46,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "com.writerslogic.text-watermark-semantic.1": {
+      "id": 47,
+      "type": "watermark",
+      "media": []
+    },
+    "com.joinmonolith.sha256": {
+      "id": 48,
+      "type": "fingerprint",
+      "media": [
+        "image",
+        "video",
+        "audio",
+        "text",
+        "application"
+      ]
+    },
+    "com.museblossom.contentsdefence.1": {
+      "id": 49,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "image",
+        "video"
+      ]
+    },
+    "me.reconize.videoseal.1": {
+      "id": 50,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video"
+      ]
+    },
+    "io.diker.sigi.v1": {
+      "id": 51,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.adobe.hiermark.A": {
+      "id": 52,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.adobe.flowmark.A": {
+      "id": 53,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "be.immostory.videoseal.1": {
+      "id": 54,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "com.adobe.trustmark.F": {
+      "id": 55,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.quatvision.quatmark.1": {
+      "id": 56,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.encypher.text.watermark.1": {
+      "id": 57,
+      "type": "watermark",
+      "media": [
+        "text"
+      ]
+    },
+    "com.encypher.text.fingerprint.1": {
+      "id": 58,
+      "type": "fingerprint",
+      "media": [
+        "text"
+      ]
+    },
+    "studio.aidr.silentcipher.1": {
+      "id": 60,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.etchv.watermark.1": {
+      "id": 61,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.ottxp.koltheia.photonote.1": {
+      "id": 62,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "ai.label4.watermark.walrus": {
+      "id": 63,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video"
+      ]
+    },
+    "ai.label4.watermark.phaseal": {
+      "id": 64,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "ai.label4.watermark.fastermax": {
+      "id": 65,
+      "type": "watermark",
+      "media": [
+        "text"
+      ]
+    },
+    "com.dreamartfields.signature.2": {
+      "id": 66,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video"
+      ]
+    },
+    "com.art-koffee.phash.1": {
+      "id": 67,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "com.originalpictures.pixelseal.1": {
+      "id": 68,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.originalpictures.pixelseal-video.1": {
+      "id": 69,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "com.originalpictures.audioseal.1": {
+      "id": 70,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.originalpictures.videoseal.1": {
+      "id": 71,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "com.originalpictures.videoseal-image.1": {
+      "id": 72,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "com.originalpictures.dinov2.1": {
+      "id": 73,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "com.originalpictures.pdq.1": {
+      "id": 74,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "com.originalpictures.dinov2-lsh256.1": {
+      "id": 75,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "com.originalpictures.chromaprint.1": {
+      "id": 76,
+      "type": "fingerprint",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.originalpictures.audfprint.1": {
+      "id": 77,
+      "type": "fingerprint",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.originalpictures.tmk-pdqf.1": {
+      "id": 78,
+      "type": "fingerprint",
+      "media": [
+        "video"
+      ]
+    },
+    "com.originalpictures.vpdq.1": {
+      "id": 79,
+      "type": "fingerprint",
+      "media": [
+        "video"
+      ]
+    },
+    "castLabs.watermark.1.session-v1": {
+      "id": 80,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "io.blockfact.image.watermark.32": {
+      "id": 81,
+      "type": "watermark",
+      "media": [
+        "image"
+      ]
+    },
+    "no.incremental.jeevo.videoseal-1.0": {
+      "id": 82,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video"
+      ]
+    },
+    "no.incremental.jeevo.audioseal-0.2": {
+      "id": 83,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "tech.lumid.fingerprint.v1": {
+      "id": 84,
+      "type": "fingerprint",
+      "media": [
+        "image"
+      ]
+    },
+    "com.a21social.videoseal.1": {
+      "id": 85,
+      "type": "watermark",
+      "media": [
+        "video"
+      ]
+    },
+    "ai.wazza.videoseal.1": {
+      "id": 86,
+      "type": "watermark",
+      "media": [
+        "image",
+        "video"
+      ]
+    },
+    "ai.wazza.audioseal.1": {
+      "id": 87,
+      "type": "watermark",
+      "media": [
+        "audio"
+      ]
+    },
+    "com.widar.watermark.1": {
+      "id": 88,
+      "type": "watermark",
+      "media": [
+        "audio",
+        "image",
+        "text",
+        "video"
+      ]
+    }
+  }
+}

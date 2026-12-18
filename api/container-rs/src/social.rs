@@ -86,3 +86,32 @@ pub fn value_to_js_string(v: &Value) -> String {
         other => other.to_string(),
     }
 }
+
+// Links that belong to one author, derived from that author's own metadata
+// only — @id, url and sameAs — with the same hostname validation as the
+// assertion-wide extraction. The shared assertion map must never leak one
+// author's accounts onto another author's row.
+pub fn author_social_links(author: &Value) -> Map<String, Value> {
+    let mut out = Map::new();
+    if !author.is_object() {
+        return out;
+    }
+    let mut candidates: Vec<&str> = Vec::new();
+    if let Some(id) = author.get("@id").and_then(|v| v.as_str()) {
+        candidates.push(id);
+    }
+    if let Some(u) = author.get("url").and_then(|v| v.as_str()) {
+        candidates.push(u);
+    }
+    if let Some(Value::Array(same)) = author.get("sameAs") {
+        for u in same {
+            if let Some(u) = u.as_str() {
+                candidates.push(u);
+            }
+        }
+    }
+    for id in candidates {
+        insert_link(&mut out, id);
+    }
+    out
+}

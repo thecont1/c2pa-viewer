@@ -148,10 +148,13 @@ export async function analyzeBytes({ bytes, mime, filename, contentType, engine,
             // Init failures must propagate (they are not "no credentials").
             if (engine.init) await engine.init();
             try {
-                const r = await readC2paAsset({ bytes, mime, engine, trust, trustProfile });
+                const r = await readC2paAsset({ bytes, mime, engine, trust, trustProfile, includeCrjson: !!(include && include.crjson) });
                 out.c2pa = r.result;
                 out.validation = r.validation;
                 out.manifest = r.manifestLabel !== null ? { label: r.manifestLabel } : null;
+                // crJSON is opt-in: it is a whole-store export for agent
+                // interoperability, not part of the analysis shapes.
+                if (include && include.crjson) out.crjson = r.crjson ?? null;
             } catch (e) {
                 if (strict) throw e;
                 console.warn('C2PA extraction failed:', e);

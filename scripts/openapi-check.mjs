@@ -8,7 +8,7 @@
 //       and validates each response against the spec's VerifyResult schema
 //       with ajv (2020-12). Two fixtures also run with the full include set
 //       to exercise thumbnails/raw_manifest/gps branches.
-//   (c) Validates fixtures/golden/*.c2paMini.json against MiniResult.
+//   (c) Validates fixtures/golden-v2/*.c2paMini.json against MiniResult.
 //   (d) Validates every example embedded in the spec against its schema.
 //
 // The wrangler dev process is killed on every exit path.
@@ -25,7 +25,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SPEC = join(ROOT, 'api/openapi.yaml');
 const SPIKE = join(ROOT, 'api/spike');
 const FIXTURES = join(ROOT, 'fixtures');
-const GOLDEN = join(FIXTURES, 'golden');
+const GOLDEN = join(FIXTURES, 'golden-v2');
 const PORT = 8798;
 const BASE = `http://localhost:${PORT}`;
 const LINT_CMD = ['bunx', '@redocly/cli@2.83.0', 'lint', 'api/openapi.yaml'];

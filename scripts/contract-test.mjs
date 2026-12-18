@@ -38,12 +38,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const API_DIR = join(ROOT, 'api');
 const FIXTURES = join(ROOT, 'fixtures');
 const WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
+
+// Ephemeral ES256 receipt-signing key for this run — generated per execution
+// so no key material ever lives in the repo, and passed to wrangler as a var
+// so the receipts feature is fully exercised (signing + JWKS publication).
+const RECEIPT_KEYPAIR = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
+);
+const RECEIPT_PRIVATE_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.privateKey));
+const RECEIPT_PUBLIC_JWK = await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.publicKey);
 const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 
 // These operationIds define the implemented HTTP surface. Job execution is
 // asynchronous and container-backed, but creation/polling are normal Worker
 // routes and are schema-checked here using the local control plane.
-const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi'];
+const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks'];
 
 // Task scope explicitly covers these documented error statuses. 400/500 are
 // documented generically on /verify but are outside the requested matrix.
@@ -203,7 +212,7 @@ function d1(args) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only'], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -383,6 +392,7 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
         getJob: () => req('GET', `${base}/v1/jobs/${contractJobId || 'job_missing'}`, { key: keys.server.key }),
         getTrustLists: () => req('GET', `${base}/v1/trust-lists`),
         getOpenApi: () => req('GET', `${base}/v1/openapi.json`),
+        getJwks: () => req('GET', `${base}/v1/jwks.json`),
     };
 
     for (const { operationId, operation } of PHASE1_OPERATIONS) {
@@ -410,6 +420,164 @@ async function validateSuccessResponses(base, keys, upstreamPort) {
             row(`${operationId}: RateLimit-Policy/RateLimit-Limit present on success`,
                 r.headers.get('ratelimit-policy') === '60;w=60' && r.headers.get('ratelimit-limit') === '60',
                 `policy=${r.headers.get('ratelimit-policy')} limit=${r.headers.get('ratelimit-limit')}`);
+        }
+
+        if (operationId === 'verifyAsset') {
+            row('verifyAsset: default include omits chain sections',
+                r.json && !('manifests' in r.json) && !('ingredient_validation' in r.json)
+                    && !(r.json.active_manifest && 'chain' in r.json.active_manifest)
+                    && !(r.json.validation && 'ingredient_deltas' in r.json.validation),
+                `keys=${r.json ? Object.keys(r.json).join(',') : '<none>'}`);
+
+            const chained = await req('POST', `${base}/v1/verify?include=chain`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const verifyValidator = validatorForSchema({ $ref: '#/components/schemas/VerifyResult' }, 'VerifyResult include=chain');
+            const schemaOk = chained.json && verifyValidator(chained.json) === true;
+            const firstNode = chained.json && Array.isArray(chained.json.manifests) ? chained.json.manifests[0] : null;
+            row('verifyAsset: include=chain adds schema-valid chain sections',
+                chained.status === 200 && schemaOk
+                    && Array.isArray(chained.json.manifests)
+                    && Array.isArray(chained.json.ingredient_validation)
+                    && !(chained.json.active_manifest && 'chain' in chained.json.active_manifest)
+                    && !(chained.json.validation && 'ingredient_deltas' in chained.json.validation),
+                `status=${chained.status}${!schemaOk ? ` schema=${schemaErrors(verifyValidator)}` : ''}`);
+            row('verifyAsset: chain nodes carry per-node verdict fields',
+                !!firstNode
+                    && 'signer' in firstNode
+                    && ['valid', 'invalid', 'unknown'].includes(firstNode.signature)
+                    && ['trusted', 'untrusted', 'unknown'].includes(firstNode.signer_trust)
+                    && Array.isArray(firstNode.failure_codes),
+                firstNode ? `signature=${firstNode.signature} signer_trust=${firstNode.signer_trust}` : 'no chain node');
+
+            const crjsonResp = await req('POST', `${base}/v1/verify?format=crjson`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const crjsonValidator = validatorForSchema({ $ref: '#/components/schemas/CrJsonDocument' }, 'CrJsonDocument');
+            const crjsonOk = crjsonResp.json && crjsonValidator(crjsonResp.json) === true;
+            const crjsonManifest = crjsonResp.json && Array.isArray(crjsonResp.json.manifests) ? crjsonResp.json.manifests[0] : null;
+            row('verifyAsset: format=crjson returns a schema-valid crJSON document',
+                crjsonResp.status === 200 && crjsonOk && !!crjsonManifest
+                    && !!crjsonManifest.validationResults
+                    && !!(crjsonManifest.claim || crjsonManifest['claim.v2']),
+                `status=${crjsonResp.status}${!crjsonOk ? ` schema=${schemaErrors(crjsonValidator)}` : ''}`);
+
+            const unsignedCrjson = await req('POST', `${base}/v1/verify?format=crjson`, {
+                key: keys.server.key,
+                form: multipart(readFileSync(join(FIXTURES, 'A.jpg')), 'A.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: format=crjson on unsigned asset yields empty manifests array',
+                unsignedCrjson.status === 200
+                    && unsignedCrjson.json && Array.isArray(unsignedCrjson.json.manifests)
+                    && unsignedCrjson.json.manifests.length === 0,
+                `status=${unsignedCrjson.status}`);
+
+            const miniResp = await req('POST', `${base}/v1/verify?format=mini`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const miniValidator = validatorForSchema({ $ref: '#/components/schemas/MiniResult' }, 'MiniResult');
+            row('verifyAsset: format=mini returns a schema-valid MiniResult',
+                miniResp.status === 200 && miniResp.json && miniValidator(miniResp.json) === true
+                    && !('active_manifest' in miniResp.json),
+                `status=${miniResp.status}${miniResp.json && !miniValidator(miniResp.json) ? ` schema=${schemaErrors(miniValidator)}` : ''}`);
+
+            const bogusFormat = await req('POST', `${base}/v1/verify?format=bogus`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: unknown format rejected with 422 problem+json',
+                bogusFormat.status === 422
+                    && bogusFormat.json && bogusFormat.json.code === 'invalid_request',
+                `status=${bogusFormat.status}`);
+
+            // -- signed verification receipts -------------------------------
+            const receiptResp = await req('POST', `${base}/v1/verify?receipt=true`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            const receipt = receiptResp.json && receiptResp.json.receipt;
+            const segments = typeof receipt === 'string' ? receipt.split('.') : [];
+            let receiptPayload = null;
+            let receiptHeader = null;
+            let receiptSigValid = false;
+            if (segments.length === 3) {
+                const b64u = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/')), (ch) => ch.charCodeAt(0));
+                try {
+                    receiptHeader = JSON.parse(new TextDecoder().decode(b64u(segments[0])));
+                    receiptPayload = JSON.parse(new TextDecoder().decode(b64u(segments[1])));
+                    receiptSigValid = await crypto.subtle.verify(
+                        { name: 'ECDSA', hash: 'SHA-256' },
+                        RECEIPT_KEYPAIR.publicKey,
+                        b64u(segments[2]),
+                        new TextEncoder().encode(`${segments[0]}.${segments[1]}`),
+                    );
+                } catch { }
+            }
+            row('verifyAsset: receipt=true returns a verifiable ES256 receipt',
+                receiptResp.status === 200 && segments.length === 3 && receiptSigValid,
+                `status=${receiptResp.status} segments=${segments.length} sigValid=${receiptSigValid}`);
+            row('verifyAsset: receipt claims attest the verdict context',
+                !!receiptPayload
+                    && receiptPayload.result === receiptResp.json.status
+                    && receiptPayload.asset_sha256 === receiptResp.json.asset.sha256
+                    && receiptPayload.trust_list_snapshot === receiptResp.json.trust.trust_list_snapshot
+                    && receiptPayload.verification_id === receiptResp.json.id
+                    && receiptPayload.verification_engine && receiptPayload.verification_engine.name === 'c2pa-wasm'
+                    && typeof receiptPayload.verified_at === 'string'
+                    && receiptPayload.validation_policy && receiptPayload.validation_policy.trust_profile === 'c2pa_and_itl',
+                receiptPayload ? `result=${receiptPayload.result} engine=${receiptPayload.verification_engine && receiptPayload.verification_engine.name}` : 'no payload');
+            row('verifyAsset: receipt header kid matches the JWKS document',
+                !!receiptHeader && typeof receiptHeader.kid === 'string' && receiptHeader.kid.length > 10,
+                `kid=${receiptHeader && receiptHeader.kid}`);
+
+            // The receipt must verify against the PUBLISHED key, not the
+            // test fixture's own keypair: the whole point of the receipt is
+            // that a consumer holding only /v1/jwks.json can validate it. A
+            // schema-valid JWKS carrying the wrong key must fail here.
+            const jwksResp = await req('GET', `${base}/v1/jwks.json`);
+            const jwksKeys = jwksResp.json && Array.isArray(jwksResp.json.keys) ? jwksResp.json.keys : [];
+            const matchedJwk = receiptHeader && jwksKeys.find((k) => k && k.kid === receiptHeader.kid);
+            let jwksSigValid = false;
+            if (matchedJwk && segments.length === 3) {
+                const b64u = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/')), (ch) => ch.charCodeAt(0));
+                try {
+                    const publicKey = await crypto.subtle.importKey(
+                        'jwk',
+                        { kty: matchedJwk.kty, crv: matchedJwk.crv, x: matchedJwk.x, y: matchedJwk.y },
+                        { name: 'ECDSA', namedCurve: 'P-256' },
+                        false,
+                        ['verify'],
+                    );
+                    jwksSigValid = await crypto.subtle.verify(
+                        { name: 'ECDSA', hash: 'SHA-256' },
+                        publicKey,
+                        b64u(segments[2]),
+                        new TextEncoder().encode(`${segments[0]}.${segments[1]}`),
+                    );
+                } catch { }
+            }
+            row('verifyAsset: receipt verifies against the published JWKS key',
+                jwksResp.status === 200 && !!matchedJwk && jwksSigValid,
+                `jwksStatus=${jwksResp.status} keys=${jwksKeys.length} matched=${!!matchedJwk} sigValid=${jwksSigValid}`);
+
+            const noReceipt = await req('POST', `${base}/v1/verify`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: receipt absent by default',
+                noReceipt.status === 200 && noReceipt.json && !('receipt' in noReceipt.json),
+                `status=${noReceipt.status}`);
+
+            const receiptMini = await req('POST', `${base}/v1/verify?receipt=true&format=mini`, {
+                key: keys.server.key,
+                form: multipart(C, 'C.jpg', 'image/jpeg'),
+            });
+            row('verifyAsset: receipt with format!=full rejected with 422',
+                receiptMini.status === 422 && receiptMini.json && receiptMini.json.code === 'invalid_request',
+                `status=${receiptMini.status}`);
         }
     }
 }

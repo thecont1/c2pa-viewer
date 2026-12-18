@@ -48,6 +48,8 @@ paths:
         - $ref: '#/components/parameters/Include'
         - $ref: '#/components/parameters/Trust'
         - $ref: '#/components/parameters/StripGps'
+        - $ref: '#/components/parameters/Format'
+        - $ref: '#/components/parameters/Receipt'
       requestBody:
         required: true
         content:
@@ -67,6 +69,11 @@ paths:
                   type: string
                   enum: [c2pa, c2pa_and_itl]
                 strip_gps:
+                  type: boolean
+                format:
+                  type: string
+                  enum: [full, mini, crjson]
+                receipt:
                   type: boolean
           application/json:
             schema:
@@ -88,6 +95,11 @@ paths:
                       type: string
                       enum: [c2pa, c2pa_and_itl]
                     strip_gps:
+                      type: boolean
+                    format:
+                      type: string
+                      enum: [full, mini, crjson]
+                    receipt:
                       type: boolean
                   # Exactly one input: any presence of a `url` key — even a
                   # null value — is rejected in the data branch.
@@ -115,6 +127,11 @@ paths:
                       enum: [c2pa, c2pa_and_itl]
                     strip_gps:
                       type: boolean
+                    format:
+                      type: string
+                      enum: [full, mini, crjson]
+                    receipt:
+                      type: boolean
                   # Exactly one input: any presence of a `data` key — even a
                   # null value — is rejected in the url branch.
                   not:
@@ -125,16 +142,22 @@ paths:
                       data: { type: 'null' }
       responses:
         '200':
-          description: Verification result.
+          description: |
+            Verification result. The shape depends on `format`: `full` (default)
+            returns `VerifyResult`, `mini` returns `MiniResult`, and `crjson`
+            returns the engine-native crJSON document.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VerifyResult'
+                oneOf:
+                  - $ref: '#/components/schemas/VerifyResult'
+                  - $ref: '#/components/schemas/MiniResult'
+                  - $ref: '#/components/schemas/CrJsonDocument'
               examples:
                 valid_untrusted:
                   summary: C.jpg — valid signature, signer not on a trust list
                   # Real toApiResult output for fixtures/C.jpg (engine
-                  # c2pa-wasm 0.11.6, trust lists as of 2026-11-24).
+                  # c2pa-wasm 0.11.6, trust lists as of 2026-12-16).
                   value:
                     id: ver_b0bd686b-4bff-4df1-820e-5cf20c11457d
                     engine:
@@ -142,13 +165,32 @@ paths:
                       version: "0.11.6"
                       trust_lists:
                         c2pa:
-                          commit: 285d98e4b575198180c1d6404a7ee1a317e04911
-                          date: "2026-11-20T18:47:23Z"
+                          commit: c68494b5954bcd19ec528d092377665ae9f62879
+                          date: "2026-11-26T01:19:43Z"
+                          sequence_number: 8
+                          issued_at: "2026-11-26T00:12:13Z"
                         itl:
-                          fetched_at: "2026-11-24T21:27:29.826Z"
+                          fetched_at: "2026-12-16T14:22:22.124Z"
+                        tsa:
+                          commit: 64b3f9c8ebb95d2b73557aea25172d694db67c1e
+                          date: "2026-11-04T17:09:28Z"
+                          sequence_number: 5
+                          issued_at: "2026-11-25T22:51:08Z"
                     status: valid_untrusted
                     trust:
                       basis: none
+                      trust_list_snapshot: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                      tsa_list_snapshot: null
+                      tsa_applied: false
+                      trust_list_uris:
+                        - uri: https://raw.githubusercontent.com/c2pa-org/conformance-public/c68494b5954bcd19ec528d092377665ae9f62879/trust-list/C2PA-TRUST-LIST.pem
+                          type: c2pa.trustList
+                          identifier: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                        - uri: https://contentcredentials.org/trust/anchors.pem
+                          type: org.contentauthenticity.interimTrustList
+                          identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
+                      warnings: []
+                    durability: null
                     validation:
                       state: Valid
                       success:
@@ -195,6 +237,37 @@ paths:
                       digital_source_type:
                         code: algorithmicMedia
                         label: Algorithmic Media
+                        basis: signed_action
+                      inferred_hints: []
+                      actions_completeness:
+                        all_actions_included: null
+                        statement: The completeness of this history is unknown.
+                      ai_disclosure:
+                        disclosures: []
+                        questions:
+                          ai_ingredients:
+                            answer: not_declared
+                            ingredients: []
+                          established:
+                            answer: valid_untrusted
+                          original_generated:
+                            answer: 'no'
+                            basis: signed_action
+                            code: algorithmicMedia
+                          publisher_disclosure:
+                            answer: not_declared
+                            count: 0
+                          subsequent_ai_edits:
+                            actions: []
+                            answer: not_declared
+                      linked_resources: null
+                      identity: []
+                      revocation:
+                        status: not_checked
+                        detail_codes: []
+                      conforming_product: null
+                      bounded_times: null
+                      soft_bindings: []
                       author:
                         "@context": http://schema.org/
                         "@type": CreativeWork
@@ -265,13 +338,35 @@ paths:
                       version: "0.11.6"
                       trust_lists:
                         c2pa:
-                          commit: 285d98e4b575198180c1d6404a7ee1a317e04911
-                          date: "2026-11-20T18:47:23Z"
+                          commit: c68494b5954bcd19ec528d092377665ae9f62879
+                          date: "2026-11-26T01:19:43Z"
+                          sequence_number: 8
+                          issued_at: "2026-11-26T00:12:13Z"
                         itl:
-                          fetched_at: "2026-11-24T21:27:29.826Z"
+                          fetched_at: "2026-12-16T14:22:22.124Z"
+                        tsa:
+                          commit: 64b3f9c8ebb95d2b73557aea25172d694db67c1e
+                          date: "2026-11-04T17:09:28Z"
+                          sequence_number: 5
+                          issued_at: "2026-11-25T22:51:08Z"
                     status: trusted
                     trust:
                       basis: interim_trust_list
+                      trust_list_snapshot: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                      tsa_list_snapshot: null
+                      tsa_applied: false
+                      trust_list_uris:
+                        - uri: https://raw.githubusercontent.com/c2pa-org/conformance-public/c68494b5954bcd19ec528d092377665ae9f62879/trust-list/C2PA-TRUST-LIST.pem
+                          type: c2pa.trustList
+                          identifier: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                        - uri: https://contentcredentials.org/trust/anchors.pem
+                          type: org.contentauthenticity.interimTrustList
+                          identifier: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
+                      warnings:
+                        - code: creds.itl.post_freeze
+                          signed_at: "2026-01-06T10:48:19+00:00"
+                          message: Signed after the Interim Trust List was frozen on 1 January 2026. Trusted for legacy support only.
+                    durability: null
                     validation:
                       state: Trusted
                       success:
@@ -295,8 +390,39 @@ paths:
                         serial_number: "419323736054358557205556576293173262079519360989"
                         signed_at: "2026-01-06T10:48:19+00:00"
                       digital_source_type:
-                        code: digitalCapture
-                        label: Digital Camera (RAW)
+                        code: null
+                        label: Not declared
+                        basis: none
+                      inferred_hints: []
+                      actions_completeness:
+                        all_actions_included: null
+                        statement: The completeness of this history is unknown.
+                      ai_disclosure:
+                        disclosures: []
+                        questions:
+                          ai_ingredients:
+                            answer: not_declared
+                            ingredients: []
+                          established:
+                            answer: valid_trusted
+                          original_generated:
+                            answer: not_declared
+                            basis: none
+                            code: null
+                          publisher_disclosure:
+                            answer: not_declared
+                            count: 0
+                          subsequent_ai_edits:
+                            actions: []
+                            answer: not_declared
+                      linked_resources: null
+                      identity: []
+                      revocation:
+                        status: not_checked
+                        detail_codes: []
+                      conforming_product: null
+                      bounded_times: null
+                      soft_bindings: []
                       author:
                         "@context": https://schema.org
                         "@type": CreativeWork
@@ -441,7 +567,7 @@ paths:
                 $ref: '#/components/schemas/MiniResult'
               examples:
                 verified:
-                  # Shape mirrors fixtures/golden/*.c2paMini.json plus `trust`.
+                  # Shape mirrors fixtures/golden-v2/*.c2paMini.json plus `trust`.
                   value:
                     creator: Adobe make_test
                     digital_source_type: Algorithmic Media
@@ -631,11 +757,56 @@ paths:
                 code: result_expired
         '429':
           $ref: '#/components/responses/RateLimited'
+  /jwks.json:
+    get:
+      tags: [verify]
+      summary: Public keys for verification receipts
+      description: |
+        JSON Web Key Set publishing the ES256 public key(s) that sign
+        verification receipts. Agents verify historical verdicts
+        independently: receipt signatures never require trusting this
+        service's availability after issuance. Key rotation is
+        self-describing — `kid` is the RFC 7638 thumbprint of the public key.
+        Public route, no authentication.
+      operationId: getJwks
+      security: []
+      responses:
+        '200':
+          description: The active receipt verification keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      required: [kty, crv, x, y, kid, alg, use]
+                      properties:
+                        kty: { type: string, enum: [EC] }
+                        crv: { type: string, enum: [P-256] }
+                        x: { type: string }
+                        y: { type: string }
+                        kid: { type: string, description: RFC 7638 thumbprint of the public key. }
+                        alg: { type: string, enum: [ES256] }
+                        use: { type: string, enum: [sig] }
+        '404':
+          description: Receipts are not configured on this deployment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /trust-lists:
     get:
       tags: [trust]
       summary: Active trust lists and their provenance
-      description: Mirrors `trust/meta.json` — which C2PA Trust List commit and ITL snapshot produced the verdicts.
+      description: >-
+        Mirrors `trust/meta.json` — the vendored C2PA Trust List, TSA list, and ITL
+        snapshots this deployment carries. This endpoint reports provenance of the
+        vendored data itself; whether a particular verification actually applied the
+        TSA list is reported per-result in `VerifyResult.trust.tsa_applied`.
       operationId: getTrustLists
       security: []
       responses:
@@ -646,24 +817,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/TrustLists'
               example:
-                fetched_at: "2026-11-24T21:27:29.826Z"
+                fetched_at: "2026-12-16T14:22:22.124Z"
                 lists:
                   c2pa:
-                    source_url: https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem
-                    fetched_at: "2026-11-24T21:27:29.826Z"
-                    sha256: 859f422cf4744a45de6f073b258d76381c91a9624c10aaa40543c19c1f124e13
-                    cert_count: 36
-                    commit: 285d98e4b575198180c1d6404a7ee1a317e04911
-                    commit_date: "2026-11-20T18:47:23Z"
+                    source_url: "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
+                    sha256: 62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                    cert_count: 34
+                    commit: c68494b5954bcd19ec528d092377665ae9f62879
+                    commit_date: "2026-11-26T01:19:43Z"
+                    sequence_number: 8
+                    issued_at: "2026-11-26T00:12:13Z"
+                    next_update: "2027-02-24T00:12:13Z"
+                  tsa:
+                    source_url: "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.pem"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
+                    sha256: eca8347ee71e31d226e00c85b15aca356116fefe6c26ed8c0ee1f954115b1990
+                    cert_count: 24
+                    commit: 64b3f9c8ebb95d2b73557aea25172d694db67c1e
+                    commit_date: "2026-11-04T17:09:28Z"
+                    sequence_number: 5
+                    issued_at: "2026-11-25T22:51:08Z"
+                    next_update: "2027-02-23T22:51:08Z"
                   itl:
                     source_url: https://contentcredentials.org/trust/anchors.pem
-                    fetched_at: "2026-11-24T21:27:29.826Z"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
                     sha256: db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
                     cert_count: 27
                   config:
                     source_url: https://contentcredentials.org/trust/store.cfg
-                    fetched_at: "2026-11-24T21:27:29.826Z"
+                    fetched_at: "2026-12-16T14:22:22.124Z"
                     sha256: 1044c30a906b0c9cbe28b4a4c0002ca56a718f0ae22b9af83238543a07d0e718
+                snapshots:
+                  trust_list: sha256:62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8
+                  tsa_list: sha256:eca8347ee71e31d226e00c85b15aca356116fefe6c26ed8c0ee1f954115b1990
+                  itl: sha256:db57e50b9bd4e4c786cbb91f38fd85e2af6a9d5412438a8cddcc42688df07ae5
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -947,12 +1135,45 @@ components:
         default: exif,iptc,thumbnails
       examples:
         default: { value: "exif,iptc,thumbnails" }
-        all: { value: "exif,iptc,gps,thumbnails,raw_manifest" }
+        all: { value: "exif,iptc,gps,thumbnails,raw_manifest,chain" }
       description: |
         Comma-separated result sections: `exif`, `iptc`, `gps`,
-        `thumbnails`, `raw_manifest`. Default `exif,iptc,thumbnails`. Sections not
-        listed are omitted from the response. `gps` is still suppressed when
-        `strip_gps=true`.
+        `thumbnails`, `raw_manifest`, `chain`. Default `exif,iptc,thumbnails`.
+        Sections not listed are omitted from the response. `chain` adds the
+        top-level `manifests` node list and `ingredient_validation` deltas.
+        `gps` is still suppressed when `strip_gps=true`.
+    Format:
+      name: format
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [full, mini, crjson]
+        default: full
+      description: |
+        Output format. `full` (default) returns the interpreted `VerifyResult`.
+        `mini` returns the compact one-look `MiniResult` verdict. `crjson`
+        returns the engine-native Content Credentials JSON (crJSON) export of
+        the whole manifest store — a derived interoperability view that is NOT
+        an independently verifiable replacement for the signed manifest. crJSON
+        is produced by the verification engine, so exporter details reflect the
+        engine version (the sync API and the async container may run different
+        c2pa crate versions); unsigned assets yield an empty `manifests` array.
+    Receipt:
+      name: receipt
+      in: query
+      required: false
+      schema:
+        type: boolean
+        default: false
+      description: |
+        When true, the service attaches a signed verification receipt (JWS
+        compact serialization, ES256) attesting `{verified_at, asset_sha256,
+        verification_engine, trust_list_snapshot, tsa_list_snapshot,
+        validation_policy, result}`. Verify signatures independently against
+        the public keys at `GET /v1/jwks.json`. Requires `format=full`; the
+        request fails with `invalid_request` when receipts are not configured
+        on the deployment.
     Trust:
       name: trust
       in: query
@@ -1204,12 +1425,21 @@ components:
         carried_usage: { type: integer, minimum: 0 }
     VerifyResult:
       type: object
-      required: [id, engine, status, trust, validation, active_manifest, provenance, metadata, asset]
+      required: [id, engine, status, trust, validation, durability, active_manifest, provenance, metadata, asset]
       additionalProperties: false
       properties:
         id:
           type: string
           description: Server-assigned result id (`ver_…`).
+        receipt:
+          type: string
+          description: |
+            Signed verification receipt (compact JWS, ES256), present only
+            when the request asked for `receipt=true`. Payload claims:
+            `verified_at`, `asset_sha256`, `verification_engine`,
+            `trust_list_snapshot`, `tsa_list_snapshot`, `validation_policy`,
+            `result` (the verdict enum), `verification_id`, plus standard
+            `iss`/`iat`. Verify against `GET /v1/jwks.json`.
         engine:
           type: object
           required: [name, version, trust_lists]
@@ -1229,12 +1459,22 @@ components:
                   properties:
                     commit: { type: [string, 'null'], description: Upstream commit sha of the C2PA Trust List. }
                     date: { type: [string, 'null'], description: Commit date of that revision. }
+                    sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                    issued_at: { type: [string, 'null'], format: date-time, description: ETSI LoTE issue time. }
                 itl:
                   type: object
                   required: [fetched_at]
                   additionalProperties: false
                   properties:
                     fetched_at: { type: [string, 'null'], description: Fetch timestamp of the ITL snapshot. }
+                tsa:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    commit: { type: [string, 'null'], description: Upstream commit sha of the C2PA TSA Trust List. }
+                    date: { type: [string, 'null'], description: Commit date of that revision. }
+                    sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                    issued_at: { type: [string, 'null'], format: date-time, description: ETSI LoTE issue time. }
         status:
           type: string
           enum: [trusted, valid_untrusted, invalid, no_manifest]
@@ -1251,6 +1491,87 @@ components:
               type: [string, 'null']
               enum: [c2pa_trust_list, interim_trust_list, none, null]
               description: Which list produced trust, `none` when valid-but-untrusted, null when not evaluated.
+            trust_list_snapshot:
+              type: [string, 'null']
+              description: C2PA Trust List snapshot identifier, `sha256:<hex of vendored PEM bytes>`.
+            tsa_list_snapshot:
+              type: [string, 'null']
+              description: TSA list snapshot identifier when TSA anchors were applied; otherwise null.
+            tsa_applied:
+              type: boolean
+              description: Whether the vendored TSA trust list was applied to verification.
+            trust_list_uris:
+              type: array
+              description: C2PA trust-list-uri-map entries for lists consulted by this verification.
+              items:
+                type: object
+                required: [uri, type, identifier]
+                additionalProperties: false
+                properties:
+                  uri: { type: [string, 'null'], format: uri }
+                  type: { type: string }
+                  identifier: { type: [string, 'null'] }
+            warnings:
+              type: array
+              description: Non-verdict-changing trust warnings.
+              items:
+                type: object
+                required: [code, signed_at, message]
+                additionalProperties: false
+                properties:
+                  code: { type: string }
+                  signed_at: { type: string }
+                  message: { type: string }
+        durability:
+          type: [object, 'null']
+          description: |
+            TrustMark watermark detection correlated against signed
+            soft-binding declarations (TM3). Null whenever detection did not
+            run — because no trustmark-family binding was declared, or because
+            the engine lane cannot detect (the sync wasm lane never does;
+            detection is a container-only capability). The verdict is always
+            the CORRELATION between declaration and pixels: extraction alone
+            false-positives on ~5% of arbitrary images and is never evidence.
+          additionalProperties: false
+          properties:
+            bindings:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                properties:
+                  alg:
+                    type: string
+                    description: Soft-binding algorithm from the declaration.
+                  detection:
+                    type: string
+                    enum: [matched, not_detected, mismatch, unsupported_variant, decoder_unavailable, undecodable_asset, unverifiable_declaration]
+                    description: |
+                      matched — decoded payload exactly equals a declared block.
+                      not_detected — nothing of this variant decodes (stripped,
+                      damaged, or never embedded). mismatch — a payload decodes
+                      but equals no declared block. unsupported_variant — the
+                      algorithm is listed by C2PA but has no published decoder
+                      models (com.adobe.trustmark.F). decoder_unavailable /
+                      undecodable_asset — degraded infrastructure states.
+                      unverifiable_declaration — decode succeeded but no
+                      declared block value could be parsed for comparison.
+                  payload_bits:
+                    type: integer
+                    description: Length of the decoded payload in bits, when extraction succeeded.
+                  hamming_distance:
+                    type: integer
+                    description: Bit distance to the nearest declared block, present only on mismatch.
+                  detail:
+                    type: string
+                    description: Human-readable evidence narrative.
+            detector:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                version: { type: string }
+                mode: { type: string, description: decode-only — a verifier never encodes. }
         validation:
           type: object
           required: [state, success, informational, failure]
@@ -1263,15 +1584,38 @@ components:
             success: { type: array, items: { $ref: '#/components/schemas/Code' }, description: Passed checks. }
             informational: { type: array, items: { $ref: '#/components/schemas/Code' }, description: Informational checks. }
             failure: { type: array, items: { $ref: '#/components/schemas/Code' }, description: Failed checks. }
+            unsupported_algorithm:
+              type: boolean
+              description: |
+                Present and true when a failure is algorithm.unsupported or
+                cawg.x509.algorithm.unsupported (including ML-DSA, which c2pa-rs
+                cannot verify yet). The rolled-up status stays `invalid`. This flag
+                means the algorithm was not checked, not that the bytes were shown to be altered.
         active_manifest:
           type: [object, 'null']
-          required: [label, claim_generator, signer, digital_source_type, author, actions, ingredients]
+          required: [label, claim_generator, signer, digital_source_type, inferred_hints, actions_completeness, ai_disclosure, linked_resources, identity, revocation, conforming_product, bounded_times, soft_bindings, author, actions, ingredients]
           additionalProperties: false
           properties:
             label:
               type: [string, 'null']
               description: Manifest store label (e.g. `contentauth:urn:uuid:…`).
-            claim_generator: { type: [string, 'null'], description: Claim generator string. }
+            claim_generator:
+              type: [string, 'null']
+              description: |
+                Claim generator string. When the v1 string is absent, this is the
+                display form of claim_generator_info (name plus version).
+            claim_generator_info:
+              type: array
+              description: Structured C2PA 2.x claim generator records. Empty when the manifest has only the v1 string.
+              items:
+                type: object
+                required: [name, version, operating_system, spec_version]
+                additionalProperties: false
+                properties:
+                  name: { type: string }
+                  version: { type: [string, 'null'] }
+                  operating_system: { type: [string, 'null'] }
+                  spec_version: { type: [string, 'null'] }
             signer:
               type: object
               required: [issuer, common_name, serial_number, signed_at]
@@ -1283,11 +1627,305 @@ components:
                 signed_at: { type: [string, 'null'], format: date-time, description: RFC 3339 signing time. }
             digital_source_type:
               type: [object, 'null']
-              required: [code, label]
+              required: [code, label, basis]
               additionalProperties: false
               properties:
-                code: { type: string }
+                code: { type: [string, 'null'] }
                 label: { type: string }
+                basis:
+                  type: string
+                  enum: [signed_action, signed_metadata, ingredient, none]
+                  description: |
+                    Why the headline source type was chosen. `signed_action` is a
+                    digitalSourceType on c2pa.created or c2pa.opened. `signed_metadata`
+                    is IPTC or CreativeWork. `ingredient` is a declared ingredient source
+                    type or a camera-raw ingredient. `none` means the signer did not declare one.
+            inferred_hints:
+              type: array
+              description: |
+                Heuristic observations that are not the headline. Each item has
+                basis `heuristic`. A whole-asset synthesis hint uses
+                trainedAlgorithmicMedia; a partial generative edit uses
+                compositeWithTrainedAlgorithmicMedia. Never treat these as signed evidence.
+              items:
+                type: object
+                required: [code, label, basis, reason]
+                additionalProperties: false
+                properties:
+                  code: { type: string }
+                  label: { type: string }
+                  basis: { type: string, enum: [heuristic] }
+                  reason: { type: string, enum: [action, claim_generator] }
+            actions_completeness:
+              type: [object, 'null']
+              description: |
+                allActionsIncluded from the selected actions assertion. A true or false
+                value is the signing software's declaration, not independent proof.
+                Null when the assertion does not say.
+              required: [all_actions_included, statement]
+              additionalProperties: false
+              properties:
+                all_actions_included: { type: [boolean, 'null'] }
+                statement: { type: string }
+            ai_disclosure:
+              type: object
+              description: |
+                Signed AI-generation disclosure facts and derived answers. Presence
+                of a c2pa.ai-disclosure assertion is reported separately from the
+                digital-source-type answers; claim-generator names are never used here.
+              required: [disclosures, questions]
+              additionalProperties: false
+              properties:
+                disclosures:
+                  type: array
+                  items:
+                    type: object
+                    required: [label, model_type, model_name, model_identifier, human_oversight_level, scientific_domain, applies_to]
+                    additionalProperties: false
+                    properties:
+                      label: { type: string, description: Assertion label including any instance suffix. }
+                      scope:
+                        type: string
+                        enum: [asset, ingredient]
+                        description: asset for c2pa.ai-disclosure, ingredient for the C2PA 2.5 ingredient-scoped label.
+                      model_type: { type: [string, 'null'] }
+                      model_name: { type: [string, 'null'] }
+                      model_identifier: { type: [string, 'null'] }
+                      human_oversight_level:
+                        type: [string, 'null']
+                        enum: [fully_autonomous, prompt_guided, human_validated, null]
+                      scientific_domain:
+                        type: array
+                        items: { type: string }
+                      applies_to:
+                        type: array
+                        description: Actions or ingredients whose relatedAssertions reference this disclosure. Empty when nothing references it.
+                        items:
+                          type: object
+                          required: [kind]
+                          properties:
+                            kind: { type: string, enum: [action, ingredient] }
+                            action: { type: [string, 'null'] }
+                            title: { type: [string, 'null'] }
+                            index: { type: integer, minimum: 0 }
+                questions:
+                  type: object
+                  required: [original_generated, subsequent_ai_edits, ai_ingredients, publisher_disclosure, established]
+                  additionalProperties: false
+                  properties:
+                    original_generated:
+                      type: object
+                      required: [answer, basis, code]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, partial, no, not_declared] }
+                        basis: { type: [string, 'null'], enum: [signed_action, signed_metadata, ingredient, none, null] }
+                        code: { type: [string, 'null'] }
+                    subsequent_ai_edits:
+                      type: object
+                      required: [answer, actions]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, no, not_declared] }
+                        actions:
+                          type: array
+                          items: { type: string }
+                        agents:
+                          type: array
+                          description: Software agents of exactly the actions that qualified as AI edits — never same-named ordinary edits.
+                          items: { type: string }
+                    ai_ingredients:
+                      type: object
+                      required: [answer, ingredients]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, not_declared] }
+                        ingredients:
+                          type: array
+                          items: { type: [string, 'null'] }
+                    publisher_disclosure:
+                      type: object
+                      required: [answer, count]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [yes, not_declared] }
+                        count: { type: integer, minimum: 0 }
+                    established:
+                      type: object
+                      required: [answer]
+                      additionalProperties: false
+                      properties:
+                        answer: { type: string, enum: [valid_trusted, valid_untrusted, invalid, unknown] }
+            linked_resources:
+              type: [object, 'null']
+              description: |
+                c2pa.linked-resource-integrity assertion summary. Resources are not
+                fetched or hash-checked by this API, so check is always not_performed.
+              required: [all_uris_included, check, resources]
+              additionalProperties: false
+              properties:
+                all_uris_included: { type: [boolean, 'null'] }
+                check: { type: string, enum: [not_performed] }
+                resources:
+                  type: array
+                  items:
+                    type: object
+                    required: [kind, url, alg, format]
+                    additionalProperties: false
+                    properties:
+                      kind: { type: string, enum: [external, relative] }
+                      url: { type: [string, 'null'] }
+                      alg: { type: [string, 'null'] }
+                      format: { type: [string, 'null'] }
+            identity:
+              type: array
+              description: |
+                CAWG identity assertions in the active manifest. Empty when none
+                exist. Validation codes are scoped to each assertion instance.
+              items:
+                type: object
+                required: [label, sig_type, kind, referenced_assertions, named_actor, outcome, codes]
+                additionalProperties: false
+                properties:
+                  label: { type: string, description: Assertion label including any instance suffix. }
+                  sig_type: { type: [string, 'null'], description: 'CAWG signature type, for example cawg.x509.cose.' }
+                  kind:
+                    type: string
+                    enum: [x509, identity_claims_aggregation, unknown]
+                  referenced_assertions:
+                    type: array
+                    description: Assertion labels referenced by signer_payload.referenced_assertions.
+                    items: { type: string }
+                  named_actor:
+                    type: [object, 'null']
+                    description: |
+                      Decoded identity-claims-aggregation actor data when both engines expose it.
+                      Null for X.509 credentials in this implementation because browser and native
+                      certificate decoding do not expose the same actor fields.
+                    required: [name, issuer, verified_identities]
+                    additionalProperties: false
+                    properties:
+                      name: { type: [string, 'null'] }
+                      issuer: { type: [string, 'null'] }
+                      verified_identities:
+                        type: array
+                        items:
+                          type: object
+                          required: [type, name, username, uri, provider]
+                          additionalProperties: false
+                          properties:
+                            type: { type: [string, 'null'] }
+                            name: { type: [string, 'null'] }
+                            username: { type: [string, 'null'] }
+                            uri: { type: [string, 'null'] }
+                            provider: { type: [object, 'null'] }
+                  outcome:
+                    type: string
+                    enum: [trusted, untrusted, well_formed, invalid, unknown]
+                    description: |
+                      CAWG identity outcome. Trust failures do not invalidate the enclosing
+                      C2PA claim signature; they are reported here.
+                  codes:
+                    type: array
+                    description: CAWG validation codes scoped to this assertion instance.
+                    items: { type: string }
+            revocation:
+              type: [object, 'null']
+              description: |
+                Revocation diagnostic for the signing certificate chain. This API never
+                performs live OCSP fetching, so status is not_checked unless the engines
+                report definitive embedded-staple or certificate-status evidence.
+              required: [status, detail_codes]
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum: [not_checked, unknown, revoked, not_revoked]
+                detail_codes:
+                  type: array
+                  description: signingCredential.ocsp.* validation codes observed, deduplicated.
+                  items: { type: string }
+            conforming_product:
+              type: [object, 'null']
+              description: |
+                Conforming Products List join on the signing certificate's subject common
+                name. Null unless the signer chain is Trusted and the common name matches
+                a conformant generator product. Display aid only, never a validation input.
+              required: [name, organization, assurance_level, record_count, matched_by]
+              additionalProperties: false
+              properties:
+                name: { type: [string, 'null'] }
+                organization: { type: [string, 'null'] }
+                assurance_level: { type: [integer, 'null'] }
+                record_count:
+                  type: [integer, 'null']
+                  description: Number of CPL records sharing this common name.
+                matched_by:
+                  type: string
+                  enum: [signer_common_name]
+            bounded_times:
+              type: [object, 'null']
+              description: |
+                C2PA 2.5 bounded process timestamps (processStart/processEnd) found in
+                assertion metadata of the active manifest. Extraction only.
+              required: [ranges]
+              additionalProperties: false
+              properties:
+                ranges:
+                  type: array
+                  items:
+                    type: object
+                    required: [label, start, start_type, end, end_type]
+                    additionalProperties: false
+                    properties:
+                      label: { type: [string, 'null'] }
+                      start: { type: [string, 'null'] }
+                      start_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+                      end: { type: [string, 'null'] }
+                      end_type: { type: [string, 'null'], enum: [absolute, lowerBound, upperBound, 'null'] }
+            soft_bindings:
+              type: array
+              description: |
+                Soft-binding declarations in the signed record (C2PA 2.5 §16.3.7): each
+                `c2pa.soft-binding` assertion in the active manifest, enriched from the
+                vendored C2PA soft binding algorithm list. These are declarations only —
+                detection of the watermark in the pixels is the durability scan (jobs
+                `durability.detect`), and recovery is the resolver's question. An entry
+                with null `alg` and a non-null `watermarked_action` is a malformed
+                manifest declaring watermarking without the required binding assertion;
+                it is surfaced rather than hidden because the declaration is part of
+                the signed record.
+              items:
+                type: object
+                required: [alg, list_id, type, listed, name, block_count, watermarked_action]
+                additionalProperties: false
+                properties:
+                  alg:
+                    type: [string, 'null']
+                    description: Soft binding algorithm identifier (e.g. `com.adobe.trustmark.Q`).
+                  list_id:
+                    type: [integer, 'null']
+                    description: Numeric identifier in the C2PA soft binding algorithm list, null when unlisted.
+                  type:
+                    type: [string, 'null']
+                    description: Algorithm class from the list (`watermark`, `fingerprint`, …), null when unlisted.
+                  listed:
+                    type: boolean
+                    description: Whether the algorithm appears in the vendored C2PA soft binding algorithm list.
+                  name:
+                    type: [string, 'null']
+                    description: Assertion's optional human-readable binding description.
+                  block_count:
+                    type: integer
+                    description: Number of soft-binding value blocks declared. Binding values themselves are never exposed.
+                  watermarked_action:
+                    type: [string, 'null']
+                    enum: [bound, unbound, legacy, 'null']
+                    description: |
+                      The manifest's watermarking action correlation: `bound` means the
+                      watermark was inserted for the purpose of creating a soft binding,
+                      `unbound` means without one, `legacy` is the deprecated unqualified
+                      action. Null when no watermarked action is declared.
             author:
               type: [object, 'null']
               description: CreativeWork assertion data (schema.org), null when absent.
@@ -1299,6 +1937,62 @@ components:
               type: array
               items: { type: object }
               description: Manifest ingredients (source assets).
+        manifests:
+          type: array
+          description: |
+            Present only when `include` has `chain`. Active manifest first, then
+            each ingredient `active_manifest`, depth-first. `missing: true` means
+            the hop was named but the manifest is not in the store. A one-element
+            chain is a single manifest, not a recovered parent.
+          items:
+            type: object
+            required: [label, depth, via, title, claim_generator, signer, signature, signer_trust, failure_codes, missing, ingredients]
+            additionalProperties: false
+            properties:
+              label: { type: string }
+              depth: { type: integer, minimum: 0 }
+              via: { type: [string, 'null'] }
+              title: { type: [string, 'null'] }
+              claim_generator: { type: [string, 'null'] }
+              signer:
+                type: [object, 'null']
+                required: [issuer, common_name, signed_at]
+                additionalProperties: false
+                properties:
+                  issuer: { type: [string, 'null'] }
+                  common_name: { type: [string, 'null'] }
+                  signed_at: { type: [string, 'null'], format: date-time }
+              signature:
+                type: string
+                enum: [valid, invalid, unknown]
+                description: Per-node claim-signature verdict; signer or CAWG identity trust failures alone do not make a signature invalid.
+              signer_trust:
+                type: string
+                enum: [trusted, untrusted, unknown]
+              failure_codes:
+                type: array
+                items: { type: string }
+                description: Failure validation codes attributed to this node. Empty for missing hops or when no codes were reported.
+              missing: { type: boolean }
+              ingredients:
+                type: array
+                items: { type: object }
+        ingredient_validation:
+          type: array
+          description: |
+            Present only when `include` has `chain`. Per-ingredient validation
+            deltas from validation_results.ingredientDeltas. An informational code
+            here can show that a parent has no provenance even when the outer
+            signature is valid.
+          items:
+            type: object
+            required: [ingredient_assertion_uri, success, informational, failure]
+            additionalProperties: false
+            properties:
+              ingredient_assertion_uri: { type: [string, 'null'] }
+              success: { type: array, items: { $ref: '#/components/schemas/Code' } }
+              informational: { type: array, items: { $ref: '#/components/schemas/Code' } }
+              failure: { type: array, items: { $ref: '#/components/schemas/Code' } }
         provenance:
           type: array
           items: { type: object }
@@ -1383,8 +2077,11 @@ components:
         issued_on: { type: [string, 'null'], description: Formatted signing timestamp. }
         status:
           type: string
-          enum: [Authenticity Verified, Unverified]
-          description: Badge status — `Authenticity Verified` only for Valid/Trusted validation_state.
+          enum: [Authenticity Verified, Signature Valid, Unverified]
+          description: >-
+            Badge status — `Authenticity Verified` only when a trust list vouches
+            for the signer, `Signature Valid` when the cryptography holds but the
+            signer is not trusted, `Unverified` otherwise.
         verification_status:
           type: string
           enum: [trusted, valid_untrusted, invalid, no_manifest]
@@ -1414,6 +2111,15 @@ components:
           description: Comma-separated section list (same values as /verify `include`).
         trust: { type: string, enum: [c2pa, c2pa_and_itl], default: c2pa_and_itl }
         strip_gps: { type: boolean, default: true }
+        format:
+          type: string
+          enum: [full, mini, crjson]
+          default: full
+          description: Output format of the job result (same semantics as /verify `format`).
+        receipt:
+          type: boolean
+          default: false
+          description: When true, the finished job result carries a signed verification receipt (see /verify `receipt`). Requires format=full.
       description: Provide `url` to fetch server-side, or omit it to receive an upload URL.
     JobCreated:
       type: object
@@ -1446,7 +2152,10 @@ components:
             required: [result]
             properties:
               result:
-                $ref: '#/components/schemas/VerifyResult'
+                oneOf:
+                  - $ref: '#/components/schemas/VerifyResult'
+                  - $ref: '#/components/schemas/MiniResult'
+                  - $ref: '#/components/schemas/CrJsonDocument'
         - if:
             properties: { status: { const: failed } }
             required: [status]
@@ -1463,8 +2172,11 @@ components:
         created_at: { type: string, format: date-time }
         completed_at: { type: [string, 'null'], format: date-time }
         result:
-          $ref: '#/components/schemas/VerifyResult'
-          description: Present when status is `succeeded`.
+          description: Present when status is `succeeded`. Shape depends on the job's `format`.
+          oneOf:
+            - $ref: '#/components/schemas/VerifyResult'
+            - $ref: '#/components/schemas/MiniResult'
+            - $ref: '#/components/schemas/CrJsonDocument'
         error:
           $ref: '#/components/schemas/Problem'
           description: Present when status is `failed`.
@@ -1490,6 +2202,22 @@ components:
                 cert_count: { type: integer }
                 commit: { type: string, description: Upstream git commit sha. }
                 commit_date: { type: string, format: date-time }
+                sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                issued_at: { type: [string, 'null'], format: date-time }
+                next_update: { type: [string, 'null'], format: date-time }
+            tsa:
+              type: object
+              additionalProperties: false
+              properties:
+                source_url: { type: string, format: uri }
+                fetched_at: { type: string, format: date-time }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                cert_count: { type: integer }
+                commit: { type: [string, 'null'], description: Upstream git commit sha. }
+                commit_date: { type: [string, 'null'], format: date-time }
+                sequence_number: { type: [integer, 'null'], description: ETSI LoTE sequence number. }
+                issued_at: { type: [string, 'null'], format: date-time }
+                next_update: { type: [string, 'null'], format: date-time }
             itl:
               type: object
               required: [source_url, fetched_at, sha256, cert_count]
@@ -1507,6 +2235,63 @@ components:
                 source_url: { type: string, format: uri }
                 fetched_at: { type: string, format: date-time }
                 sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            cpl:
+              type: object
+              required: [source_url, fetched_at, sha256, record_count, conformant_generator_products]
+              additionalProperties: false
+              description: Conforming Products List provenance. sha256 covers the full vendored list.
+              properties:
+                source_url: { type: string, format: uri }
+                fetched_at: { type: string, format: date-time }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                record_count: { type: integer }
+                conformant_generator_products: { type: integer }
+            softbinding:
+              type: object
+              required: [source_url, fetched_at, sha256, algorithm_count]
+              additionalProperties: false
+              description: Soft binding algorithm list provenance. sha256 covers the full vendored list.
+              properties:
+                source_url: { type: string, format: uri }
+                fetched_at: { type: string, format: date-time }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                algorithm_count: { type: integer }
+        snapshots:
+          type: object
+          additionalProperties: false
+          description: Snapshot identifiers (`sha256:<hex of vendored PEM bytes>`) for the vendored lists.
+          properties:
+            trust_list: { type: [string, 'null'] }
+            tsa_list: { type: [string, 'null'] }
+            itl: { type: [string, 'null'] }
+    CrJsonDocument:
+      type: object
+      required: ['@context', manifests]
+      description: |
+        Content Credentials JSON (crJSON) — the engine-native JSON-LD export of
+        the C2PA manifest store and its validation results, as specified by the
+        C2PA crJSON format specification. This is a derived view over the signed
+        data for interoperability and validation reporting; it is NOT an
+        independently verifiable replacement for the original signed manifest.
+        Exporter details (such as thumbnail assertion serialization and the
+        isUpdateManifest/isCompressedManifest flags) depend on the c2pa crate
+        version the verifying engine runs, and `validationTime` is the wall
+        clock time of verification. Assets without a signed manifest produce an
+        empty `manifests` array.
+      properties:
+        '@context':
+          description: JSON-LD context (object or array of URI strings).
+        jsonGenerator:
+          type: object
+          description: Name and version of the exporting engine.
+        manifests:
+          type: array
+          items:
+            type: object
+            description: |
+              Manifest entry with label, assertions, claim (or claim.v2),
+              signature and validationResults per the crJSON specification.
+      additionalProperties: true
     Problem:
       type: object
       required: [type, title, status, code]

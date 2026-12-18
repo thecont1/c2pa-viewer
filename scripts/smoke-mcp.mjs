@@ -26,6 +26,13 @@ const API_DIR = join(ROOT, 'api');
 const FIXTURES = join(ROOT, 'fixtures');
 const WRANGLER = join(ROOT, 'node_modules/.bin/wrangler');
 
+// Ephemeral ES256 receipt key — generated per run so the receipts pass-through
+// is exercised end-to-end without key material in the repo.
+const RECEIPT_KEYPAIR = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
+);
+const RECEIPT_PRIVATE_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.privateKey));
+
 const PORT_API = 8893;
 const PORT_UPSTREAM = 8894;
 const BASE = `http://localhost:${PORT_API}`;
@@ -86,7 +93,7 @@ async function portFree(port) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:mcp-smoke-test-only', '--var', 'R2_SECRET_ACCESS_KEY:mcp-smoke-test-only'], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:mcp-smoke-test-only', '--var', 'R2_SECRET_ACCESS_KEY:mcp-smoke-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -323,17 +330,74 @@ async function main() {
         }
 
         // -- detailed output validates against the REST VerifyResult schema --
+        // verdict_explanation is the MCP-only additive reasoning path; the
+        // strict REST schema (additionalProperties: false) is validated on
+        // the object minus that field, and the field itself is checked for
+        // the reasoning-path contract.
         {
             const r = await client.callTool({
                 name: 'verify_image_detailed',
                 arguments: { url: urlFor('C.jpg'), include: ['exif', 'iptc'], strip_gps: true },
             });
             const sc = r.structuredContent;
+            const { verdict_explanation: ve, ...rest } = sc || {};
             row('verify_image_detailed structuredContent validates as VerifyResult',
-                r.isError !== true && !!sc && validateVerifyResult(sc) === true,
-                `status=${sc && sc.status}${sc && !validateVerifyResult(sc) ? ` schema=${schemaErrors(validateVerifyResult)}` : ''}`);
+                r.isError !== true && !!sc && validateVerifyResult(rest) === true,
+                `status=${sc && sc.status}${sc && !validateVerifyResult(rest) ? ` schema=${schemaErrors(validateVerifyResult)}` : ''}`);
             row('verify_image_detailed text mirrors structuredContent JSON',
                 !!sc && JSON.stringify(JSON.parse(textOf(r))) === JSON.stringify(sc));
+            row('verify_image_detailed carries verdict_explanation reasoning path',
+                !!ve && ve.verdict === 'valid_untrusted'
+                    && Array.isArray(ve.checks) && ve.checks.length >= 7
+                    && typeof ve.summary === 'string' && ve.summary.length > 20
+                    && ve.checks.every((c) => c.check && c.outcome && typeof c.detail === 'string'),
+                `verdict=${ve && ve.verdict} checks=${ve && ve.checks && ve.checks.length}`);
+        }
+
+        // -- the reasoning path preserves the signature-valid/binding-broken nuance --
+        {
+            const r = await client.callTool({
+                name: 'verify_image_detailed',
+                arguments: { url: urlFor('tampered.jpg'), include: ['chain'], strip_gps: true },
+            });
+            const ve = r.structuredContent && r.structuredContent.verdict_explanation;
+            const sig = ve && ve.checks.find((c) => c.check === 'claim_signature');
+            const bind = ve && ve.checks.find((c) => c.check === 'asset_binding');
+            row('tampered explanation: signature valid but asset binding broken',
+                !!ve && ve.verdict === 'invalid'
+                    && sig && sig.outcome === 'pass'
+                    && bind && bind.outcome === 'fail'
+                    && /consistent with modification after signing/.test(ve.summary),
+                `sig=${sig && sig.outcome} binding=${bind && bind.outcome}`);
+        }
+
+        // -- signed verification receipt through the MCP detailed tool ---------
+        {
+            const r = await client.callTool({
+                name: 'verify_image_detailed',
+                arguments: { url: urlFor('C.jpg'), receipt: true },
+            });
+            const sc = r.structuredContent || {};
+            const receipt = sc.receipt;
+            const segments = typeof receipt === 'string' ? receipt.split('.') : [];
+            let sigValid = false;
+            let payload = null;
+            if (segments.length === 3) {
+                const b64u = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/')), (ch) => ch.charCodeAt(0));
+                try {
+                    payload = JSON.parse(new TextDecoder().decode(b64u(segments[1])));
+                    sigValid = await crypto.subtle.verify(
+                        { name: 'ECDSA', hash: 'SHA-256' },
+                        RECEIPT_KEYPAIR.publicKey,
+                        b64u(segments[2]),
+                        new TextEncoder().encode(`${segments[0]}.${segments[1]}`),
+                    );
+                } catch { }
+            }
+            row('verify_image_detailed receipt=true returns a verifiable signed receipt',
+                r.isError !== true && segments.length === 3 && sigValid
+                    && payload && payload.result === sc.status && payload.asset_sha256 === sc.asset.sha256,
+                `segments=${segments.length} sigValid=${sigValid}`);
         }
 
         // -- Phase 3 job tools through the real MCP client ----------------------
@@ -380,6 +444,13 @@ async function main() {
                 && Array.isArray(known.structuredContent.common_causes),
                 `severity=${known.structuredContent && known.structuredContent.severity}`);
 
+            const cawg = await client.callTool({ name: 'explain_validation_code', arguments: { code: 'cawg.x509.credential.untrusted' } });
+            row('explain_validation_code cawg.x509.credential.untrusted → curated warning',
+                cawg.isError !== true && cawg.structuredContent
+                && cawg.structuredContent.severity === 'warning'
+                && cawg.structuredContent.title === 'CAWG X.509 credential not trusted',
+                `title=${cawg.structuredContent && cawg.structuredContent.title}`);
+
             const unknown = await client.callTool({ name: 'explain_validation_code', arguments: { code: 'future.unknownCode' } });
             row('explain_validation_code unknown code → generic info entry',
                 unknown.isError !== true && unknown.structuredContent
@@ -397,6 +468,8 @@ async function main() {
                 r.isError !== true
                 && sc.lists && rest.lists
                 && sc.lists.c2pa && rest.lists.c2pa && sc.lists.c2pa.sha256 === rest.lists.c2pa.sha256
+                && sc.lists.tsa && /^[0-9a-f]{64}$/.test(sc.lists.tsa.sha256 || '')
+                && sc.snapshots && sc.snapshots.tsa_list === rest.snapshots.tsa_list
                 && /^[0-9a-f]{64}$/.test(sc.lists.c2pa.sha256 || ''),
                 `c2pa=${sc.lists && sc.lists.c2pa && String(sc.lists.c2pa.sha256).slice(0, 12)}`);
         }

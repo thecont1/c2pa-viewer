@@ -1,0 +1,141 @@
+name: Trust list refresh
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: trust-refresh
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    name: Refresh vendored trust lists
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Resolve Playwright version
+        id: playwright
+        run: |
+          version="$(sed -n 's/.*"playwright": "\([^"]*\)".*/\1/p' package.json | head -n 1)"
+          if [ -z "$version" ]; then
+            echo "could not resolve playwright version from package.json" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright.outputs.version }}
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Capture previous trust metadata
+        run: cp trust/meta.json /tmp/trust-meta-before.json
+
+      - name: Refresh trust lists
+        run: bun scripts/update-trust-lists.mjs
+
+      - name: Check for trust changes
+        id: changes
+        run: |
+          if [ -z "$(git status --porcelain trust/)" ]; then
+            echo "trust lists unchanged; job succeeds without a PR"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            echo "trust lists changed"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit refreshed trust lists
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          branch="trust-refresh/$(date -u +%F)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "branch=$branch" >> "$GITHUB_ENV"
+          git checkout -b "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add trust/
+          git commit -m "chore: refresh vendored trust lists"
+
+      # GITHUB_TOKEN-opened pull requests do not trigger CI, so the test outcome
+      # is captured here and carried in the PR body regardless of pass/fail.
+      - name: Build and test refreshed lists
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          set +e
+          bun run build > /tmp/trust-refresh-test.log 2>&1 && bun run test >> /tmp/trust-refresh-test.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "test_outcome=pass" >> "$GITHUB_ENV"
+          else
+            echo "test_outcome=fail (exit $code)" >> "$GITHUB_ENV"
+          fi
+          echo "test exit code: $code"
+          exit 0
+
+      - name: Push branch
+        if: steps.changes.outputs.changed == 'true'
+        run: git push -u origin "$branch"
+
+      - name: Open trust refresh PR
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY' > /tmp/trust-refresh-pr-body.md
+          import json
+          before=json.load(open('/tmp/trust-meta-before.json'))['lists']
+          after=json.load(open('trust/meta.json'))['lists']
+          print('## Trust list refresh')
+          print()
+          print('| list | sequence | issued_at | cert_count |')
+          print('|---|---|---|---|')
+          for name in ['c2pa','tsa','itl','config']:
+              b=before.get(name,{})
+              a=after.get(name,{})
+              def fmt(key):
+                  x=b.get(key)
+                  y=a.get(key)
+                  return str(y) if x==y else f'{x} → {y}'
+              print(f"| {name} | {fmt('sequence_number')} | {fmt('issued_at')} | {fmt('cert_count')} |")
+          print()
+          print('## Verification')
+          print()
+          print('`bun run build && bun run test`: **${{ env.test_outcome }}**')
+          print()
+          print('```text')
+          try:
+              lines=open('/tmp/trust-refresh-test.log').read().splitlines()
+              print('\n'.join(lines[-80:]))
+          except FileNotFoundError:
+              print('test log unavailable')
+          print('```')
+          PY
+          gh pr create \
+            --title "chore: refresh vendored trust lists ($(date -u +%F))" \
+            --body-file /tmp/trust-refresh-pr-body.md \
+            --base main \
+            --head "$branch"

@@ -8,7 +8,7 @@ import {
     imageMime,
     bytesToBase64,
     formatDatetimeFull,
-    isVerifiedState,
+    statusFromTrust,
 } from '../packages/core/src/index.js';
 
 // ---------------------------------------------------------------------------
@@ -117,13 +117,16 @@ function getTrustAnchors() {
         // Fail loudly: a missing/corrupt trust list must surface as an init
         // error, never silently degrade to untrusted verification.
         _trustPromise = (async () => {
-            const [c2pa, itl, config, metaText] = await Promise.all([
+            const [c2pa, tsa, itl, config, metaText, cplText, sbText] = await Promise.all([
                 fetchText('C2PA-TRUST-LIST.pem'),
+                fetchText('C2PA-TSA-TRUST-LIST.pem'),
                 fetchText('ITL-anchors.pem'),
                 fetchText('store.cfg'),
                 fetchText('meta.json'),
+                fetchText('conforming-products.json'),
+                fetchText('softbinding-algorithms.json'),
             ]);
-            return { c2pa, itl, config, meta: JSON.parse(metaText) };
+            return { c2pa, tsa, itl, config, meta: JSON.parse(metaText), cpl: JSON.parse(cplText), softbinding: JSON.parse(sbText) };
         })().catch((err) => {
             _trustPromise = null;
             throw err;
@@ -137,7 +140,7 @@ function getTrustAnchors() {
 //   read(bytes,mime,settings) -> null | { store, resourceToBytes, dispose }
 const c2paEngine = {
     init: () => getC2pa(),
-    async read(bytes, mime, settings) {
+    async read(bytes, mime, settings, seamOpts) {
         const c2pa = await getC2pa();
         const blob = new Blob([bytes], { type: mime || 'image/jpeg' });
         const reader = await c2pa.reader.fromBlob(blob.type, blob, settings ?? undefined);
@@ -153,8 +156,21 @@ const c2paEngine = {
             try { await reader.free(); } catch { }
             return null;
         }
+        // crJSON is captured only when the caller asked for it: the reader
+        // is freed on dispose so a requested export must be captured eagerly,
+        // but the default verification path never pays the whole-store
+        // serialization. c2pa-web resolves crJson() to an object; the seam
+        // normalizes to a string. Export failure degrades to null.
+        let crJson = null;
+        if (seamOpts && seamOpts.crjson) {
+            try {
+                const raw = await reader.crJson();
+                crJson = typeof raw === 'string' ? raw : JSON.stringify(raw);
+            } catch { }
+        }
         return {
             store,
+            crJson,
             resourceToBytes: (id) => reader.resourceToBytes(id),
             dispose: () => reader.free(),
         };
@@ -178,16 +194,18 @@ export async function exifMetadata(uri, timeoutMs = 30000) {
     return { [displayName]: exif };
 }
 
-export async function c2paMetadata(uri, timeoutMs = 30000) {
+export async function c2paMetadata(uri, timeoutMs = 30000, opts = {}) {
     const { bytes, contentType } = await fetchImageBytes(uri, timeoutMs);
     const format = detectFormat(bytes, contentType, uri);
     const mime = imageMime(format);
     const anchors = await getTrustAnchors();
-    const { c2pa } = await analyzeBytes({
+    const { c2pa, crjson } = await analyzeBytes({
         assetHash: false,
         bytes, mime, filename: displayNameForUri(uri), contentType,
-        engine: c2paEngine, trust: { anchors }, include: { exif: false, c2pa: true },
+        engine: c2paEngine, trust: { anchors }, include: { exif: false, c2pa: true, crjson: !!opts.crjson },
     });
+    // crjson is opt-in: it stays out of the golden-captured default shape.
+    if (opts.crjson) return { ...c2pa, crjson: crjson ?? null };
     return c2pa;
 }
 
@@ -212,7 +230,7 @@ export async function c2paMini(uri, timeoutMs = 15000) {
     try {
         const format = detectFormat(image.bytes, image.contentType, uri);
         const mime = imageMime(format);
-        const { c2pa } = await analyzeBytes({
+        const { c2pa, validation } = await analyzeBytes({
         assetHash: false,
             bytes: image.bytes, mime, filename: displayNameForUri(uri), contentType: image.contentType,
             engine: c2paEngine, trust: { anchors }, include: { exif: false, c2pa: true },
@@ -233,7 +251,15 @@ export async function c2paMini(uri, timeoutMs = 15000) {
             creator: creator ?? null,
             issued_by: sigInfo.issuer ?? null,
             issued_on: sigInfo.time ? formatDatetimeFull(sigInfo.time, true) : null,
-            status: isVerifiedState(c2paData.validation_state) ? 'Authenticity Verified' : 'Unverified',
+            // Same three-way trust-aware mapping the server lane uses
+            // (api/src/verify.js): a valid signature from a signer no trust
+            // list vouches for is exactly that — not authenticity verified.
+            status: (() => {
+                const vs = statusFromTrust(c2pa, validation);
+                return vs === 'trusted' ? 'Authenticity Verified'
+                    : vs === 'valid_untrusted' ? 'Signature Valid'
+                    : 'Unverified';
+            })(),
             digital_source_type: digitalSource.label ?? null,
             more,
         };
@@ -271,6 +297,12 @@ export async function uploadMetadata(file) {
         thumbnails: c2pa.thumbnails,
         provenance: c2pa.provenance,
         digital_source_type: c2pa.digital_source_type,
+        inferred_hints: c2pa.inferred_hints || [],
+        ai_disclosure: c2pa.ai_disclosure ?? null,
+        linked_resources: c2pa.linked_resources ?? null,
+        identity: c2pa.identity ?? null,
+        chain: c2pa.chain || [],
+        trust: c2pa.trust ?? null,
         author_info: c2pa.c2pa_data ? c2pa.author_info : {},
         image_data: `data:${imageMime(format)};base64,${bytesToBase64(bytes)}`,
     };

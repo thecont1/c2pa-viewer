@@ -146,12 +146,13 @@
 
                 <!-- Content Credentials Status - Most Important -->
                 <div class="cc-status-section" id="ccStatusSection">
-                    <div class="cc-status-card cc-status-empty" id="ccStatusCard">
+                    <div class="cc-status-card cc-status-empty" id="ccStatusCard" data-state="empty">
                         <div class="cc-status-header">
-                            <div class="cc-status-icon" id="ccStatusIcon"></div>
+                            <div class="cc-status-icon" id="ccStatusIcon" aria-hidden="true"></div>
                             <div class="cc-status-title">
                                 <span class="cc-status-label" id="ccStatusLabel">Content Credentials</span>
-                                <span class="cc-status-value" id="ccStatusValue"></span>
+                                <span class="cc-status-value" id="ccStatusValue" aria-live="polite"></span>
+                                <span class="cc-status-subline" id="ccStatusSubline"></span>
                             </div>
                         </div>
                     </div>
@@ -165,9 +166,30 @@
                             <div class="cc-status-title">
                                 <span class="cc-status-label">Digital Source</span>
                                 <span class="cc-status-value" id="digitalSourceLabel"></span>
+                                <span class="cc-status-hint" id="digitalSourceHint"></span>
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- AI involvement -->
+                <div class="ai-involvement-section" id="aiInvolvementSection" hidden>
+                    <h2 class="section-title">AI involvement</h2>
+                    <button type="button" class="ai-summary" id="aiSummary" aria-expanded="true" aria-controls="aiDetailWrap">
+                        <span class="ai-summary-text" id="aiSummaryText"></span>
+                        <svg class="ai-summary-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <div class="ai-detail-wrap" id="aiDetailWrap">
+                        <div class="ai-detail-inner">
+                            <dl class="ai-involvement-list" id="aiInvolvementList"></dl>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Named actor -->
+                <div class="identity-section" id="identitySection" hidden>
+                    <h2 class="section-title">Named actor</h2>
+                    <div class="identity-list" id="identityList"></div>
                 </div>
 
                 <!-- Image Overview -->
@@ -224,6 +246,12 @@
                             <!-- Populated by JavaScript -->
                         </ul>
                     </div>
+                </div>
+
+                <!-- Provenance Chain -->
+                <div class="chain-section" id="chainSection" hidden>
+                    <h2 class="section-title">Provenance chain</h2>
+                    <ol class="chain-list" id="chainList"></ol>
                 </div>
 
                 <!-- Technical Information -->
@@ -383,7 +411,7 @@
                     <li>Verify the authenticity of images before sharing</li>
                 </ul>
                 <p>
-                    <strong>Privacy note:</strong> Metadata extraction is securely processed on the server. Images are immediately deleted thereafter. No data is stored or retained.
+                    <strong>Privacy note:</strong> Files you drop stay in this browser and are not uploaded. A URL is fetched through the /api/img proxy only when that site does not send CORS headers. Nothing is stored.
                 </p>
 
                 <h3>About the Creator</h3>

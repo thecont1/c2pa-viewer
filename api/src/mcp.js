@@ -22,6 +22,7 @@ import {
 } from './verify.js';
 import { fetchAsset } from './urlfetch.js';
 import { explainValidationCode } from './validation-codes.js';
+import { explainVerdict } from './verdict-explanation.js';
 import { trustListsPayload } from './trust-info.js';
 import { createJobRecord, getJobRow, jobPayload, ResultExpiredError } from './jobs.js';
 
@@ -34,7 +35,7 @@ const SERVER_INSTRUCTIONS = [
 ].join(' ');
 
 const TRUST_PROFILES = ['c2pa', 'c2pa_and_itl'];
-const INCLUDE_VALUES = ['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest'];
+const INCLUDE_VALUES = ['exif', 'iptc', 'gps', 'thumbnails', 'raw_manifest', 'chain'];
 
 const verifyInputSchema = z.strictObject({
     url: z.string().url().optional()
@@ -60,6 +61,8 @@ const verifyDetailedInputSchema = z.strictObject({
         .describe('Optional detail sections to include. Defaults to exif and iptc, matching the REST API.'),
     strip_gps: z.boolean().optional()
         .describe('When true (default), GPS coordinates are stripped from the result even when gps is included.'),
+    receipt: z.boolean().optional()
+        .describe('When true, attach a signed verification receipt (compact JWS, ES256) attesting the verdict context; verify it against the public keys at GET /v1/jwks.json.'),
 });
 
 const compactOutputSchema = z.strictObject({
@@ -75,8 +78,9 @@ const compactOutputSchema = z.strictObject({
     }).nullable(),
     claim_generator: z.string().nullable(),
     digital_source_type: z.strictObject({
-        code: z.string(),
+        code: z.string().nullable(),
         label: z.string(),
+        basis: z.enum(['signed_action', 'signed_metadata', 'ingredient', 'none']),
     }).nullable(),
     validation_failures: z.array(z.string()),
     asset: z.strictObject({
@@ -106,6 +110,8 @@ const verifyResultOutputSchema = z.looseObject({
         failure: z.array(z.unknown()),
     }),
     active_manifest: z.looseObject({}).nullable(),
+    durability: z.looseObject({}).nullable()
+        .describe('TrustMark watermark detection correlation — present only when the async container detected a declared trustmark-family binding. Null on the sync lane or when nothing decodable was declared. The verdict is always the correlation between declaration and pixels, never raw extraction.'),
     provenance: z.array(z.unknown()),
     metadata: z.looseObject({}),
     asset: z.looseObject({
@@ -133,6 +139,10 @@ const submitJobInputSchema = z.strictObject({
         .describe('Trust profile; default c2pa_and_itl.'),
     strip_gps: z.boolean().optional()
         .describe('When true (default), GPS coordinates are stripped from the result.'),
+    format: z.enum(['full', 'mini', 'crjson']).optional()
+        .describe('Output format of the job result. full (default) is the interpreted VerifyResult; mini is the compact verdict; crjson is the engine-native manifest-store export.'),
+    receipt: z.boolean().optional()
+        .describe('When true, the finished job result carries a signed verification receipt (requires format=full).'),
     idempotency_key: z.string().min(1).max(255).optional()
         .describe('Optional idempotency key. Reusing it for this API key returns the original job.'),
 });
@@ -255,6 +265,7 @@ async function runMeteredVerification(args, context, resultInclude) {
             trust: args.trust,
             include: resultInclude,
             strip_gps: args.strip_gps,
+            receipt: args.receipt === true,
             keyKind: context.keyKind,
             quotaToken: isCreds ? credsHold : quotaToken,
         });
@@ -291,7 +302,11 @@ function compactTrustCard(result) {
         },
         signer,
         claim_generator: manifest ? (manifest.claim_generator ?? null) : null,
-        digital_source_type: dst && dst.code && dst.label ? { code: dst.code, label: dst.label } : null,
+        digital_source_type: dst && dst.label ? {
+            code: dst.code ?? null,
+            label: dst.label,
+            basis: dst.basis || 'none',
+        } : null,
         validation_failures: failures,
         asset: {
             sha256: result.asset ? result.asset.sha256 : null,
@@ -331,11 +346,19 @@ function createServer(context) {
         'verify_image_detailed',
         {
             title: 'Verify image provenance (detailed)',
-            description: 'Verify C2PA provenance for one image and return the full VerifyResult object, equivalent to POST /v1/verify on the REST API. Use this only when the compact trust card is insufficient.',
+            description: 'Verify C2PA provenance for one image and return the full VerifyResult object, equivalent to POST /v1/verify on the REST API, plus verdict_explanation: the reasoning path behind the verdict (which signature validated, whether the asset still matches its signed hash, which trust list snapshot matched, which ingredient or revocation check failed, and the AI involvement evidence). Use this only when the compact trust card is insufficient.',
             inputSchema: verifyDetailedInputSchema,
             outputSchema: verifyResultOutputSchema,
         },
-        async (args) => jsonResult(await runMeteredVerification(args, context, args.include)),
+        async (args) => {
+            const result = await runMeteredVerification(args, context, args.include);
+            // Additive MCP-only field: the REST VerifyResult schema is frozen
+            // (additionalProperties: false), but agents consuming the detailed
+            // tool get the interpretation, not just the raw buckets.
+            const explanation = explainVerdict(result);
+            if (explanation) result.verdict_explanation = explanation;
+            return jsonResult(result);
+        },
     );
 
     server.registerTool(
@@ -369,7 +392,7 @@ function createServer(context) {
         'get_verification_job',
         {
             title: 'Get asynchronous verification job status',
-            description: 'Fetch one owned asynchronous verification job by job_id. Succeeded jobs include the full VerifyResult; failed jobs include the terminal problem+json object. Jobs owned by other API keys are indistinguishable from missing jobs.',
+            description: 'Fetch one owned asynchronous verification job by job_id. Succeeded jobs include the full VerifyResult with verdict_explanation (the reasoning path behind the verdict); failed jobs include the terminal problem+json object. Jobs owned by other API keys are indistinguishable from missing jobs.',
             inputSchema: z.strictObject({
                 job_id: z.string().min(1).describe('Job id returned by submit_verification_job or POST /v1/jobs.'),
             }),
@@ -379,7 +402,16 @@ function createServer(context) {
             const row = await getJobRow(context.env.DB, jobId);
             if (!row || row.key_id !== context.keyRow.id) throw toolInputError('Job not found.');
             try {
-                return jsonResult(await jobPayload(context.env, row));
+                const payload = await jobPayload(context.env, row);
+                // Same reasoning-path enrichment as verify_image_detailed.
+                // Only full-format results carry the VerifyResult shape the
+                // explanation derives from; mini/crjson job results pass
+                // through untouched.
+                if (payload && payload.result && typeof payload.result === 'object') {
+                    const explanation = explainVerdict(payload.result);
+                    if (explanation) payload.result.verdict_explanation = explanation;
+                }
+                return jsonResult(payload);
             } catch (e) {
                 if (e instanceof ResultExpiredError) {
                     throw toolInputError('The verification result for this job has expired. Results are retained for 7 days after completion; the job record itself is kept for audit.');

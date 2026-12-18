@@ -5,13 +5,16 @@
 
 mod analyze;
 mod c2pa_extract;
+mod conformance;
 mod detect;
+mod durability;
 mod dimensions;
 mod dst;
 mod exif;
 mod format;
 mod photo;
 mod social;
+mod soft_bindings;
 mod ssrf;
 mod trust;
 
@@ -77,9 +80,12 @@ fn parse_anchors(raw: &str) -> Result<Option<Anchors>, String> {
     let trust = transfer.get("trust").cloned().unwrap_or(json!({}));
     Ok(Some(Anchors {
         c2pa: trust.get("c2pa_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        tsa: trust.get("tsa_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         itl: trust.get("itl_anchors").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         config: trust.get("trust_config").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         meta: transfer.get("trust_meta").cloned().unwrap_or(json!({})),
+        cpl: transfer.get("cpl_index").cloned().unwrap_or(json!({})),
+        softbinding: transfer.get("softbinding_algorithms").cloned().unwrap_or(json!({})),
     }))
 }
 
@@ -105,6 +111,11 @@ async fn verify(req: Request) -> Response {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
+    let include_crjson = headers
+        .get("x-c2pa-include")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').any(|part| part.trim() == "crjson"))
+        .unwrap_or(false);
 
     let anchors = match parse_anchors(&settings_raw) {
         Ok(Some(a)) => a,
@@ -200,6 +211,7 @@ async fn verify(req: Request) -> Response {
                     content_type: &mime,
                     anchors: &anchors,
                     trust_profile: &trust_profile,
+                    include_crjson,
                 };
                 analyze(&args).await.map_err(AnalysisSetup::Asset)
             })

@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 // Parity test (P0.5): the Cloudflare-Worker engine path must produce the
-// same analysis as the browser path captured in fixtures/golden/.
+// same analysis as the browser path captured in fixtures/golden-v2/.
 //
 // For every fixtures/*.jpg:
 //   POST /verify on `wrangler dev --local` (api/spike) returns
 //   { ...c2paResult, exif } — the same shapes window.C2paApi returns.
-//   - response minus `exif` deep-equals fixtures/golden/<f>.c2paMetadata.json
+//   - response minus `exif` deep-equals fixtures/golden-v2/<f>.c2paMetadata.json
 //   - response.exif deep-equals the entry inside
-//     fixtures/golden/<f>.exifMetadata.json (keyed by filename)
+//     fixtures/golden-v2/<f>.exifMetadata.json (keyed by filename)
 //
 // VOLATILE — paths normalized before diffing, with justification:
 //   c2pa.provenance[*].date / [*].when — formatDatetimeFull(..., true)
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SPIKE = join(ROOT, 'api/spike');
 const FIXTURES = join(ROOT, 'fixtures');
-const GOLDEN = join(FIXTURES, 'golden');
+const GOLDEN = join(FIXTURES, 'golden-v2');
 const PORT = 8797;
 const BASE = `http://localhost:${PORT}`;
 
@@ -58,7 +58,9 @@ function sortValue(v) {
   return v;
 }
 
-// Replace timezone-formatted provenance date/when strings with a token.
+// Replace timezone-formatted provenance date/when strings with a token, plus
+// trust-list metadata derived from trust/meta.json rather than fixture bytes
+// (the exact derivation is covered by scripts/trust-snapshot-test.mjs).
 // Mutates in place; returns nothing.
 function normalizeVolatile(value) {
   const walk = (node) => {
@@ -71,6 +73,31 @@ function normalizeVolatile(value) {
             if (typeof item[k] === 'string') item[k] = '<volatile-tz>';
           }
         }
+      }
+    }
+    if (node.trust && typeof node.trust === 'object') {
+      const trust = node.trust;
+      for (const key of ['trust_list_snapshot', 'tsa_list_snapshot']) {
+        if (trust[key] !== null && trust[key] !== undefined) trust[key] = '<trust-metadata>';
+      }
+      if (Array.isArray(trust.trust_list_uris)) {
+        for (const entry of trust.trust_list_uris) {
+          if (entry && typeof entry === 'object') {
+            // Replace only when present — a fabricated placeholder would
+            // mask a response-shape regression (parity-container.mjs agrees).
+            if ('uri' in entry) entry.uri = '<trust-metadata>';
+            if ('identifier' in entry && entry.identifier !== null) entry.identifier = '<trust-metadata>';
+          }
+        }
+      }
+      if (trust.lists && typeof trust.lists === 'object') {
+        for (const name of ['c2pa', 'tsa']) {
+          if (!trust.lists[name]) continue;
+          for (const key of ['commit', 'date', 'sequence_number', 'issued_at']) {
+            if (key in trust.lists[name]) trust.lists[name][key] = '<trust-metadata>';
+          }
+        }
+        if (trust.lists.itl && 'fetched_at' in trust.lists.itl) trust.lists.itl.fetched_at = '<trust-metadata>';
       }
     }
     for (const v of Object.values(node)) walk(v);

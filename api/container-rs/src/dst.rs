@@ -1,6 +1,7 @@
-// Port of packages/core/src/dst.js — digital-source-type heuristics.
+// Port of packages/core/src/dst.js — keep the two classifiers in lockstep.
+// Headline classification is signed evidence only. Heuristics never override it.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn label_for(code: &str) -> &str {
     match code {
@@ -21,8 +22,24 @@ fn label_for(code: &str) -> &str {
         "virtualRecording" => "Virtual Recording",
         "digitalArt" => "Digital Art",
         "dataDrivenMedia" => "Data-Driven Media",
-        _other => return "",
+        _other => "",
     }
+}
+
+fn not_declared() -> Value {
+    json!({"code": null, "label": "Not declared", "basis": "none"})
+}
+
+// The vocabulary is the recognition boundary for downstream answers: codes
+// outside it are vendor extensions whose meaning is unknowable here.
+pub fn source_type_is_recognized(code: &str) -> bool {
+    !label_for(code).is_empty()
+}
+
+fn headline(code: &str, basis: &str) -> Value {
+    let known = label_for(code);
+    let label = if known.is_empty() { code } else { known };
+    json!({"code": code, "label": label, "basis": basis})
 }
 
 fn normalize_source_type(value: &Value) -> Option<String> {
@@ -39,37 +56,28 @@ fn normalize_source_type(value: &Value) -> Option<String> {
     }
 }
 
-fn source_type_result(value: &Value) -> Option<(String, String)> {
-    let code = normalize_source_type(value)?;
-    let label = label_for(&code);
-    let label = if label.is_empty() { code.clone() } else { label.to_string() };
-    Some((code, label))
+fn source_type_code(value: &Value) -> Option<String> {
+    normalize_source_type(value)
 }
 
-// Declared digitalSourceType lookup for assertion data. The flat c2pa form
-// is `digitalSourceType`; XMP-serialized IPTC extension metadata carries the
-// same field namespaced as `Iptc4xmpExt:DigitalSourceType`. The exact flat
-// key wins when both are present; otherwise the first key whose local name
-// (after an optional `ns:` prefix) case-insensitively matches is honored.
-fn declared_source_type<'a>(data: &'a Value) -> Option<&'a Value> {
+fn declared_source_code(data: &Value) -> Option<String> {
     if let Some(dst) = data.get("digitalSourceType") {
-        return Some(dst);
+        if let Some(code) = source_type_code(dst) {
+            return Some(code);
+        }
     }
     let obj = data.as_object()?;
     for (key, value) in obj {
         let lower = key.to_lowercase();
         let local = lower.rsplit(':').next().unwrap_or("");
         if local == "digitalsourcetype" {
-            return Some(value);
+            if let Some(code) = source_type_code(value) {
+                return Some(code);
+            }
         }
     }
     None
 }
-
-const AI_TOOLS: [&str; 7] = [
-    "firefly", "dall-e", "dalle", "midjourney", "stable diffusion",
-    "generative fill", "generative remove",
-];
 
 fn agent_name(software_agent: &Value) -> String {
     if let Some(s) = software_agent.as_str() {
@@ -81,29 +89,83 @@ fn agent_name(software_agent: &Value) -> String {
     String::new()
 }
 
-fn generative_hit() -> Option<(String, String)> {
-    Some(("trainedAlgorithmicMedia".to_string(), "Generative AI".to_string()))
-}
-
-fn scan_explicit_source_type(actions: Option<&Vec<Value>>) -> Option<(String, String)> {
-    for action in actions? {
-        if let Some(dst) = action.get("digitalSourceType") {
-            if let Some(hit) = source_type_result(dst) {
-                return Some(hit);
-            }
+fn base_assertion_label(label: &str) -> String {
+    if let Some((base, suffix)) = label.rsplit_once("__") {
+        if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) {
+            return base.to_string();
         }
     }
-    None
+    label.to_string()
 }
 
-// `ai` is evidence only as a complete token — substring matching convicts
-// unrelated words ("thumbnailWidth", "detail", "repair") of being AI markers.
-fn contains_ai_token(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    for i in 0..bytes.len().saturating_sub(1) {
-        if bytes[i] == b'a' && bytes[i + 1] == b'i' {
-            let before_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
-            let after_ok = i + 2 >= bytes.len() || !bytes[i + 2].is_ascii_alphanumeric();
+fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
+    if let Some(Value::Array(assertions)) = c2pa_data.get("assertions") {
+        let matching: Vec<&Value> = assertions
+            .iter()
+            .filter(|a| {
+                let base = base_assertion_label(a.get("label").and_then(|v| v.as_str()).unwrap_or(""));
+                base == "c2pa.actions.v2" || base == "c2pa.actions"
+            })
+            .collect();
+        let v2: Vec<&Value> = matching
+            .iter()
+            .copied()
+            .filter(|a| base_assertion_label(a.get("label").and_then(|v| v.as_str()).unwrap_or("")) == "c2pa.actions.v2")
+            .collect();
+        let selected = if !v2.is_empty() { v2 } else { matching };
+        if !selected.is_empty() {
+            return selected
+                .into_iter()
+                .flat_map(|assertion| {
+                    assertion
+                        .get("data")
+                        .and_then(|d| d.get("actions"))
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default()
+                })
+                .collect();
+        }
+    }
+    if let Some(Value::Array(actions)) = c2pa_data.get("actions") {
+        return actions.clone();
+    }
+    Vec::new()
+}
+
+// Camera-raw detection is deliberately narrow: the format or filename marks
+// a raw container (DNG/RAW), nothing else. JPEG/PNG/TIFF say nothing about
+// capture and stay banned from the headline. A raw ingredient asserts camera
+// lineage only in a parentOf relationship — the asset is then a rendition of
+// that parent. componentOf/inputTo ingredients are one input among several
+// and can never vouch for the whole asset. Pre-v2 ingredients carry no
+// relationship field; absent reads as parentOf, the legacy default.
+fn is_camera_raw_container(ingredient: &Value) -> bool {
+    let fmt = ingredient.get("format").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let title = ingredient.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let raw_mime = fmt.starts_with("image/") && (fmt.contains("dng") || fmt.contains("raw"));
+    raw_mime || title.ends_with(".dng") || title.ends_with(".raw")
+}
+
+fn is_parent_relationship(ingredient: &Value) -> bool {
+    match ingredient.get("relationship") {
+        None | Some(Value::Null) => true,
+        Some(v) => v.as_str() == Some("parentOf"),
+    }
+}
+
+fn is_metadata_assertion(label: &str) -> bool {
+    let lower = label.to_lowercase();
+    lower.contains("iptc") || lower.contains("photo-metadata") || label.contains("CreativeWork")
+}
+
+fn has_ai_token(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
+    for i in 0..lower.len().saturating_sub(1) {
+        if lower[i] == b'a' && lower[i + 1] == b'i' {
+            let before_ok = i == 0 || !lower[i - 1].is_ascii_alphanumeric();
+            let after_ok = i + 2 >= lower.len() || !lower[i + 2].is_ascii_alphanumeric();
             if before_ok && after_ok {
                 return true;
             }
@@ -112,121 +174,281 @@ fn contains_ai_token(s: &str) -> bool {
     false
 }
 
-fn scan_actions(actions: Option<&Vec<Value>>) -> Option<(String, String)> {
-    for action in actions? {
-        let action_name = action.get("action").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-        let software_agent = agent_name(action.get("softwareAgent").unwrap_or(&Value::Null)).to_lowercase();
-        if action_name.contains("generative") || contains_ai_token(&action_name) {
-            return generative_hit();
-        }
-        let mut ai_all = AI_TOOLS.to_vec();
-        ai_all.push("generative");
-        if ai_all.iter().any(|t| software_agent.contains(t)) {
-            return generative_hit();
-        }
-        if let Some(params) = action.get("parameters").and_then(|v| v.as_object()) {
-            for (key, value) in params {
-                let key_lower = key.to_lowercase();
-                let value_lower = match value {
-                    Value::String(s) => s.to_lowercase(),
-                    other => other.to_string().to_lowercase(),
-                };
-                if ["firefly", "generative", "text_to_image"].iter().any(|kw| key_lower.contains(kw)) || contains_ai_token(&key_lower) {
-                    return generative_hit();
-                }
-                if ["text_to_image", "generative", "firefly"].iter().any(|kw| value_lower.contains(kw)) {
-                    return generative_hit();
-                }
-            }
-        }
-    }
-    None
+fn action_blob(action: &Value) -> String {
+    let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let agent = agent_name(action.get("softwareAgent").unwrap_or(&Value::Null)).to_lowercase();
+    let params = action.get("parameters").map(|v| v.to_string()).unwrap_or_default().to_lowercase();
+    format!("{name} {agent} {params}")
 }
 
-pub fn get_digital_source_type(c2pa_data: &Value) -> (Option<String>, Option<String>) {
-    if !c2pa_data.is_object() {
-        return (None, None);
+fn is_origin(name: &str) -> bool {
+    name == "c2pa.created" || name == "c2pa.opened"
+}
+
+fn is_partial_generative(action: &Value) -> bool {
+    let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let text = action_blob(action);
+    if text.contains("generative fill") || text.contains("generative remove") || text.contains("generative expand") {
+        return true;
     }
-    let none: (Option<String>, Option<String>) = (None, None);
-    let claim_generator = c2pa_data
+    // Unnamed actions carry no evidence of being an EDIT — mirror of the
+    // JS classifier: generic keywords cannot call them partial, they fall
+    // through to the whole-asset check where their explicit case lives.
+    if is_origin(&name) || name.is_empty() {
+        return false;
+    }
+    text.contains("generative") || text.contains("firefly") || text.contains("text_to_image")
+}
+
+fn is_whole_asset_generative(action: &Value) -> bool {
+    let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    if !name.is_empty() && !is_origin(&name) {
+        return false;
+    }
+    let text = action_blob(action);
+    if text.contains("text_to_image") || text.contains("firefly") || text.contains("generative") {
+        return true;
+    }
+    ["dall-e", "dalle", "midjourney", "stable diffusion"].iter().any(|t| text.contains(t)) || has_ai_token(&text)
+}
+
+fn hint(code: &str, reason: &str) -> Value {
+    let known = label_for(code);
+    let label = if known.is_empty() { code } else { known };
+    json!({"code": code, "label": label, "basis": "heuristic", "reason": reason})
+}
+
+fn heuristic_hint(c2pa_data: &Value, actions: &[Value]) -> Option<Value> {
+    for action in actions {
+        if is_partial_generative(action) {
+            return Some(hint("compositeWithTrainedAlgorithmicMedia", "action"));
+        }
+    }
+    for action in actions {
+        if is_whole_asset_generative(action) {
+            return Some(hint("trainedAlgorithmicMedia", "action"));
+        }
+    }
+    let claim = c2pa_data
         .get("basic_info")
         .and_then(|b| b.get("claim_generator"))
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_lowercase();
-    // Declared source types win over every heuristic: the signer states what
-    // the media is, and a generator with an AI-flavored name must not override
-    // an explicit digitalCapture declaration. Two passes — declarations first,
-    // action/parameter heuristics only when nothing is declared.
-    if let Some(Value::Array(assertions)) = c2pa_data.get("assertions") {
-        for assertion in assertions {
-            let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
-            let data = assertion.get("data").unwrap_or(&Value::Null);
-            let label_lower = label.to_lowercase();
-            if label_lower.contains("iptc") || label_lower.contains("photo-metadata") || label.contains("CreativeWork") {
-                if let Some(dst) = declared_source_type(data) {
-                    if let Some(hit) = source_type_result(dst) {
-                        return (Some(hit.0), Some(hit.1));
+    let tools = ["firefly", "dall-e", "dalle", "midjourney", "stable diffusion", "generative fill", "generative remove", "generative"];
+    if tools.iter().any(|t| claim.contains(t)) || has_ai_token(&claim) {
+        let partial = actions.iter().any(|action| {
+            let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("");
+            !name.is_empty() && !is_origin(name)
+        });
+        let code = if partial { "compositeWithTrainedAlgorithmicMedia" } else { "trainedAlgorithmicMedia" };
+        return Some(hint(code, "claim_generator"));
+    }
+    None
+}
+
+pub struct SourceClassification {
+    pub digital_source_type: Value,
+    pub inferred_hints: Value,
+}
+
+pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
+    if !c2pa_data.is_object() {
+        return SourceClassification { digital_source_type: not_declared(), inferred_hints: json!([]) };
+    }
+    let actions = selected_actions(c2pa_data);
+    let mut found: Option<Value> = None;
+
+    for action in &actions {
+        let name = action.get("action").and_then(|v| v.as_str()).unwrap_or("");
+        if !is_origin(name) {
+            continue;
+        }
+        if let Some(dst) = action.get("digitalSourceType") {
+            if let Some(code) = source_type_code(dst) {
+                found = Some(headline(&code, "signed_action"));
+                break;
+            }
+        }
+    }
+
+    if found.is_none() {
+        if let Some(Value::Array(assertions)) = c2pa_data.get("assertions") {
+            for assertion in assertions {
+                let label = assertion.get("label").and_then(|v| v.as_str()).unwrap_or("");
+                if !is_metadata_assertion(label) {
+                    continue;
+                }
+                let data = assertion.get("data").unwrap_or(&Value::Null);
+                if let Some(code) = declared_source_code(data) {
+                    found = Some(headline(&code, "signed_metadata"));
+                    break;
+                }
+            }
+        }
+    }
+
+    if found.is_none() {
+        if let Some(Value::Array(ingredients)) = c2pa_data.get("ingredients") {
+            for ingredient in ingredients {
+                if !is_parent_relationship(ingredient) {
+                    continue;
+                }
+                if let Some(dst) = ingredient.get("digitalSourceType") {
+                    if let Some(code) = source_type_code(dst) {
+                        found = Some(headline(&code, "ingredient"));
+                        break;
                     }
                 }
             }
         }
-        // The same selected Actions assertion backs both scans — the one the
-        // response itself reports: c2pa.actions.v2 supersedes v1, which is
-        // consulted only when no v2 exists. Scanning every actions-ish
-        // assertion in array order could convict or clear based on a v1
-        // assertion the response does not even surface.
-        fn assertion_label(a: &Value) -> &str {
-            a.get("label").and_then(|v| v.as_str()).unwrap_or("")
-        }
-        let label_of = assertion_label;
-        let selected = assertions
-            .iter()
-            .find(|a| label_of(a) == "c2pa.actions.v2")
-            .or_else(|| assertions.iter().find(|a| label_of(a) == "c2pa.actions"));
-        if let Some(assertion) = selected {
-            let data = assertion.get("data").unwrap_or(&Value::Null);
-            let actions = data.get("actions").and_then(|v| v.as_array());
-            if let Some(hit) = scan_explicit_source_type(actions) {
-                return (Some(hit.0), Some(hit.1));
-            }
-            // Declaration passes are exhausted — heuristic scan of the same
-            // selected assertion only.
-            if let Some(hit) = scan_actions(actions) {
-                return (Some(hit.0), Some(hit.1));
+    }
+
+    if found.is_none() {
+        if let Some(Value::Array(ingredients)) = c2pa_data.get("ingredients") {
+            for ingredient in ingredients {
+                if !is_parent_relationship(ingredient) || !is_camera_raw_container(ingredient) {
+                    continue;
+                }
+                // digitalCapture is the IPTC capture type for camera-origin
+                // content; the (RAW) suffix on the label keeps the evidence
+                // grade visible. basis "ingredient" discloses that this is
+                // signed ingredient-chain evidence, not a declared source type.
+                found = Some(json!({"code": "digitalCapture", "label": "Digital Camera (RAW)", "basis": "ingredient"}));
+                break;
             }
         }
     }
 
-    let mut ai_all = AI_TOOLS.to_vec();
-    ai_all.push("generative");
-    if ai_all.iter().any(|t| claim_generator.contains(t)) {
-        let hit = generative_hit().unwrap();
-        return (Some(hit.0), Some(hit.1));
+    let digital_source_type = found.unwrap_or_else(not_declared);
+    let code = digital_source_type.get("code").and_then(|v| v.as_str()).unwrap_or("");
+    let inferred_hints = match heuristic_hint(c2pa_data, &actions) {
+        Some(h) if h.get("code").and_then(|v| v.as_str()) != Some(code) => json!([h]),
+        _ => json!([]),
+    };
+    SourceClassification { digital_source_type, inferred_hints }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn classify(v: Value) -> SourceClassification {
+        classify_digital_source(&v)
     }
 
-    let legacy_actions = c2pa_data.get("actions").and_then(|v| v.as_array());
-    if let Some(hit) = scan_actions(legacy_actions) {
-        return (Some(hit.0), Some(hit.1));
+    #[test]
+    fn repaired_action_is_not_generative() {
+        let c = classify(json!({
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {"action": "c2pa.repaired", "parameters": {"name": "heal"}}
+            ]}}],
+            "actions": [{"action": "c2pa.repaired"}],
+            "ingredients": [],
+            "basic_info": {"claim_generator": "camera"}
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+        assert_eq!(c.inferred_hints, json!([]));
     }
 
-    if let Some(Value::Array(ingredients)) = c2pa_data.get("ingredients") {
-        for ingredient in ingredients {
-            let fmt = ingredient.get("format").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-            let title = ingredient.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-            if fmt.contains("dng") || fmt.contains("raw") || title.ends_with(".dng") || title.ends_with(".raw") {
-                return (Some("digitalCapture".into()), Some("Digital Camera (RAW)".into()));
-            }
-            if fmt.contains("jpeg") || fmt.contains("jpg") || fmt.contains("tiff") {
-                return (Some("digitalCapture".into()), Some("Digital Camera".into()));
-            }
-        }
+    #[test]
+    fn details_parameter_is_not_generative() {
+        let c = classify(json!({
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {"action": "c2pa.color_adjustments", "parameters": {"details": "shadows"}}
+            ]}}],
+            "ingredients": []
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.inferred_hints, json!([]));
     }
 
-    let has_actions = c2pa_data.get("actions").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
-    let has_ingredients = c2pa_data.get("ingredients").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
-    if has_actions || has_ingredients {
-        return (Some("digitalCapture".into()), Some("Digital Camera".into()));
+    #[test]
+    fn claim_generator_does_not_override_signed_capture() {
+        let c = classify(json!({
+            "basic_info": {"claim_generator": "Adobe Firefly 2.0"},
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {"action": "c2pa.created", "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"}
+            ]}}],
+            "ingredients": []
+        }));
+        assert_eq!(c.digital_source_type["code"], "digitalCapture");
+        assert_eq!(c.digital_source_type["basis"], "signed_action");
     }
-    none
+
+    #[test]
+    fn png_ingredient_is_not_a_camera() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/png", "title": "layer.png"}],
+            "actions": [{"action": "c2pa.opened"}]
+        }));
+        assert_eq!(c.digital_source_type["code"], Value::Null);
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn dng_parent_ingredient_is_camera_raw() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["code"], "digitalCapture");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn dng_component_ingredient_is_not_a_camera_verdict() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "componentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn dng_explicit_parent_of_is_camera_raw() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "parentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn jpeg_parent_ingredient_stays_undeclared() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/jpeg", "title": "scan.jpg", "relationship": "parentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn declared_ingredient_source_type() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["code"], "digitalCapture");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera");
+    }
+
+    #[test]
+    fn generative_fill_is_a_partial_hint() {
+        let c = classify(json!({
+            "basic_info": {"claim_generator": "Adobe Firefly"},
+            "assertions": [{"label": "c2pa.actions.v2", "data": {"actions": [
+                {"action": "c2pa.edited", "parameters": {"description": "generative fill"}, "softwareAgent": "Firefly"}
+            ]}}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.inferred_hints[0]["code"], "compositeWithTrainedAlgorithmicMedia");
+    }
 }

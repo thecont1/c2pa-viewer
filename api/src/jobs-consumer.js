@@ -4,8 +4,9 @@
 //   {type:'webhook'}                — terminal callback delivery attempt
 //   R2 object-create event object   — direct upload completed in uploads/
 
-import { toApiResult } from '../../packages/core/src/index.js';
-import { resolveMime } from './verify.js';
+import { toApiResult, redactGpsDeep } from '../../packages/core/src/index.js';
+import { resolveMime, buildMiniBody, emptyCrjson, VIEWER_BASE } from './verify.js';
+import { signReceipt, receiptClaims, receiptsAvailable } from './receipts.js';
 import { MAX_JOB_BYTES, problemPayload, jobPayload, getJobRow, ResultExpiredError } from './jobs.js';
 import { TRUST_ANCHORS } from './trust-info.js';
 import { isBlockedHost } from '../../packages/core/src/ssrf.js';
@@ -201,10 +202,18 @@ function trustTransferJson() {
         version: 1,
         trust: {
             c2pa_anchors: TRUST_ANCHORS.c2pa,
+            tsa_anchors: TRUST_ANCHORS.tsa,
             itl_anchors: TRUST_ANCHORS.itl,
             trust_config: TRUST_ANCHORS.config,
         },
         trust_meta: TRUST_ANCHORS.meta,
+        cpl_index: TRUST_ANCHORS.cpl,
+        // The algorithm index is declaration metadata, not a trust anchor,
+        // but it travels the same seam: without it the container can detect
+        // (the variant comes from the alg string) yet cannot say whether the
+        // declared algorithm is listed — job results would read listed:false
+        // where the sync lane reads true.
+        softbinding_algorithms: TRUST_ANCHORS.softbinding,
     });
 }
 
@@ -218,6 +227,7 @@ async function invokeRunner(env, row, mime, filename, version = {}) {
         filename,
         trust_profile: row.trust || 'c2pa_and_itl',
         settings: trustTransferJson(),
+        include_crjson: (row.format || 'full') === 'crjson',
         // Object-version evidence the metadata/sniff reads were taken from.
         // A presigned PUT can be reused, replacing the object between those
         // reads and the runner's later GET; the runner refuses to verify a
@@ -333,12 +343,58 @@ async function processJob(env, jobId, token) {
             throw new TerminalJobError(403, 'forbidden', 'test keys only accept the fixture corpus');
         }
 
-        const result = toApiResult(analysis, {
-            id: `ver_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
-            engine: ENGINE_INFO,
-            include: (row.include || 'exif,iptc').split(',').map((s) => s.trim()).filter(Boolean),
-            strip_gps: row.strip_gps !== 0,
-        });
+        let result;
+        const jobFormat = row.format || 'full';
+        if (jobFormat === 'crjson') {
+            // Same shape rule as the sync API: the engine-native export, or
+            // the empty-manifests document when the asset is unsigned. A
+            // signed asset whose export failed is a terminal server-side
+            // failure, never a silently empty manifests array.
+            if (analysis.crjson) {
+                result = row.strip_gps !== 0 ? redactGpsDeep(analysis.crjson) : analysis.crjson;
+            } else if (analysis.c2pa && analysis.c2pa.c2pa_data) {
+                throw new TerminalJobError(500, 'internal_error', 'crJSON export failed for a signed asset');
+            } else {
+                result = emptyCrjson();
+            }
+        } else if (jobFormat === 'mini') {
+            const more = source.url
+                ? `${VIEWER_BASE}${encodeURIComponent(source.url)}`
+                : VIEWER_BASE;
+            result = buildMiniBody(analysis, more);
+        } else {
+            result = toApiResult(analysis, {
+                id: `ver_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
+                engine: ENGINE_INFO,
+                include: (row.include || 'exif,iptc').split(',').map((s) => s.trim()).filter(Boolean),
+                strip_gps: row.strip_gps !== 0,
+            });
+        }
+        // Receipts are minted at completion, over exactly the result about to
+        // be stored — verified_at is the moment THIS verdict was reached, and
+        // the webhook subsequently carries the same signed object. Creation
+        // validation already restricted receipts to format=full. A deployment
+        // without a configured key fails the job loudly rather than silently
+        // dropping the attestation the caller asked for.
+        if (row.receipt) {
+            if (!(await receiptsAvailable(env))) {
+                throw new TerminalJobError(500, 'internal_error', 'verification receipts are not configured on this deployment');
+            }
+            result.receipt = await signReceipt(env, receiptClaims(result, { trustProfile: row.trust || 'c2pa_and_itl' }));
+        }
+        // TM4 metering observability: watermark detection adds real compute
+        // (~100 ms CPU + ONNX memory) but only fires when declarations exist,
+        // so the flat per-job charge cannot see it. Structured log for cost
+        // attribution — pricing stays flat until volume justifies otherwise.
+        if (result && result.durability && Array.isArray(result.durability.bindings)) {
+            console.log(JSON.stringify({
+                event: 'durability_detection',
+                job_id: row.job_id,
+                key_id: row.key_id,
+                bindings: result.durability.bindings.length,
+                outcomes: result.durability.bindings.map((b) => b && b.detection).filter(Boolean),
+            }));
+        }
         await finishJob(env, row, 'succeeded', result, sizeBytes);
         // Creds keys ('creds:<hash>' job owners) bill through the shared
         // wallet at acceptance — they never touch the c2pa usage ledger.

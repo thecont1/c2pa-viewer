@@ -131,7 +131,7 @@ function isNoManifestError(e) {
 export const wasmEngine = {
   init: () => ensureInit().promise,
 
-  async read(bytes, mime, settings) {
+  async read(bytes, mime, settings, seamOpts) {
     await ensureInit().promise;
     const format = mime || 'image/jpeg';
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -164,8 +164,20 @@ export const wasmEngine = {
       return null;
     }
 
+    // crJSON is captured only on request, as a string: the reader is freed
+    // when the handle disposes, and the export must survive it. Export
+    // failure must never break verification, so it degrades to null.
+    let crJson = null;
+    if (seamOpts && seamOpts.crjson) {
+      try {
+        const raw = reader.crJson();
+        crJson = typeof raw === 'string' ? raw : JSON.stringify(raw);
+      } catch { }
+    }
+
     return {
       store,
+      crJson,
       // c2pa-wasm's resourceToBytes is synchronous; the core awaits it,
       // which is fine for a non-Promise return.
       resourceToBytes: (id) => reader.resourceToBytes(id),
