@@ -42,7 +42,47 @@
       },
       {
         "action": "c2pa.watermarked.bound",
-        "parameters": {},
+        "parameters": {
+          "relatedAssertions": [
+            {
+              "hash": [
+                227,
+                176,
+                196,
+                66,
+                152,
+                252,
+                28,
+                20,
+                154,
+                251,
+                244,
+                200,
+                153,
+                111,
+                185,
+                36,
+                39,
+                174,
+                65,
+                228,
+                100,
+                155,
+                147,
+                76,
+                164,
+                149,
+                153,
+                27,
+                120,
+                82,
+                184,
+                85
+              ],
+              "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+            }
+          ]
+        },
         "softwareAgent": null,
         "when": null
       }
@@ -86,7 +126,48 @@
               "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
             },
             {
-              "action": "c2pa.watermarked.bound"
+              "action": "c2pa.watermarked.bound",
+              "parameters": {
+                "relatedAssertions": [
+                  {
+                    "hash": [
+                      227,
+                      176,
+                      196,
+                      66,
+                      152,
+                      252,
+                      28,
+                      20,
+                      154,
+                      251,
+                      244,
+                      200,
+                      153,
+                      111,
+                      185,
+                      36,
+                      39,
+                      174,
+                      65,
+                      228,
+                      100,
+                      155,
+                      147,
+                      76,
+                      164,
+                      149,
+                      153,
+                      27,
+                      120,
+                      82,
+                      184,
+                      85
+                    ],
+                    "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+                  }
+                ]
+              }
             }
           ],
           "allActionsIncluded": true
@@ -187,7 +268,7 @@
         }
       ],
       "format": null,
-      "instance_id": "c6bd4413-2859-4dbf-9d93-85cc05aed8b7",
+      "instance_id": "8b67d7ca-f097-4c32-9200-5610ccb28105",
       "title": "watermarked.jpg"
     },
     "bounded_times": null,
@@ -232,7 +313,7 @@
         "signingCredential.untrusted"
       ],
       "ingredients": [],
-      "label": "urn:c2pa:bdef210c-8ee5-4afa-9cb9-8ef47802e562:c2pa-viewer-test",
+      "label": "urn:c2pa:fad0023c-c89c-4cd3-b643-79478096f61c:c2pa-viewer-test",
       "missing": false,
       "signature": "valid",
       "signer": {
@@ -272,7 +353,47 @@
     {
       "action": "c2pa.watermarked.bound",
       "name": "Action",
-      "parameters": {},
+      "parameters": {
+        "relatedAssertions": [
+          {
+            "hash": [
+              227,
+              176,
+              196,
+              66,
+              152,
+              252,
+              28,
+              20,
+              154,
+              251,
+              244,
+              200,
+              153,
+              111,
+              185,
+              36,
+              39,
+              174,
+              65,
+              228,
+              100,
+              155,
+              147,
+              76,
+              164,
+              149,
+              153,
+              27,
+              120,
+              82,
+              184,
+              85
+            ],
+            "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+          }
+        ]
+      },
       "software": null
     },
     {

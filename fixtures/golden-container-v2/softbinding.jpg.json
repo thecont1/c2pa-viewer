@@ -6,7 +6,7 @@
       "format": "JPEG",
       "width": 1024,
       "height": 683,
-      "file_size_bytes": 115168,
+      "file_size_bytes": 115289,
       "file_size_mb": 0.11,
       "photography": {
         "camera_make": "Canon",
@@ -67,7 +67,14 @@
           "name": "Action",
           "action": "c2pa.watermarked.bound",
           "software": null,
-          "parameters": {}
+          "parameters": {
+            "relatedAssertions": [
+              {
+                "hash": "b64'47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+                "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+              }
+            ]
+          }
         },
         {
           "name": "History completeness",
@@ -115,7 +122,15 @@
                   "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
                 },
                 {
-                  "action": "c2pa.watermarked.bound"
+                  "action": "c2pa.watermarked.bound",
+                  "parameters": {
+                    "relatedAssertions": [
+                      {
+                        "hash": "b64'47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+                        "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+                      }
+                    ]
+                  }
                 }
               ],
               "allActionsIncluded": true
@@ -148,7 +163,14 @@
             "action": "c2pa.watermarked.bound",
             "when": null,
             "softwareAgent": null,
-            "parameters": {}
+            "parameters": {
+              "relatedAssertions": [
+                {
+                  "hash": "b64'47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+                  "url": "self#jumbf=c2pa.assertions/c2pa.soft-binding"
+                }
+              ]
+            }
           }
         ],
         "author_info": {},
@@ -258,7 +280,7 @@
       "bounded_times": null,
       "chain": [
         {
-          "label": "urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test",
+          "label": "urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test",
           "depth": 0,
           "via": null,
           "title": "softbinding.jpg",
@@ -322,70 +344,81 @@
           {
             "code": "claimSignature.insideValidity",
             "explanation": "claim signature valid",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.signature"
           },
           {
             "code": "claimSignature.validated",
             "explanation": "claim signature valid",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.signature"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.actions.v2",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.assertions/c2pa.actions.v2"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.assertions/c2pa.actions.v2"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.thumbnail.claim",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.assertions/c2pa.thumbnail.claim"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.assertions/c2pa.thumbnail.claim"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.hash.data",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
           },
           {
             "code": "assertion.hashedURI.match",
             "explanation": "hashed uri matched: self#jumbf=c2pa.assertions/c2pa.soft-binding",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.assertions/c2pa.soft-binding"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.assertions/c2pa.soft-binding"
           },
           {
             "code": "assertion.dataHash.match",
             "explanation": "data hash valid",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.assertions/c2pa.hash.data"
           }
         ],
         "informational": [
           {
             "code": "signingCredential.ocsp.skipped",
             "explanation": "OCSP fetching skipped",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.signature"
           }
         ],
         "failure": [
           {
             "code": "signingCredential.untrusted",
             "explanation": "signing certificate untrusted",
-            "url": "self#jumbf=/c2pa/urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test/c2pa.signature"
+            "url": "self#jumbf=/c2pa/urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test/c2pa.signature"
           }
         ]
       },
       "ingredient_deltas": []
     },
     "asset": {
-      "sha256": "a805e44569fb9a3aa85976de1be7fc9b75fc0f5dfe08c130384e1110be422af7",
+      "sha256": "2238a817723e6a04ca827cba70cd1ccfbf801acf7079b30ce3a63fa4ce3cbba7",
       "mime": "image/jpeg",
-      "bytes": 115168
+      "bytes": 115289
     },
     "manifest": {
-      "label": "urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test"
+      "label": "urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test"
     },
     "durability": {
       "bindings": [
         {
           "alg": "com.adobe.trustmark.Q",
           "detection": "not_detected",
-          "detail": "no watermark of this variant survives in the pixels"
+          "detail": "no watermark of this variant survives in the pixels",
+          "blocks": [
+            {
+              "index": 0,
+              "scope": "whole",
+              "verdict": "unchecked"
+            }
+          ],
+          "coverage": {
+            "total": 1,
+            "matched": 0
+          }
         }
       ],
       "detector": {
@@ -404,7 +437,7 @@
         }
       ],
       "meta": {
-        "active_label": "urn:c2pa:58a4acc9-e0ed-4f7a-9ff0-bec95691b902:c2pa-viewer-test",
+        "active_label": "urn:c2pa:ed723fb6-72a9-4ec3-a7bd-ca2372732e5d:c2pa-viewer-test",
         "instance_id": "xmp.iid:813ee422-9736-4cdc-9be6-4e35ed8e41cb",
         "claim_generator": "c2pa-viewer-test/0.12.1",
         "signer_cn": "C2PA Signer",
@@ -412,8 +445,8 @@
         "validation_state": "Valid",
         "trust_basis": "none"
       },
-      "store_sha256": "f42dbf769d729df493db1d347829f349b788df513d4f8d0433c9632934481024",
-      "store_bytes": 53436
+      "store_sha256": "ee952c4e2ba2675e52ae4aea91afd688cd4f83f8a8bc9a4022f188939f801eef",
+      "store_bytes": 53557
     }
   }
 }

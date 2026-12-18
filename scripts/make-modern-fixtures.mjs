@@ -16,10 +16,11 @@
 import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { Builder, LocalSigner, Reader } from '@contentauth/c2pa-node';
 
-const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CERT_SHA256 = {
     'es256.pem': 'f547ec8dbf24e50b51cf9924e58c250d246ed8844304408a072801fcf70a95d7',
     'es256.pub': '2bf499037fd1fa7d803e3052c7b4ef6a0e67564aa2b805c0d7ae64d25a13c07b',
