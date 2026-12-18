@@ -1,5 +1,28 @@
 // Social-link extraction from CreativeWork assertions, ported verbatim.
 
+function hostMatches(host, domain) {
+    return host === domain || host.endsWith(`.${domain}`);
+}
+
+function socialPlatformForUrl(value) {
+    if (typeof value !== 'string') return null;
+    let host;
+    try {
+        host = new URL(value).hostname.toLowerCase();
+    } catch {
+        return null;
+    }
+    if (hostMatches(host, 'instagram.com')) return 'instagram';
+    if (hostMatches(host, 'twitter.com') || hostMatches(host, 'x.com')) return 'twitter';
+    if (hostMatches(host, 'linkedin.com')) return 'linkedin';
+    return null;
+}
+
+function insertSocialLink(out, value) {
+    const platform = socialPlatformForUrl(value);
+    if (platform && !out[platform]) out[platform] = value;
+}
+
 export function extractSocialLinks(assertionData) {
     const socialLinks = {};
     if (!assertionData) return socialLinks;
@@ -10,10 +33,7 @@ export function extractSocialLinks(assertionData) {
             if (author && typeof author === 'object') {
                 const authorId = author['@id'] || '';
                 if (authorId && typeof authorId === 'string') {
-                    const lower = authorId.toLowerCase();
-                    if (lower.includes('instagram.com')) socialLinks.instagram = authorId;
-                    else if (lower.includes('twitter.com') || lower.includes('x.com')) socialLinks.twitter = authorId;
-                    else if (lower.includes('linkedin.com')) socialLinks.linkedin = authorId;
+                    insertSocialLink(socialLinks, authorId);
                 }
             }
         }
@@ -41,20 +61,14 @@ export function extractSocialLinks(assertionData) {
 
     const urlField = assertionData.url;
     if (typeof urlField === 'string') {
-        const lower = urlField.toLowerCase();
-        if (lower.includes('instagram.com') && !socialLinks.instagram) socialLinks.instagram = urlField;
-        else if ((lower.includes('twitter.com') || lower.includes('x.com')) && !socialLinks.twitter) socialLinks.twitter = urlField;
-        else if (lower.includes('linkedin.com') && !socialLinks.linkedin) socialLinks.linkedin = urlField;
+        insertSocialLink(socialLinks, urlField);
     }
 
     const urls = assertionData.url;
     if (Array.isArray(urls)) {
         for (const url of urls) {
             if (typeof url !== 'string') continue;
-            const lower = url.toLowerCase();
-            if (lower.includes('instagram.com') && !socialLinks.instagram) socialLinks.instagram = url;
-            else if ((lower.includes('twitter.com') || lower.includes('x.com')) && !socialLinks.twitter) socialLinks.twitter = url;
-            else if (lower.includes('linkedin.com') && !socialLinks.linkedin) socialLinks.linkedin = url;
+            insertSocialLink(socialLinks, url);
         }
     }
 
@@ -74,10 +88,7 @@ export function authorSocialLinks(author) {
         for (const u of author.sameAs) if (typeof u === 'string') candidates.push(u);
     }
     for (const value of candidates) {
-        const lower = value.toLowerCase();
-        if (lower.includes('instagram.com') && !links.instagram) links.instagram = value;
-        else if ((lower.includes('twitter.com') || lower.includes('x.com')) && !links.twitter) links.twitter = value;
-        else if (lower.includes('linkedin.com') && !links.linkedin) links.linkedin = value;
+        insertSocialLink(links, value);
     }
     return links;
 }

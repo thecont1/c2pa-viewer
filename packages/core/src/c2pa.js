@@ -156,24 +156,38 @@ function parseAssertionUri(uri) {
     return { manifestLabel: m[1], assertionLabel: m[2] };
 }
 
-// The instance number of an ingredient-base assertion label, mirroring
-// c2pa-rs labels::instance: c2pa.ingredient -> 0, c2pa.ingredient.v3__2 -> 2.
-// Returns null for labels outside the ingredient family.
-function ingredientAssertionInstance(assertionLabel) {
-    if (typeof assertionLabel !== 'string') return null;
-    if (!/^c2pa\.ingredient(\.v\d+)?(__\d+)?$/.test(assertionLabel)) return null;
-    const m = /__(\d+)$/.exec(assertionLabel);
-    return m ? parseInt(m[1], 10) : 0;
+// Every reference to a manifest through any ingredient in the store:
+// child label -> [{ parentLabel, assertionLabel }]. The assertion labels come
+// from the projected ingredients, which preserve the exact label of the
+// ingredient assertion they were read from. Scanning the whole store once
+// makes the chain rows independent of traversal order: a manifest reached
+// through several references reports the current failures of every incoming
+// reference, not just the one the walk happened to follow first.
+function incomingReferences(store) {
+    const edges = new Map();
+    const manifests = (store && store.manifests) || {};
+    for (const [manifestLabel, manifest] of Object.entries(manifests)) {
+        const ingredients = (manifest && manifest.ingredients) || [];
+        for (const ingredient of ingredients) {
+            const hop = ingredient && ingredient.active_manifest;
+            if (!hop) continue;
+            if (!edges.has(hop)) edges.set(hop, []);
+            edges.get(hop).push({ parentLabel: manifestLabel, assertionLabel: ingredient.label ?? null });
+        }
+    }
+    return edges;
 }
 
 // Current validation failures that concern a hop, from the store-level
 // ingredientDeltas. Two independent correlations, both conservative (they
 // only ever add failures, never remove them):
-//   1. instance match — the entry keyed by the ingredient assertion URI of
-//      the exact parent label + array position that led to this hop;
+//   1. assertion-identity match — the entry keyed by the exact parent
+//      manifest label + ingredient assertion label of any reference to the
+//      hop (array position would misassign failures whenever the projection
+//      skips an absent ingredient assertion and compresses the array);
 //   2. url scan — any failure status whose url targets inside the hop's own
 //      manifest namespace, at any depth, regardless of which entry holds it.
-function currentHopFailures(store, hopLabel, parentLabel, ingredientIndex) {
+function currentHopFailures(store, hopLabel, references) {
     const raw = store && store.validation_results && store.validation_results.ingredientDeltas;
     if (!Array.isArray(raw) || !raw.length) return [];
     const codes = new Set();
@@ -184,9 +198,9 @@ function currentHopFailures(store, hopLabel, parentLabel, ingredientIndex) {
             ? delta.validationDeltas.failure : [];
         let entryMatches = false;
         const parsed = parseAssertionUri(delta.ingredientAssertionURI);
-        if (parsed && parentLabel && ingredientIndex != null) {
-            const instance = ingredientAssertionInstance(parsed.assertionLabel);
-            if (parsed.manifestLabel === parentLabel && instance === ingredientIndex) entryMatches = true;
+        if (parsed) {
+            entryMatches = (references || []).some((ref) =>
+                ref.parentLabel === parsed.manifestLabel && ref.assertionLabel != null && ref.assertionLabel === parsed.assertionLabel);
         }
         for (const status of failure) {
             const code = validationCode(status);
@@ -211,7 +225,8 @@ export function manifestChain(store) {
     // depends on ingestion order. Re-expansion is bounded: each node expands
     // only at strictly shallower depths than before, so at most 16 times.
     const expandedAt = new Map();
-    function walk(label, depth, via, sourceIngredient, parentLabel, ingredientIndex) {
+    const references = incomingReferences(store);
+    function walk(label, depth, via, sourceIngredient) {
         if (!label || depth > 16) return;
         const firstVisit = !seen.has(label);
         if (!firstVisit) {
@@ -249,7 +264,7 @@ export function manifestChain(store) {
             // outcome. The stored success stands only when no current
             // failure exists for the hop.
             if (depth > 0) {
-                const current = currentHopFailures(store, label, parentLabel, ingredientIndex);
+                const current = currentHopFailures(store, label, references.get(label) || []);
                 for (const code of current) {
                     if (!buckets.failure.includes(code)) buckets.failure.push(code);
                 }
@@ -275,8 +290,8 @@ export function manifestChain(store) {
             });
         }
         expandedAt.set(label, depth);
-        rawIngredients.forEach((ing, index) => {
-            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing, label, index);
+        rawIngredients.forEach((ing) => {
+            if (ing && ing.active_manifest) walk(ing.active_manifest, depth + 1, ing.relationship ?? null, ing);
         });
     }
 
@@ -348,11 +363,15 @@ function hasAiRelatedAssertion(owner, nestedParameters) {
 }
 
 function establishedFromChain(store) {
-    const root = manifestChain(store)[0];
-    if (!root) return 'unknown';
-    if (root.signature === 'invalid') return 'invalid';
-    if (root.signature === 'valid') return root.signer_trust === 'trusted' ? 'valid_trusted' : 'valid_untrusted';
-    return 'unknown';
+    // The engine's store verdict already accounts for the active manifest and
+    // every current ingredient delta. Deriving the answer from only the root
+    // chain row can hide an ingredient failure behind a valid root signature.
+    switch (store && store.validation_state) {
+        case 'Trusted': return 'valid_trusted';
+        case 'Valid': return 'valid_untrusted';
+        case 'Invalid': return 'invalid';
+        default: return 'unknown';
+    }
 }
 
 // Extract every c2pa.ai-disclosure assertion and answer the viewer's AI
@@ -593,6 +612,55 @@ function ingredientDeltas(store) {
 }
 
 // ---------------------------------------------------------------------------
+// Resolve one v2 action against the templates in its own actions assertion.
+// C2PA 2.5 merging is ordered: the wildcard template first, then matching
+// templates in array order, then the action itself as the final override.
+// `parameters` merge key-by-key under the same precedence. softwareAgentIndex
+// is resolved only when no inline softwareAgent survives the merge.
+function resolveActionTemplate(assertionData, action) {
+    const templates = Array.isArray(assertionData && assertionData.templates) ? assertionData.templates : [];
+    const actionName = action && action.action;
+    const wildcard = templates.filter((template) => template && template.action === '*');
+    const matching = templates.filter((template) => template && template.action === actionName);
+    const ordered = [...wildcard, ...matching];
+
+    const mergedParameters = {};
+    const merged = {};
+    for (const template of ordered) {
+        for (const key of ['softwareAgent', 'softwareAgentIndex', 'digitalSourceType', 'description']) {
+            if (template[key] !== undefined) merged[key] = template[key];
+        }
+        const templateParameters = template.templateParameters && typeof template.templateParameters === 'object'
+            ? template.templateParameters : null;
+        const parameters = template.parameters && typeof template.parameters === 'object'
+            ? template.parameters : null;
+        // Deprecated templateParameters are treated as parameters. Canonical
+        // parameters win when both spellings carry the same key.
+        if (templateParameters) Object.assign(mergedParameters, templateParameters);
+        if (parameters) Object.assign(mergedParameters, parameters);
+    }
+
+    const ownParameters = action && action.parameters && typeof action.parameters === 'object'
+        ? action.parameters : {};
+    const out = {
+        ...merged,
+        ...action,
+        parameters: { ...mergedParameters, ...ownParameters },
+    };
+
+    if (out.softwareAgent !== undefined && out.softwareAgent !== null) {
+        // An inline agent is authoritative even when an index is also present.
+    } else if (Number.isInteger(out.softwareAgentIndex) && out.softwareAgentIndex >= 0) {
+        const agents = Array.isArray(assertionData && assertionData.softwareAgents) ? assertionData.softwareAgents : [];
+        const agent = agents[out.softwareAgentIndex];
+        out.softwareAgent = agent !== undefined ? agent : null;
+    } else if (out.softwareAgent === undefined) {
+        out.softwareAgent = null;
+    }
+    delete out.softwareAgentIndex;
+    return out;
+}
+
 // ManifestStore -> c2paData (was extractC2paData)
 // ---------------------------------------------------------------------------
 
@@ -645,12 +713,13 @@ export function extractManifestData(store) {
 
         if (actionsSourceSet.has(assertion)) {
             for (const action of assertionData.actions || []) {
+                const resolved = resolveActionTemplate(assertionData, action);
                 result.actions.push({
-                    action: action.action ?? null,
-                    when: action.when ?? null,
-                    softwareAgent: action.softwareAgent ?? null,
-                    parameters: action.parameters || {},
-                    ...(action.digitalSourceType != null ? { digitalSourceType: action.digitalSourceType } : {}),
+                    action: resolved.action ?? null,
+                    when: resolved.when ?? null,
+                    softwareAgent: resolved.softwareAgent ?? null,
+                    parameters: resolved.parameters || {},
+                    ...(resolved.digitalSourceType != null ? { digitalSourceType: resolved.digitalSourceType } : {}),
                 });
             }
             // Completeness merges order-independently: a signed false
@@ -682,7 +751,8 @@ export function extractManifestData(store) {
             relationship: ingredient.relationship ?? null,
             instance_id: ingredient.instance_id ?? null,
         };
-        if (ingredient.digitalSourceType != null) row.digitalSourceType = ingredient.digitalSourceType;
+        const ingredientDst = ingredient.digitalSourceType ?? ingredient.digital_source_type;
+        if (ingredientDst != null) row.digitalSourceType = ingredientDst;
         result.ingredients.push(row);
     }
 

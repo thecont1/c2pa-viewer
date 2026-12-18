@@ -59,11 +59,15 @@ function sourceTypeResult(value) {
 function declaredSourceType(data) {
     if (!data || typeof data !== 'object') return null;
     if (Object.prototype.hasOwnProperty.call(data, 'digitalSourceType')) {
-        return sourceTypeResult(data.digitalSourceType);
+        const flat = sourceTypeResult(data.digitalSourceType);
+        if (flat) return flat;
     }
     for (const [key, value] of Object.entries(data)) {
         const local = key.toLowerCase().split(':').pop();
-        if (local === 'digitalsourcetype') return sourceTypeResult(value);
+        if (local === 'digitalsourcetype') {
+            const namespaced = sourceTypeResult(value);
+            if (namespaced) return namespaced;
+        }
     }
     return null;
 }

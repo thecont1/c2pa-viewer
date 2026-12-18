@@ -191,7 +191,7 @@ export function itlFreezeWarnings(basis, signedAt) {
     // Match Rust's RFC3339 parser exactly: a timezone-less date-time is not
     // treated as a parseable signature time (JS Date.parse would otherwise
     // interpret it in the local timezone).
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(signedAt)) return [];
+    if (!/^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/.test(signedAt)) return [];
     const signedTime = Date.parse(signedAt);
     if (!Number.isFinite(signedTime) || signedTime < ITL_FREEZE_TIME) return [];
     return [{
