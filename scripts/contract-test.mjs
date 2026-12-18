@@ -48,6 +48,7 @@ const RECEIPT_KEYPAIR = await crypto.subtle.generateKey(
 );
 const RECEIPT_PRIVATE_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.privateKey));
 const RECEIPT_PUBLIC_JWK = await crypto.subtle.exportKey('jwk', RECEIPT_KEYPAIR.publicKey);
+const RECEIPT_ISSUER = 'https://contract-receipts.example.test';
 const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 
 // These operationIds define the implemented HTTP surface. Job execution is
@@ -221,7 +222,7 @@ function d1(args) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100'], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', `RECEIPT_ISSUER:${RECEIPT_ISSUER}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100'], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -555,6 +556,7 @@ async function validateSuccessResponses(base, keys, upstreamPort, seed) {
                     && receiptPayload.trust_list_snapshot === receiptResp.json.trust.trust_list_snapshot
                     && receiptPayload.verification_id === receiptResp.json.id
                     && receiptPayload.verification_engine && receiptPayload.verification_engine.name === 'c2pa-wasm'
+                    && receiptPayload.iss === RECEIPT_ISSUER
                     && typeof receiptPayload.verified_at === 'string'
                     && receiptPayload.validation_policy && receiptPayload.validation_policy.trust_profile === 'c2pa_and_itl',
                 receiptPayload ? `result=${receiptPayload.result} engine=${receiptPayload.verification_engine && receiptPayload.verification_engine.name}` : 'no payload');

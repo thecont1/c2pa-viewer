@@ -163,6 +163,18 @@ try { detectFormat(heicBrand, '', 'x.bin'); } catch (e) { heicThrew = e.code ===
 check('heic is not avif and stays unsupported', heicThrew);
 check('avif content-type accepted', detectFormat(new Uint8Array([1, 2, 3]), 'image/avif', 'x.bin') === 'AVIF');
 check('avif path accepted', detectFormat(new Uint8Array([1, 2, 3]), '', 'photo.avif') === 'AVIF');
+const avifCompatible = new Uint8Array([
+    0, 0, 0, 32, 102, 116, 121, 112, 109, 105, 102, 49,
+    0, 0, 0, 0, 109, 105, 102, 49, 97, 118, 105, 102,
+]);
+check('avif compatible brand detected', detectFormat(avifCompatible, 'application/octet-stream', 'x.bin') === 'AVIF');
+
+const nullFlatDst = classifyDigitalSource({
+    assertions: [
+        { label: 'stds.iptc.photo-metadata', data: { digitalSourceType: null, 'Iptc4xmpExt:DigitalSourceType': 'digitalCapture' } },
+    ],
+});
+check('unusable flat source type does not hide a namespaced declaration', nullFlatDst.digital_source_type.code === 'digitalCapture' && nullFlatDst.digital_source_type.basis === 'signed_metadata');
 
 if (failed) {
     console.error(`${failed} failed`);

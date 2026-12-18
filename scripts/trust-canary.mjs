@@ -15,6 +15,7 @@ export const EXPECTED_TRUST_CANARY = {
     'cloud.jpg': { status: 'trusted', basis: 'interim_trust_list', warnings: [] },
     'gps.jpg': { status: 'no_manifest', basis: null, warnings: [] },
     'modern-ai.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
+    'signed-gps.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'softbinding.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'watermarked.jpg': { status: 'valid_untrusted', basis: 'none', warnings: [] },
     'watermarked-stripped.jpg': { status: 'no_manifest', basis: null, warnings: [] },

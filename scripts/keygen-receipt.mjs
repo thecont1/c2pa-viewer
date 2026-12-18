@@ -6,6 +6,8 @@
 // `wrangler secret put RECEIPT_SIGNING_KEY` or in api/.dev.vars for local
 // development) and the public JWK for reference. The public half is what
 // GET /v1/jwks.json publishes; the private half must never be committed.
+// Non-production-host deployments should also set RECEIPT_ISSUER to their
+// own absolute HTTPS origin; it defaults to https://c2pa.creds.im.
 
 const { privateKey, publicKey } = await crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
