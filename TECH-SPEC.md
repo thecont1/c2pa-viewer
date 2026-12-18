@@ -262,7 +262,9 @@ asset with no soft-binding declaration is labelled **Embedded metadata only**
 with an explicit strip-warning; a declared watermark in the browser/sync lane
 is **Watermark declared, unchecked** because declaration is not pixel
 evidence; container-backed results distinguish exact matches, partial cover,
-mismatch, absence, and incomplete checks in plain language. These states never
+mismatch, absence, and incomplete checks in plain language. Unless every
+binding matched exactly, a payload mismatch outranks partial coverage because
+it is contradictory evidence rather than incomplete success. These states never
 upgrade or downgrade cryptographic validity — they answer the orthogonal
 question "would this credential survive metadata stripping?"
 
@@ -497,10 +499,13 @@ Headline classification uses signed evidence only, in strict precedence:
    may still support the raw inference when asset-bound XMP lineage supplies
    the missing conversion evidence — for example `xmpMM:History` recording
    `from image/x-fuji-raw to image/dng`, or a camera-native raw
-   `xmpMM:PreservedFileName`. Lineage in the opposite direction
-   (`from image/jpeg to image/dng`) correctly yields no camera-raw inference.
-   This evidence is narrow and internal to classification; XMP is not
-   projected as a general metadata surface.
+   `xmpMM:PreservedFileName`. XMP is consulted only after the active
+   manifest's hard asset binding validates: unsigned or post-signature
+   metadata cannot vouch for the signed bytes. A preserved camera-native raw
+   filename remains eligible when no contradictory conversion history exists,
+   but explicit `from image/jpeg to image/dng` lineage vetoes it and correctly
+   yields no camera-raw inference. This evidence is narrow and internal to
+   classification; XMP is not projected as a general metadata surface.
 4. Otherwise "Not declared" (basis `none`) — never infer camera origin from
    ordinary unsigned EXIF camera metadata.
 
