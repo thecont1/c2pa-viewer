@@ -537,12 +537,20 @@ async function startRecoveryCheck() {
 }
 
 async function pollRecoveryJob(jobId, startedAt) {
-    if (Date.now() - startedAt > RECOVERY_TIMEOUT_MS) {
+    const remaining = RECOVERY_TIMEOUT_MS - (Date.now() - startedAt);
+    if (remaining <= 0) {
         renderRecoveryTerminal('The check is taking unusually long', escHtml('The service is busy — try again later.'), 'negative');
         return;
     }
+    // The deadline binds the in-flight work too, not just the polling loop:
+    // a fetch — or a response body that never finishes — would otherwise
+    // suspend the deadline indefinitely. The abort signal reaches both the
+    // request and the pending body read; expiry renders the same timeout
+    // outcome as an expired loop.
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), remaining);
     try {
-        const resp = await fetch(`/v1/recovery/${jobId}`);
+        const resp = await fetch(`/v1/recovery/${jobId}`, { signal: controller.signal });
         if (!resp.ok) {
             renderRecoveryTerminal('The check result is unavailable', escHtml('Something went wrong — try again later.'), 'negative');
             return;
@@ -557,8 +565,14 @@ async function pollRecoveryJob(jobId, startedAt) {
             return;
         }
         recoveryPollTimer = setTimeout(() => pollRecoveryJob(jobId, startedAt), RECOVERY_POLL_MS);
-    } catch {
+    } catch (e) {
+        if (controller.signal.aborted && Date.now() - startedAt >= RECOVERY_TIMEOUT_MS) {
+            renderRecoveryTerminal('The check is taking unusually long', escHtml('The service is busy — try again later.'), 'negative');
+            return;
+        }
         recoveryPollTimer = setTimeout(() => pollRecoveryJob(jobId, startedAt), RECOVERY_POLL_MS * 2);
+    } finally {
+        clearTimeout(abortTimer);
     }
 }
 
@@ -597,6 +611,14 @@ function renderRecoveryOutcome(result) {
     const recovery = result.recovery || null;
     if (!recovery && result.status && result.status !== 'no_manifest') {
         renderViewerMetadataFromApi(result);
+        // The browser lane already wrote its status card — most likely "No
+        // Credentials Found", since it could not read these credentials at
+        // all — and nothing has corrected it. The API verdict vocabulary is
+        // the same verdict in different words; the mapping is explicit
+        // rather than a passthrough so an unrecognized API status degrades
+        // to the unknown-outcome card instead of a false pass.
+        const apiVerdict = { trusted: 'valid_trusted', valid_untrusted: 'valid_untrusted', invalid: 'invalid' }[result.status] || null;
+        updateC2PAStatus(true, (result.provenance || []).length, apiVerdict);
         renderRecoveryBanner(
             'Credentials found by the server engine',
             'This image does carry credentials — the server-side engine reads formats the browser engine cannot. Everything below is embedded in this copy.',
@@ -623,8 +645,17 @@ function renderRecoveryOutcome(result) {
 
     if (recovery.status === 'unresolved') {
         renderRecoveryTerminal(
-            'Likely signed once — the record is unknown',
-            escHtml('A watermark in this image suggests it was signed at some point, but no matching record exists in this registry. It may have been signed somewhere this service has never seen, or the watermark reading was noise — watermark extraction occasionally produces plausible-looking bits from ordinary images.'),
+            'Watermark lookup unresolved',
+            escHtml('A watermark payload decoded from this image was used as a lookup key, but the registry search is unresolved — no record declares it. The record may never have been verified through this service, or the watermark reading was noise — extraction occasionally produces plausible-looking bits from ordinary images.'),
+            'inconclusive',
+        );
+        return;
+    }
+
+    if (recovery.status === 'check_incomplete') {
+        renderRecoveryTerminal(
+            'Watermark check did not complete',
+            escHtml('The watermark recovery check could not finish — the image pixels or the decoder did not survive the attempt. An incomplete check is not a negative result: this image may or may not carry a watermark.'),
             'inconclusive',
         );
         return;
