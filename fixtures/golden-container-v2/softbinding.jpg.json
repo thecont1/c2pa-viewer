@@ -406,13 +406,13 @@
       "bindings": [
         {
           "alg": "com.adobe.trustmark.Q",
-          "detection": "not_detected",
-          "detail": "no watermark of this variant survives in the pixels",
+          "detection": "unverifiable_declaration",
+          "detail": "no declared block value could be parsed for comparison",
           "blocks": [
             {
               "index": 0,
               "scope": "whole",
-              "verdict": "unchecked"
+              "verdict": "unverifiable"
             }
           ],
           "coverage": {

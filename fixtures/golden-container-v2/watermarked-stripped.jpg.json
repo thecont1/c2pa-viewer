@@ -97,6 +97,8 @@
           ]
         }
       ],
+      "sweep": "completed",
+      "failed_variants": [],
       "detector": {
         "name": "trustmark",
         "version": "0.5.0",
