@@ -18,6 +18,7 @@ mod social;
 mod soft_bindings;
 mod ssrf;
 mod trust;
+mod xmp_lineage;
 
 use axum::{
     body::Body,

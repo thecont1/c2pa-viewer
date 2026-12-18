@@ -1,7 +1,11 @@
 // Port of packages/core/src/dst.js — keep the two classifiers in lockstep.
 // Headline classification is signed evidence only. Heuristics never override it.
 
+use regex::Regex;
 use serde_json::{json, Value};
+use std::sync::OnceLock;
+
+use crate::xmp_lineage::XmpLineage;
 
 fn label_for(code: &str) -> &str {
     match code {
@@ -141,18 +145,145 @@ fn selected_actions(c2pa_data: &Value) -> Vec<Value> {
     Vec::new()
 }
 
-// Camera-raw detection is deliberately narrow: the format or filename marks
-// a raw container (DNG/RAW), nothing else. JPEG/PNG/TIFF say nothing about
-// capture and stay banned from the headline. A raw ingredient asserts camera
-// lineage only in a parentOf relationship — the asset is then a rendition of
-// that parent. componentOf/inputTo ingredients are one input among several
-// and can never vouch for the whole asset. Pre-v2 ingredients carry no
-// relationship field; absent reads as parentOf, the legacy default.
-fn is_camera_raw_container(ingredient: &Value) -> bool {
-    let fmt = ingredient.get("format").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-    let title = ingredient.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-    let raw_mime = fmt.starts_with("image/") && (fmt.contains("dng") || fmt.contains("raw"));
-    raw_mime || title.ends_with(".dng") || title.ends_with(".raw")
+// Camera-native proprietary raw formats. `.raw` is deliberately absent: it
+// is a generic container extension, not a camera format. `.dng` is absent for
+// the same reason at the container layer — Adobe DNG may hold camera raw,
+// converted raw, or linear/rendered data.
+const CAMERA_NATIVE_RAW_EXTENSIONS: &[&str] = &[
+    "3fr", "arw", "cr2", "cr3", "crw", "dcr", "erf", "fff", "iiq",
+    "k25", "kdc", "mef", "mos", "mrw", "nef", "nrw", "orf", "pef",
+    "raf", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+];
+const CAMERA_RAW_BRANDS: &[&str] = &[
+    "canon", "epson", "fuji", "fujifilm", "hasselblad", "kodak", "leica",
+    "mamiya", "minolta", "nikon", "olympus", "panasonic", "pentax",
+    "phaseone", "samsung", "sigma", "sony",
+];
+
+fn metadata_tokens(value: &str) -> Vec<&str> {
+    value.split(|c: char| !c.is_ascii_alphanumeric()).filter(|token| !token.is_empty()).collect()
+}
+
+fn is_camera_native_raw_value(value: &str) -> bool {
+    let lower = value.trim().to_lowercase();
+    let lower = lower.split(';').next().unwrap_or("").trim();
+    if lower.is_empty() {
+        return false;
+    }
+    let subject = if lower.contains('/') {
+        if !lower.starts_with("image/") {
+            return false;
+        }
+        &lower["image/".len()..]
+    } else {
+        lower
+    };
+    if subject.contains("dng") {
+        return false;
+    }
+    let tokens = metadata_tokens(subject);
+    if tokens.iter().any(|token| CAMERA_NATIVE_RAW_EXTENSIONS.contains(token)) {
+        return true;
+    }
+    tokens.iter().any(|token| *token == "raw")
+        && tokens.iter().any(|token| CAMERA_RAW_BRANDS.contains(token))
+}
+
+fn has_camera_native_raw_extension(filename: &str) -> bool {
+    let lower = filename.trim().to_lowercase();
+    let end = lower.find(['?', '#']).unwrap_or(lower.len());
+    let clean = &lower[..end];
+    let Some(dot) = clean.rfind('.') else {
+        return false;
+    };
+    let ext = &clean[dot + 1..];
+    (2..=4).contains(&ext.len())
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && CAMERA_NATIVE_RAW_EXTENSIONS.contains(&ext)
+}
+
+fn is_camera_native_raw_reference(format: Option<&str>, title: Option<&str>) -> bool {
+    format.map(is_camera_native_raw_value).unwrap_or(false)
+        || title.map(has_camera_native_raw_extension).unwrap_or(false)
+}
+
+fn is_dng_reference(format: Option<&str>, title: Option<&str>) -> bool {
+    if let Some(format) = format {
+        let lower = format.trim().to_lowercase();
+        let lower = lower.split(';').next().unwrap_or("").trim();
+        let subject = if lower.starts_with("image/") { &lower["image/".len()..] } else { lower };
+        if metadata_tokens(subject).iter().any(|token| *token == "dng") {
+            return true;
+        }
+    }
+    if let Some(title) = title {
+        let lower = title.trim().to_lowercase();
+        let end = lower.find(['?', '#']).unwrap_or(lower.len());
+        if lower[..end].ends_with(".dng") {
+            return true;
+        }
+    }
+    false
+}
+
+fn conversion_endpoints(parameters: &str) -> Option<(String, String)> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?i)(?:converted\s+)?from\s+([^\s,;]+)\s+to\s+([^\s,;]+)").unwrap());
+    let caps = re.captures(parameters)?;
+    Some((caps.get(1)?.as_str().to_string(), caps.get(2)?.as_str().to_string()))
+}
+
+fn xmp_supports_camera_raw_lineage(lineage: Option<&XmpLineage>) -> bool {
+    let Some(lineage) = lineage else {
+        return false;
+    };
+    if lineage
+        .preserved_file_name
+        .as_deref()
+        .map(has_camera_native_raw_extension)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    for event in &lineage.history {
+        let is_conversion = event
+            .action
+            .as_deref()
+            .map(|action| action.eq_ignore_ascii_case("converted"))
+            .unwrap_or(true);
+        if !is_conversion {
+            continue;
+        }
+        let Some(parameters) = event.parameters.as_deref() else {
+            continue;
+        };
+        let Some((from, to)) = conversion_endpoints(parameters) else {
+            continue;
+        };
+        if is_camera_native_raw_value(&from) && is_dng_reference(Some(&to), None) {
+            return true;
+        }
+    }
+    false
+}
+
+// A raw ingredient asserts camera lineage only in a parentOf relationship —
+// the asset is then a rendition of that parent. componentOf/inputTo
+// ingredients are one input among several and can never vouch for the whole
+// asset. Pre-v2 ingredients carry no relationship field; absent reads as
+// parentOf, the legacy default. Camera-native proprietary raw is sufficient
+// ingredient evidence. DNG is ambiguous and needs corroborating asset-bound
+// XMP lineage; generic `.raw` is never sufficient by itself.
+fn is_camera_raw_container(ingredient: &Value, lineage: Option<&XmpLineage>) -> bool {
+    let format = ingredient.get("format").and_then(|v| v.as_str());
+    let title = ingredient.get("title").and_then(|v| v.as_str());
+    if is_camera_native_raw_reference(format, title) {
+        return true;
+    }
+    if !is_dng_reference(format, title) {
+        return false;
+    }
+    xmp_supports_camera_raw_lineage(lineage)
 }
 
 fn is_parent_relationship(ingredient: &Value) -> bool {
@@ -290,6 +421,10 @@ pub struct SourceClassification {
 }
 
 pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
+    classify_digital_source_with_evidence(c2pa_data, None)
+}
+
+pub fn classify_digital_source_with_evidence(c2pa_data: &Value, xmp_lineage: Option<&XmpLineage>) -> SourceClassification {
     if !c2pa_data.is_object() {
         return SourceClassification { digital_source_type: not_declared(), inferred_hints: json!([]) };
     }
@@ -344,7 +479,7 @@ pub fn classify_digital_source(c2pa_data: &Value) -> SourceClassification {
     if found.is_none() {
         if let Some(Value::Array(ingredients)) = c2pa_data.get("ingredients") {
             for ingredient in ingredients {
-                if !is_parent_relationship(ingredient) || !is_camera_raw_container(ingredient) {
+                if !is_parent_relationship(ingredient) || !is_camera_raw_container(ingredient, xmp_lineage) {
                     continue;
                 }
                 // digitalCapture is the IPTC capture type for camera-origin
@@ -427,14 +562,14 @@ mod tests {
     }
 
     #[test]
-    fn dng_parent_ingredient_is_camera_raw() {
+    fn dng_parent_ingredient_alone_is_not_camera_raw() {
         let c = classify(json!({
             "assertions": [],
             "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng"}]
         }));
-        assert_eq!(c.digital_source_type["basis"], "ingredient");
-        assert_eq!(c.digital_source_type["code"], "digitalCapture");
-        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["code"], Value::Null);
+        assert_eq!(c.digital_source_type["label"], "Not declared");
     }
 
     #[test]
@@ -448,13 +583,81 @@ mod tests {
     }
 
     #[test]
-    fn dng_explicit_parent_of_is_camera_raw() {
+    fn dng_explicit_parent_of_alone_is_not_camera_raw() {
         let c = classify(json!({
             "assertions": [],
             "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "parentOf"}]
         }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn bare_raf_parent_ingredient_is_camera_raw() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "raf", "relationship": "parentOf"}]
+        }));
         assert_eq!(c.digital_source_type["basis"], "ingredient");
         assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn raf_filename_parent_ingredient_is_camera_raw() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "application/octet-stream", "title": "DSCF0001.RAF", "relationship": "parentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn generic_raw_extension_alone_is_not_camera_raw() {
+        let c = classify(json!({
+            "assertions": [],
+            "ingredients": [{"format": "application/octet-stream", "title": "frame.raw", "relationship": "parentOf"}]
+        }));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn dng_parent_with_camera_native_raw_conversion_lineage_is_camera_raw() {
+        let input = json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "parentOf"}]
+        });
+        let lineage = XmpLineage {
+            preserved_file_name: Some("DSCF0001.RAF".into()),
+            raw_file_name: None,
+            history: vec![crate::xmp_lineage::XmpHistoryEvent {
+                action: Some("converted".into()),
+                parameters: Some("from image/x-fuji-raw to image/dng".into()),
+            }],
+        };
+        let c = classify_digital_source_with_evidence(&input, Some(&lineage));
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
+    }
+
+    #[test]
+    fn dng_parent_with_jpeg_conversion_lineage_is_not_camera_raw() {
+        let input = json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "parentOf"}]
+        });
+        let lineage = XmpLineage {
+            preserved_file_name: None,
+            raw_file_name: None,
+            history: vec![crate::xmp_lineage::XmpHistoryEvent {
+                action: Some("converted".into()),
+                parameters: Some("from image/jpeg to image/dng".into()),
+            }],
+        };
+        let c = classify_digital_source_with_evidence(&input, Some(&lineage));
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
     }
 
     #[test]

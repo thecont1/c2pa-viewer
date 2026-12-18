@@ -19,6 +19,7 @@ import { readWithTrustProfiles, trustListsMeta, signerTrustLabel, trustPresentat
 import { conformingProduct, extractRevocation, extractBoundedTimes } from './conformance.js';
 import { extractSoftBindings } from './soft-bindings.js';
 import { baseAssertionLabel, displayAssertionLabel } from './assertion-labels.js';
+import { extractXmpLineage } from './xmp-lineage.js';
 
 export function bytesToBase64(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -714,7 +715,7 @@ function resolveActionTemplate(assertionData, action) {
 // Exported for regression harnesses: the completeness merge and the AI
 // answer logic are behavioral contracts, and pure projection functions are
 // the only honest seam to test them without a wasm engine.
-export function extractManifestData(store) {
+export function extractManifestData(store, evidence = {}) {
     const manifest = activeManifest(store);
     if (!manifest) return null;
 
@@ -810,7 +811,7 @@ export function extractManifestData(store) {
 
     if (!result.actions_completeness) result.actions_completeness = null;
 
-    const classified = classifyDigitalSource(result);
+    const classified = classifyDigitalSource(result, evidence);
     result.digital_source_type = classified.digital_source_type;
     result.inferred_hints = classified.inferred_hints;
     result.ai_disclosure = extractAiDisclosure(store, result);
@@ -975,7 +976,8 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
             return { result: empty, validation, manifestLabel, crjson };
         }
 
-        const c2paData = extractManifestData(store);
+        const xmpLineage = await extractXmpLineage(bytes);
+        const c2paData = extractManifestData(store, { xmp_lineage: xmpLineage });
         if (!c2paData) {
             const empty = emptyC2paResult();
             if (anchors) empty.trust = trustInfo;
@@ -1007,7 +1009,7 @@ export async function readC2paAsset({ bytes, mime, engine, settings = null, trus
         c2paData.soft_bindings = extractSoftBindings(c2paData, anchors && anchors.softbinding, manifestLabel);
 
         const result = {
-            provenance: formatProvenanceForWeb(c2paData),
+            provenance: formatProvenanceForWeb(c2paData, validation),
             c2pa_data: c2paData,
             author_info: c2paData.author_info,
             thumbnails,
@@ -1063,9 +1065,21 @@ export function isVerifiedState(validationState) {
     return validationState === 'Valid' || validationState === 'Trusted';
 }
 
-export function verificationLabel(validationState) {
+function isAssetBindingFailureCode(code) {
+    if (!code || !code.startsWith('assertion.')) return false;
+    const parts = code.slice('assertion.'.length).split('.');
+    return parts.length > 1 && parts[0].endsWith('Hash');
+}
+
+export function verificationLabel(validationState, validation = null) {
     if (validationState === 'Valid' || validationState === 'Trusted') return 'Signature Valid';
-    if (validationState === 'Invalid') return 'Signature Invalid';
+    if (validationState === 'Invalid') {
+        const failureCodes = validationCodeList(validation && validation.results && validation.results.failure);
+        if (failureCodes.some((code) => code.startsWith('claimSignature.'))) return 'Signature Invalid';
+        if (failureCodes.some(isAssetBindingFailureCode)) return 'Asset Binding Failed';
+        if (failureCodes.includes('signingCredential.untrusted')) return 'Signer Not Trusted';
+        return failureCodes.length ? 'Validation Failed' : 'Signature Invalid';
+    }
     return 'Not Verified';
 }
 
@@ -1115,7 +1129,7 @@ function asPeople(value) {
     return [];
 }
 
-export function formatProvenanceForWeb(c2paData) {
+export function formatProvenanceForWeb(c2paData, validation = null) {
     const provenance = [];
     if (!c2paData) return provenance;
 
@@ -1203,7 +1217,7 @@ export function formatProvenanceForWeb(c2paData) {
 
     provenance.push({
         name: 'Verification',
-        verification: verificationLabel(c2paData.validation_state)
+        verification: verificationLabel(c2paData.validation_state, validation)
     });
 
     return provenance;

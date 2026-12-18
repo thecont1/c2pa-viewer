@@ -540,6 +540,33 @@ const xRows = deepChain.filter((n) => n.label === 'X');
 check('deeply-then-shallowly reached node still expands', yRows.length === 1);
 check('re-expanded node rows exactly once', xRows.length === 1);
 
+function provenanceVerificationLabel(state, failureCodes, includeValidation = true) {
+    const validation = includeValidation
+        ? { results: { failure: failureCodes.map((code) => ({ code })) } }
+        : null;
+    const out = formatProvenanceForWeb({
+        basic_info: {},
+        signature_info: {},
+        validation_state: state,
+        actions: [],
+        actions_completeness: null,
+    }, validation);
+    return out[out.length - 1] && out[out.length - 1].verification;
+}
+
+check('invalid without detail keeps the legacy signature-invalid fallback',
+    provenanceVerificationLabel('Invalid', [], false) === 'Signature Invalid');
+check('claim-signature failure remains signature invalid',
+    provenanceVerificationLabel('Invalid', ['claimSignature.mismatch']) === 'Signature Invalid');
+check('asset-binding failure is not mislabeled as a signature failure',
+    provenanceVerificationLabel('Invalid', ['assertion.dataHash.mismatch']) === 'Asset Binding Failed');
+check('asset-binding family recognition is not dataHash-only',
+    provenanceVerificationLabel('Invalid', ['assertion.bmffHash.mismatch']) === 'Asset Binding Failed');
+check('signer trust failure is distinguished from signature cryptography',
+    provenanceVerificationLabel('Invalid', ['signingCredential.untrusted']) === 'Signer Not Trusted');
+check('other validation failure remains honestly generic',
+    provenanceVerificationLabel('Invalid', ['assertion.hashedURI.mismatch']) === 'Validation Failed');
+
 if (failed) {
     console.error(`${failed} failed`);
     process.exit(1);

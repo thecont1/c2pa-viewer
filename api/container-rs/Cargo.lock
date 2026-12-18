@@ -572,6 +572,7 @@ dependencies = [
  "futures",
  "http-body-util",
  "image",
+ "quick-xml",
  "regex",
  "serde",
  "serde_json",

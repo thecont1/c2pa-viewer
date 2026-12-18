@@ -3,11 +3,14 @@
 // Headline classification is signed evidence only, in this order:
 //   1. digitalSourceType on c2pa.created / c2pa.opened  -> basis signed_action
 //   2. digitalSourceType on IPTC / CreativeWork metadata -> basis signed_metadata
-//   3. an ingredient that declares a source type, or a camera-raw
-//      PARENT ingredient (DNG/RAW in a parentOf relationship — the asset
-//      is then a derived rendition of camera-captured raw data)  -> basis ingredient
-//      componentOf/inputTo ingredients never set the headline: one input of
-//      several cannot vouch for the whole.
+//   3. an ingredient that declares a source type, or a camera-native raw
+//      PARENT ingredient (RAF/CR2/NEF/etc in a parentOf relationship — the
+//      asset is then a derived rendition of camera-captured raw data)
+//      -> basis ingredient. DNG is deliberately NOT sufficient by itself:
+//      it can hold camera raw or a JPEG conversion. A DNG parent contributes
+//      only when asset-bound XMP lineage says the DNG was converted from a
+//      camera-native raw format. componentOf/inputTo ingredients never set
+//      the headline: one input of several cannot vouch for the whole.
 //   4. otherwise                                         -> "Not declared" / basis none
 //
 // Keyword scans never set the headline. They land in inferred_hints with
@@ -112,18 +115,87 @@ function actionListFrom(c2paData) {
     return [];
 }
 
-// Camera-raw detection is deliberately narrow: the format or filename marks
-// a raw container (DNG/RAW), nothing else. JPEG/PNG/TIFF say nothing about
-// capture and stay banned from the headline. A raw ingredient asserts camera
-// lineage only in a parentOf relationship — the asset is then a rendition of
-// that parent. componentOf/inputTo ingredients are one input among several
-// and can never vouch for the whole asset. Pre-v2 ingredients carry no
-// relationship field; absent reads as parentOf, the legacy default.
-function isCameraRawContainer(ingredient) {
-    const fmt = String((ingredient && ingredient.format) || '').toLowerCase();
-    const title = String((ingredient && ingredient.title) || '').toLowerCase();
-    const rawMime = fmt.startsWith('image/') && (fmt.includes('dng') || fmt.includes('raw'));
-    return rawMime || title.endsWith('.dng') || title.endsWith('.raw');
+// Camera-native proprietary raw formats. `.raw` is deliberately absent: it
+// is a generic container extension, not a camera format. `.dng` is absent for
+// the same reason at the container layer — Adobe DNG may hold camera raw,
+// converted raw, or linear/rendered data.
+const CAMERA_NATIVE_RAW_EXTENSIONS = new Set([
+    '3fr', 'arw', 'cr2', 'cr3', 'crw', 'dcr', 'erf', 'fff', 'iiq',
+    'k25', 'kdc', 'mef', 'mos', 'mrw', 'nef', 'nrw', 'orf', 'pef',
+    'raf', 'rw2', 'rwl', 'sr2', 'srf', 'srw', 'x3f',
+]);
+const CAMERA_RAW_BRANDS = new Set([
+    'canon', 'epson', 'fuji', 'fujifilm', 'hasselblad', 'kodak', 'leica',
+    'mamiya', 'minolta', 'nikon', 'olympus', 'panasonic', 'pentax',
+    'phaseone', 'samsung', 'sigma', 'sony',
+]);
+
+function metadataTokens(value) {
+    return String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function isCameraNativeRawValue(value) {
+    const lower = String(value || '').trim().toLowerCase().split(';', 1)[0];
+    if (!lower) return false;
+    let subject = lower;
+    if (lower.includes('/')) {
+        if (!lower.startsWith('image/')) return false;
+        subject = lower.slice('image/'.length);
+    }
+    if (subject.includes('dng')) return false;
+    const tokens = metadataTokens(subject);
+    if (tokens.some((token) => CAMERA_NATIVE_RAW_EXTENSIONS.has(token))) return true;
+    return tokens.includes('raw') && tokens.some((token) => CAMERA_RAW_BRANDS.has(token));
+}
+
+function hasCameraNativeRawExtension(filename) {
+    const clean = String(filename || '').toLowerCase().split(/[?#]/, 1)[0];
+    const match = clean.match(/\.([a-z0-9]{2,4})$/);
+    return !!match && CAMERA_NATIVE_RAW_EXTENSIONS.has(match[1]);
+}
+
+function isCameraNativeRawReference({ format = null, title = null } = {}) {
+    return isCameraNativeRawValue(format) || hasCameraNativeRawExtension(title);
+}
+
+function isDngReference({ format = null, title = null } = {}) {
+    const fmt = String(format || '').trim().toLowerCase().split(';', 1)[0];
+    if (fmt) {
+        const subject = fmt.includes('/') && fmt.startsWith('image/') ? fmt.slice('image/'.length) : fmt;
+        if (metadataTokens(subject).includes('dng')) return true;
+    }
+    return String(title || '').toLowerCase().split(/[?#]/, 1)[0].endsWith('.dng');
+}
+
+function conversionEndpoints(parameters) {
+    const match = String(parameters || '').match(/(?:converted\s+)?from\s+([^\s,;]+)\s+to\s+([^\s,;]+)/i);
+    return match ? { from: match[1], to: match[2] } : null;
+}
+
+function xmpSupportsCameraRawLineage(xmpLineage) {
+    if (!xmpLineage || typeof xmpLineage !== 'object') return false;
+    if (hasCameraNativeRawExtension(xmpLineage.preserved_file_name)) return true;
+    for (const event of xmpLineage.history || []) {
+        const action = String((event && event.action) || '').toLowerCase();
+        if (action && action !== 'converted') continue;
+        const endpoints = conversionEndpoints(event && event.parameters);
+        if (!endpoints) continue;
+        if (isCameraNativeRawValue(endpoints.from) && isDngReference({ format: endpoints.to })) return true;
+    }
+    return false;
+}
+
+// A raw ingredient asserts camera lineage only in a parentOf relationship —
+// the asset is then a rendition of that parent. componentOf/inputTo
+// ingredients are one input among several and can never vouch for the whole
+// asset. Pre-v2 ingredients carry no relationship field; absent reads as
+// parentOf, the legacy default. Camera-native proprietary raw is sufficient
+// ingredient evidence. DNG is ambiguous and needs corroborating asset-bound
+// XMP lineage; generic `.raw` is never sufficient by itself.
+function isCameraRawContainer(ingredient, evidence = {}) {
+    if (isCameraNativeRawReference(ingredient || {})) return true;
+    if (!isDngReference(ingredient || {})) return false;
+    return xmpSupportsCameraRawLineage(evidence.xmp_lineage || evidence.xmpLineage);
 }
 
 function isParentRelationship(ingredient) {
@@ -218,7 +290,7 @@ function heuristicHint(c2paData, actions) {
     return null;
 }
 
-export function classifyDigitalSource(c2paData) {
+export function classifyDigitalSource(c2paData, evidence = {}) {
     if (!c2paData || typeof c2paData !== 'object') {
         return { digital_source_type: { ...NOT_DECLARED }, inferred_hints: [] };
     }
@@ -260,7 +332,7 @@ export function classifyDigitalSource(c2paData) {
 
     if (!headline) {
         for (const ingredient of c2paData.ingredients || []) {
-            if (!isParentRelationship(ingredient) || !isCameraRawContainer(ingredient)) continue;
+            if (!isParentRelationship(ingredient) || !isCameraRawContainer(ingredient, evidence)) continue;
             // digitalCapture is the IPTC capture type for camera-origin
             // content; the (RAW) suffix on the label keeps the evidence grade
             // visible. basis "ingredient" discloses that this is signed

@@ -5,6 +5,8 @@
 
 import { classifyDigitalSource } from '../packages/core/src/dst.js';
 import { detectFormat } from '../packages/core/src/detect.js';
+import { extractXmpLineage } from '../packages/core/src/xmp-lineage.js';
+import { readFile } from 'node:fs/promises';
 
 let failed = 0;
 function check(name, cond) {
@@ -65,9 +67,9 @@ const dng = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng' }],
 });
-check('dng parent ingredient is camera raw', dng.digital_source_type.basis === 'ingredient'
-    && dng.digital_source_type.code === 'digitalCapture'
-    && dng.digital_source_type.label === 'Digital Camera (RAW)');
+check('dng parent ingredient alone is not camera raw', dng.digital_source_type.basis === 'none'
+    && dng.digital_source_type.code === null
+    && dng.digital_source_type.label === 'Not declared');
 
 const dngComponent = classifyDigitalSource({
     assertions: [],
@@ -79,13 +81,46 @@ const dngParent = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
 });
-check('dng explicit parentOf ingredient is camera raw', dngParent.digital_source_type.basis === 'ingredient' && dngParent.digital_source_type.label === 'Digital Camera (RAW)');
+check('dng explicit parentOf ingredient alone is not camera raw', dngParent.digital_source_type.basis === 'none' && dngParent.digital_source_type.label === 'Not declared');
 
 const rawExt = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'application/octet-stream', title: 'frame.raw', relationship: 'parentOf' }],
 });
-check('.raw title with opaque format is camera raw', rawExt.digital_source_type.basis === 'ingredient' && rawExt.digital_source_type.label === 'Digital Camera (RAW)');
+check('generic .raw title with opaque format is not camera raw', rawExt.digital_source_type.basis === 'none' && rawExt.digital_source_type.label === 'Not declared');
+
+const rafBareFormat = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'raf', relationship: 'parentOf' }],
+});
+check('bare raf parent ingredient is camera raw', rafBareFormat.digital_source_type.basis === 'ingredient' && rafBareFormat.digital_source_type.label === 'Digital Camera (RAW)');
+
+const rafTitle = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'application/octet-stream', title: 'DSCF0001.RAF', relationship: 'parentOf' }],
+});
+check('raf filename parent ingredient is camera raw', rafTitle.digital_source_type.basis === 'ingredient' && rafTitle.digital_source_type.label === 'Digital Camera (RAW)');
+
+const dngRawLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [{ action: 'converted', parameters: 'from image/x-fuji-raw to image/dng' }],
+    },
+});
+check('dng parent with camera-native raw conversion lineage is camera raw', dngRawLineage.digital_source_type.basis === 'ingredient' && dngRawLineage.digital_source_type.label === 'Digital Camera (RAW)');
+
+const dngJpegLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    xmp_lineage: {
+        history: [{ action: 'converted', parameters: 'from image/jpeg to image/dng' }],
+    },
+});
+check('dng parent with jpeg conversion lineage is not camera raw', dngJpegLineage.digital_source_type.basis === 'none' && dngJpegLineage.digital_source_type.label === 'Not declared');
 
 const jpegParent = classifyDigitalSource({
     assertions: [],
@@ -293,6 +328,11 @@ check('unusable flat source type does not hide a namespaced declaration', nullFl
     });
     check('raw selection keeps v2 precedence', both.digital_source_type.code === 'trainedAlgorithmicMedia');
 }
+
+const dscfXmpLineage = await extractXmpLineage(new Uint8Array(await readFile(new URL('../fixtures/DSCF9243.jpg', import.meta.url))));
+check('real Lightroom XMP exposes camera-native raw conversion lineage',
+    dscfXmpLineage?.preserved_file_name === 'DSCF9243.RAF'
+    && (dscfXmpLineage.history || []).some((event) => event.parameters === 'from image/x-fuji-raw to image/dng'));
 
 if (failed) {
     console.error(`${failed} failed`);
