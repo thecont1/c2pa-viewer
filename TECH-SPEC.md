@@ -256,6 +256,16 @@ job cost, so a conditional charge cannot be pre-computed at submission;
 the consumer emits a structured `durability_detection` log per job for
 cost attribution instead.
 
+**Viewer presentation.** The verifier UI preserves the same separation for
+people rather than collapsing durability into the signature verdict. A signed
+asset with no soft-binding declaration is labelled **Embedded metadata only**
+with an explicit strip-warning; a declared watermark in the browser/sync lane
+is **Watermark declared, unchecked** because declaration is not pixel
+evidence; container-backed results distinguish exact matches, partial cover,
+mismatch, absence, and incomplete checks in plain language. These states never
+upgrade or downgrade cryptographic validity — they answer the orthogonal
+question "would this credential survive metadata stripping?"
+
 ### Soft Binding resolution and stripped-manifest recovery
 
 Phase 6 builds the recovery half of the durability story. The threat model:
@@ -451,17 +461,48 @@ platform bindings faked in memory:
 4. negative controls: an unwatermarked unsigned image yields no candidates
    at all, and an unknown watermark grades honest `unresolved`.
 
+### Validation semantics in the provenance row
+
+The verdict enum remains strict: an asset whose signed hash no longer matches
+is `invalid` for that asset. But the trailing provenance row must not flatten
+every invalid verdict into "Signature Invalid". A tampered asset often still
+has a cryptographically valid claim signature; what failed is the binding
+between that claim and the bytes in hand. Both lanes therefore classify the
+presentation row from the validation codes: claim-signature failures remain
+`Signature Invalid`, hash-binding failures (`assertion.dataHash.*`,
+`assertion.bmffHash.*`, and family equivalents) render `Asset Binding Failed`,
+isolated signer-trust failures render `Signer Not Trusted`, and other failures
+render the honest generic `Validation Failed`. This mirrors the reasoning
+contract already exposed in `verdict_explanation`; it does not relax the
+verdict itself.
+
 ### Digital Source Type Detection
 Headline classification uses signed evidence only, in strict precedence:
 1. `digitalSourceType` on `c2pa.created`/`c2pa.opened` actions → basis `signed_action`
 2. `digitalSourceType` in signed IPTC/CreativeWork metadata → basis `signed_metadata`
 3. Ingredient chain → basis `ingredient`: a declared source type on an
-   ingredient, or a camera-raw (DNG/RAW) **parent** ingredient — a `parentOf`
+   ingredient, or a camera-native proprietary raw **parent** ingredient —
+   RAF, CR2/CR3/CRW, NEF/NRW, ARW/SR2/SRF, ORF, RW2, PEF, SRW, X3F and the
+   other enumerated camera formats in `packages/core/src/dst.js`. A `parentOf`
    relationship means the asset is a derived rendition of camera-captured raw,
    reported as "Digital Camera (RAW)". `componentOf`/`inputTo` ingredients are
    one input among several and never vouch for the whole; JPEG/PNG/TIFF carry
    no camera semantics and stay excluded either way.
-4. Otherwise "Not declared" (basis `none`) — never infer camera origin.
+
+   Adobe DNG and generic `.raw` are intentionally NOT sufficient evidence by
+   themselves. DNG is a container: it can hold camera-native CFA data, but
+   Lightroom can also convert a rendered JPEG into a linear/rendered DNG, so
+   `image/x-adobe-dng` alone proves only what the signer opened, not how the
+   photograph originated. Generic `.raw` has the same ambiguity. A DNG parent
+   may still support the raw inference when asset-bound XMP lineage supplies
+   the missing conversion evidence — for example `xmpMM:History` recording
+   `from image/x-fuji-raw to image/dng`, or a camera-native raw
+   `xmpMM:PreservedFileName`. Lineage in the opposite direction
+   (`from image/jpeg to image/dng`) correctly yields no camera-raw inference.
+   This evidence is narrow and internal to classification; XMP is not
+   projected as a general metadata surface.
+4. Otherwise "Not declared" (basis `none`) — never infer camera origin from
+   ordinary unsigned EXIF camera metadata.
 
 A `digitalSourceType` on a non-origin edit action cannot classify the asset's
 origin, but it is signed evidence about that transformation. Generative-AI
