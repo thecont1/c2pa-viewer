@@ -47,7 +47,9 @@ fn bits(len: usize, seed: u64) -> String {
 }
 
 fn bit_errors(a: &str, b: &str) -> usize {
-    a.chars().zip(b.chars()).filter(|(x, y)| x != y).count()
+    // zip stops at the shorter input — a 61-bit expectation decoding as a
+    // 40-bit frame must count the 21 missing bits as errors, not zero.
+    a.chars().zip(b.chars()).filter(|(x, y)| x != y).count() + a.len().abs_diff(b.len())
 }
 
 fn peak_rss_kb() -> u64 {
@@ -129,7 +131,11 @@ fn main() {
             let input = image::open(&image_path).expect("open input");
             match tm.decode(input) {
                 Ok(bits) => println!("FALSE-POSITIVE-CANDIDATE decoded bits: {bits}"),
-                Err(e) => println!("clean rejection (correct): {e}"),
+                Err(trustmark::Error::CorruptWatermark) => println!("clean rejection (correct): watermark is corrupt or missing"),
+                Err(e) => {
+                    println!("OPERATIONAL-ERROR — probe did not complete, not a clean rejection: {e}");
+                    std::process::exit(1);
+                }
             }
         }
         "robust" => {
@@ -234,7 +240,17 @@ fn main() {
                 let r = tm.decode(input.clone());
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
                 if i > 0 { latencies.push(ms); }
-                if i == 0 { println!("  first decode outcome: {}", if r.is_ok() { "FALSE POSITIVE" } else { "rejected" }); }
+                if i == 0 {
+                    let outcome = match &r {
+                        Ok(_) => "FALSE POSITIVE",
+                        Err(trustmark::Error::CorruptWatermark) => "rejected (completed negative)",
+                        Err(e) => {
+                            println!("  first decode outcome: OPERATIONAL-ERROR — not a rejection measurement: {e}");
+                            std::process::exit(1);
+                        }
+                    };
+                    println!("  first decode outcome: {outcome}");
+                }
             }
             latencies.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let pct = |p: f64| latencies[((latencies.len() as f64 - 1.0) * p) as usize];
@@ -259,6 +275,7 @@ fn main() {
             let mut total_decode_ms = 0.0f64;
             let mut decode_count = 0usize;
             let mut false_positives = Vec::new();
+            let mut operational_errors: Vec<String> = Vec::new();
 
             for v in variants {
                 let tm = Trustmark::new("./models", v, ver).expect("variant load");
@@ -274,8 +291,20 @@ fn main() {
                     lat.push(ms);
                     total_decode_ms += ms;
                     decode_count += 1;
-                    if let Ok(bits_out) = r {
-                        false_positives.push(format!("{} {} bits={}", f.display(), fmt_variant(v), &bits_out[..16.min(bits_out.len())]));
+                    match r {
+                        Ok(bits_out) => {
+                            false_positives.push(format!("{} {} bits={}", f.display(), fmt_variant(v), &bits_out[..16.min(bits_out.len())]));
+                        }
+                        // CorruptWatermark is the decoder's completed negative —
+                        // the only outcome that counts as a clean probe. Every
+                        // other error is operational (inference failure,
+                        // poisoned session): the probe never completed, and
+                        // counting it as clean would let a broken decoder
+                        // report a perfect false-positive rate.
+                        Err(trustmark::Error::CorruptWatermark) => {}
+                        Err(e) => {
+                            operational_errors.push(format!("{} {}: {e}", f.display(), fmt_variant(v)));
+                        }
                     }
                 }
                 lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -328,6 +357,8 @@ fn main() {
             report.insert("per_variant".into(), serde_json::Value::Object(results));
             report.insert("false_positives".into(), false_positives.clone().into());
             report.insert("false_positive_count".into(), false_positives.len().into());
+            report.insert("operational_errors".into(), operational_errors.clone().into());
+            report.insert("operational_error_count".into(), operational_errors.len().into());
             report.insert("positive_control".into(), {
                 let mut pc = serde_json::Map::new();
                 pc.insert("attempted".into(), attempted.into());
@@ -336,6 +367,13 @@ fn main() {
             });
             report.insert("peak_rss_mb".into(), (peak_rss_kb() as f64 / 1048576.0).round().into());
             println!("{}", serde_json::to_string_pretty(&serde_json::Value::Object(report)).unwrap());
+            if !operational_errors.is_empty() {
+                eprintln!(
+                    "GATE-FAIL: {} operational decode error(s) — the false-positive count is not meaningful",
+                    operational_errors.len()
+                );
+                std::process::exit(1);
+            }
         }
         "encode" => {
             // encode <image> <out.png> <bits-or-len> — writes a watermarked PNG.
