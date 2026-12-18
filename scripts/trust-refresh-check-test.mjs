@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 import { buildRefreshReport, validateTrustMeta } from './check-trust-refresh.mjs';
+import { cplProducts, sbAlgorithms } from './trust-distill.mjs';
 
 let failures = 0;
 function check(name, pass, detail = '') {
@@ -28,15 +29,35 @@ function writeFakeTrust(dir) {
         'C2PA-TSA-TRUST-LIST.pem': fakePem(1),
         'ITL-anchors.pem': fakePem(3),
         'store.cfg': 'test-config\n',
-        'conforming-products-list.json': JSON.stringify([{ id: 1 }, { id: 2 }]),
-        'softbinding-algorithm-list.json': JSON.stringify([{ alg: 'a' }, { alg: 'b' }, { alg: 'c' }]),
+        // The CPL/SB sources are shaped like the real upstream records so the
+        // honest distillation is non-trivial; the distilled files are written
+        // by running the actual shared transforms, exactly as the refresh does.
+        'conforming-products-list.json': JSON.stringify([
+            {
+                status: 'conformant',
+                product: {
+                    productType: 'generatorProduct',
+                    DN: { CN: 'Example Gen', O: 'Example Org' },
+                    assurance: { maxAssuranceLevel: 2 },
+                },
+                dates: { conformance: '2025-01-01' },
+            },
+            { id: 2 },
+        ]),
+        'softbinding-algorithm-list.json': JSON.stringify([
+            { alg: 'a', identifier: 1, type: 'watermark', decodedMediaTypes: [] },
+            { alg: 'b', identifier: 2, type: 'fingerprint', decodedMediaTypes: [] },
+            { alg: 'c', identifier: 3, type: 'watermark', decodedMediaTypes: [] },
+        ]),
     };
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
 
     const cplSha = sha256(files['conforming-products-list.json']);
     const sbSha = sha256(files['softbinding-algorithm-list.json']);
-    writeFileSync(join(dir, 'conforming-products.json'), JSON.stringify({ source_sha256: cplSha, products: { example: {} } }));
-    writeFileSync(join(dir, 'softbinding-algorithms.json'), JSON.stringify({ source_sha256: sbSha, algorithms: { a: {}, b: {}, c: {} } }));
+    const honestProducts = cplProducts(JSON.parse(files['conforming-products-list.json']));
+    const honestAlgorithms = sbAlgorithms(JSON.parse(files['softbinding-algorithm-list.json']));
+    writeFileSync(join(dir, 'conforming-products.json'), JSON.stringify({ source_sha256: cplSha, products: honestProducts }));
+    writeFileSync(join(dir, 'softbinding-algorithms.json'), JSON.stringify({ source_sha256: sbSha, algorithms: honestAlgorithms }));
 
     const meta = {
         fetched_at: '2026-01-01T00:00:00.000Z',
@@ -101,7 +122,46 @@ try {
     check('distilled lookup/source hash mismatch is rejected',
         badDistilledErrors.some((e) => e.includes('softbinding-algorithms.json source_sha256')),
         badDistilledErrors.join('; '));
-    writeFileSync(join(dir, 'softbinding-algorithms.json'), JSON.stringify({ source_sha256: meta.lists.softbinding.sha256, algorithms: { a: {}, b: {}, c: {} } }));
+    writeFileSync(join(dir, 'softbinding-algorithms.json'), JSON.stringify({
+        source_sha256: meta.lists.softbinding.sha256,
+        algorithms: sbAlgorithms(JSON.parse(readFileSync(join(dir, 'softbinding-algorithm-list.json'), 'utf8'))),
+    }));
+
+    // — distilled-content validation: hash and count intact, value altered —
+    // Tampering that preserves source_sha256 and every count is invisible to
+    // the shallow checks; the validator must catch it by rebuilding the
+    // projection from the vendored source.
+    const tamperedProducts = cplProducts(JSON.parse(readFileSync(join(dir, 'conforming-products-list.json'), 'utf8')));
+    tamperedProducts['example gen'].assurance_level = 3; // inflated assurance, same key count
+    writeFileSync(join(dir, 'conforming-products.json'), JSON.stringify({
+        source_sha256: meta.lists.cpl.sha256,
+        products: tamperedProducts,
+    }));
+    const tamperedErrors = validateTrustMeta(meta, dir);
+    check('altered distilled value with intact hash and counts is rejected',
+        tamperedErrors.some((e) => e.includes('conforming-products.json content does not match')),
+        tamperedErrors.join('; '));
+
+    const honestCpl = cplProducts(JSON.parse(readFileSync(join(dir, 'conforming-products-list.json'), 'utf8')));
+    writeFileSync(join(dir, 'conforming-products.json'), JSON.stringify({ source_sha256: meta.lists.cpl.sha256, products: honestCpl }));
+
+    const tamperedAlgorithms = sbAlgorithms(JSON.parse(readFileSync(join(dir, 'softbinding-algorithm-list.json'), 'utf8')));
+    tamperedAlgorithms.a.type = 'fingerprint'; // retyped algorithm, same key count
+    writeFileSync(join(dir, 'softbinding-algorithms.json'), JSON.stringify({
+        source_sha256: meta.lists.softbinding.sha256,
+        algorithms: tamperedAlgorithms,
+    }));
+    const tamperedSbErrors = validateTrustMeta(meta, dir);
+    check('altered softbinding projection with intact hash and counts is rejected',
+        tamperedSbErrors.some((e) => e.includes('softbinding-algorithms.json content does not match')),
+        tamperedSbErrors.join('; '));
+
+    const honestSb = sbAlgorithms(JSON.parse(readFileSync(join(dir, 'softbinding-algorithm-list.json'), 'utf8')));
+    writeFileSync(join(dir, 'softbinding-algorithms.json'), JSON.stringify({ source_sha256: meta.lists.softbinding.sha256, algorithms: honestSb }));
+
+    const restoredErrors = validateTrustMeta(meta, dir);
+    check('restored honest distillation validates clean again',
+        restoredErrors.length === 0, restoredErrors.join('; '));
 
     const before = structuredClone(meta);
     before.lists.c2pa.sha256 = '1'.repeat(64);

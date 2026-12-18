@@ -21,6 +21,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { cplProducts, sbAlgorithms } from './trust-distill.mjs';
 
 export const TRUST_LIST_SPECS = [
     {
@@ -61,6 +62,7 @@ export const TRUST_LIST_SPECS = [
         countKind: 'json-array',
         distilledFile: 'conforming-products.json',
         distilledProductCountKey: 'conformant_generator_products',
+        distilledKind: 'cpl',
     },
     {
         key: 'softbinding',
@@ -70,6 +72,7 @@ export const TRUST_LIST_SPECS = [
         countLabel: 'algorithms',
         countKind: 'json-array',
         distilledFile: 'softbinding-algorithms.json',
+        distilledKind: 'softbinding',
     },
 ];
 
@@ -163,6 +166,20 @@ export function validateTrustMeta(meta, trustDir) {
                         errors.push(`${spec.key}: meta ${spec.distilledProductCountKey} ${entry[spec.distilledProductCountKey]} does not match distilled product count ${productCount}`);
                     }
                 }
+                // Hash and count agreement is not enough: the distilled lookup
+                // is what verifiers actually read, so its projected content
+                // must be what the vendored source produces. Rebuild the
+                // projection with the shared transform and compare — an
+                // altered value with an intact hash and count is tampering or
+                // corruption, not a refresh.
+                if (spec.distilledKind && distilled.source_sha256 === actualSha256) {
+                    const records = JSON.parse(bytes.toString('utf8'));
+                    const rebuilt = spec.distilledKind === 'cpl' ? cplProducts(records) : sbAlgorithms(records);
+                    const committed = spec.distilledKind === 'cpl' ? distilled.products : distilled.algorithms;
+                    if (!deepEqualCanonical(rebuilt, committed)) {
+                        errors.push(`${spec.key}: ${spec.distilledFile} content does not match the projection of its vendored source — the lookup is not an honest distillation`);
+                    }
+                }
             } catch (e) {
                 errors.push(`${spec.key}: cannot validate ${spec.distilledFile}: ${e && e.message ? e.message : e}`);
             }
@@ -170,6 +187,22 @@ export function validateTrustMeta(meta, trustDir) {
     }
 
     return errors;
+}
+
+// Order-insensitive deep equality for the distilled lookups: objects compare
+// by key set and per-key values, arrays in order. JSON values only — the
+// distilled files are JSON by construction.
+function deepEqualCanonical(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        return a.every((v, i) => deepEqualCanonical(v, b[i]));
+    }
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqualCanonical(a[k], b[k]));
 }
 
 function display(value) {

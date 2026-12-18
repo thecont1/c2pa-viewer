@@ -45,6 +45,8 @@ const CPL_URL = 'https://raw.githubusercontent.com/c2pa-org/conformance-public/m
 const SB_LIST_URL = 'https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json';
 const GH_COMMITS_BASE = 'https://api.github.com/repos/c2pa-org/conformance-public/commits?per_page=1';
 
+import { cplProducts, sbAlgorithms } from './trust-distill.mjs';
+
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const certCount = (text) => (text.match(/-----BEGIN CERTIFICATE-----/g) || []).length;
 
@@ -135,81 +137,22 @@ writeFileSync(join(TRUST_DIR, 'ITL-anchors.pem'), itlPem);
 writeFileSync(join(TRUST_DIR, 'store.cfg'), storeCfg);
 writeFileSync(join(TRUST_DIR, 'conforming-products-list.json'), cplText);
 
-// Distill the full CPL into the compact lookup the verifiers bundle.
-function cplIndex(records) {
-    const groups = new Map();
-    for (const record of Array.isArray(records) ? records : []) {
-        const product = record && record.product;
-        if (!product || product.productType !== 'generatorProduct') continue;
-        if (record.status !== 'conformant') continue;
-        const dn = product.DN || {};
-        const cn = typeof dn.CN === 'string' ? dn.CN.trim() : '';
-        if (!cn) continue;
-        const entry = {
-            name: cn,
-            organization: typeof dn.O === 'string' && dn.O.trim() ? dn.O.trim() : null,
-            assurance_level: product.assurance && typeof product.assurance.maxAssuranceLevel === 'number'
-                ? product.assurance.maxAssuranceLevel
-                : null,
-            conformance_date: record.dates && typeof record.dates.conformance === 'string' ? record.dates.conformance : null,
-        };
-        const key = cn.toLowerCase();
-        const existing = groups.get(key);
-        if (!existing) {
-            groups.set(key, { best: entry, count: 1 });
-            continue;
-        }
-        existing.count += 1;
-        const cur = existing.best;
-        const betterAssurance = (entry.assurance_level ?? -1) > (cur.assurance_level ?? -1);
-        const tieNewer = entry.assurance_level === cur.assurance_level
-            && String(entry.conformance_date || '') > String(cur.conformance_date || '');
-        if (betterAssurance || tieNewer) existing.best = entry;
-    }
-    const products = {};
-    for (const [key, group] of [...groups.entries()].sort()) {
-        products[key] = {
-            name: group.best.name,
-            organization: group.best.organization,
-            assurance_level: group.best.assurance_level,
-            record_count: group.count,
-        };
-    }
-    return {
-        version: 1,
-        source_sha256: sha256(Buffer.from(cplText, 'utf8')),
-        products,
-    };
-}
-
 const cplRecords = JSON.parse(cplText);
-const index = cplIndex(cplRecords);
+const index = {
+    version: 1,
+    source_sha256: sha256(Buffer.from(cplText, 'utf8')),
+    products: cplProducts(cplRecords),
+};
 writeFileSync(join(TRUST_DIR, 'conforming-products.json'), JSON.stringify(index, null, 2) + '\n');
-
-// Distill the soft binding algorithm list into the compact lookup the
-// verifiers bundle: alg name -> list identity. The full upstream list stays
-// vendored for provenance; resolver discovery is a Phase 6 concern.
-function sbIndex(records) {
-    const algorithms = {};
-    for (const record of Array.isArray(records) ? records : []) {
-        const alg = record && typeof record.alg === 'string' ? record.alg : null;
-        if (!alg) continue;
-        algorithms[alg] = {
-            id: typeof record.identifier === 'number' ? record.identifier : null,
-            type: typeof record.type === 'string' ? record.type : null,
-            media: Array.isArray(record.decodedMediaTypes) ? record.decodedMediaTypes : [],
-        };
-    }
-    return {
-        version: 1,
-        source_sha256: sha256(Buffer.from(sbListText, 'utf8')),
-        algorithms,
-    };
-}
 
 writeFileSync(join(TRUST_DIR, 'softbinding-algorithm-list.json'), sbListText);
 const sbRecords = JSON.parse(sbListText);
-writeFileSync(join(TRUST_DIR, 'softbinding-algorithms.json'), JSON.stringify(sbIndex(sbRecords), null, 2) + '\n');
+const sbDistilled = {
+    version: 1,
+    source_sha256: sha256(Buffer.from(sbListText, 'utf8')),
+    algorithms: sbAlgorithms(sbRecords),
+};
+writeFileSync(join(TRUST_DIR, 'softbinding-algorithms.json'), JSON.stringify(sbDistilled, null, 2) + '\n');
 
 const meta = {
     fetched_at: fetchedAt,
