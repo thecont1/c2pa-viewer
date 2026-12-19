@@ -236,7 +236,7 @@ fn conversion_endpoints(parameters: &str) -> Option<(String, String)> {
 fn is_jpeg_reference(value: &str) -> bool {
     let lower = value.trim().to_lowercase();
     let lower = lower.split(';').next().unwrap_or("").trim();
-    if lower == "image/jpeg" || lower == "image/jpg" {
+    if lower == "image/jpeg" || lower == "image/jpg" || lower == "jpeg" || lower == "jpg" {
         return true;
     }
     let end = lower.find(['?', '#']).unwrap_or(lower.len());
@@ -297,13 +297,10 @@ fn xmp_supports_camera_raw_lineage(lineage: Option<&XmpLineage>) -> bool {
 fn is_camera_raw_container(ingredient: &Value, lineage: Option<&XmpLineage>, asset_binding_validated: bool) -> bool {
     let format = ingredient.get("format").and_then(|v| v.as_str());
     let title = ingredient.get("title").and_then(|v| v.as_str());
-    if is_camera_native_raw_reference(format, title) {
-        return true;
+    if is_dng_reference(format, title) {
+        return asset_binding_validated && xmp_supports_camera_raw_lineage(lineage);
     }
-    if !is_dng_reference(format, title) {
-        return false;
-    }
-    asset_binding_validated && xmp_supports_camera_raw_lineage(lineage)
+    is_camera_native_raw_reference(format, title)
 }
 
 fn is_parent_relationship(ingredient: &Value) -> bool {
@@ -761,6 +758,55 @@ mod tests {
         let c = classify_digital_source_with_evidence(&input, Some(&lineage), true);
         assert_eq!(c.digital_source_type["basis"], "none");
         assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn bare_jpeg_to_dng_history_vetoes_preserved_raw_filename() {
+        let input = json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "a.dng", "relationship": "parentOf"}]
+        });
+        let lineage = XmpLineage {
+            preserved_file_name: Some("DSCF0001.RAF".into()),
+            raw_file_name: None,
+            history: vec![crate::xmp_lineage::XmpHistoryEvent {
+                action: Some("converted".into()),
+                parameters: Some("from JPEG to DNG".into()),
+            }],
+        };
+        let c = classify_digital_source_with_evidence(&input, Some(&lineage), true);
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn dng_format_dominates_raw_filename_without_validated_lineage() {
+        let input = json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "original.RAF", "relationship": "parentOf"}]
+        });
+        let c = classify_digital_source_with_evidence(&input, None, false);
+        assert_eq!(c.digital_source_type["basis"], "none");
+        assert_eq!(c.digital_source_type["label"], "Not declared");
+    }
+
+    #[test]
+    fn raw_titled_dng_still_qualifies_through_validated_raw_lineage() {
+        let input = json!({
+            "assertions": [],
+            "ingredients": [{"format": "image/x-adobe-dng", "title": "original.RAF", "relationship": "parentOf"}]
+        });
+        let lineage = XmpLineage {
+            preserved_file_name: None,
+            raw_file_name: None,
+            history: vec![crate::xmp_lineage::XmpHistoryEvent {
+                action: Some("converted".into()),
+                parameters: Some("from image/x-fuji-raw to image/dng".into()),
+            }],
+        };
+        let c = classify_digital_source_with_evidence(&input, Some(&lineage), true);
+        assert_eq!(c.digital_source_type["basis"], "ingredient");
+        assert_eq!(c.digital_source_type["label"], "Digital Camera (RAW)");
     }
 
     #[test]

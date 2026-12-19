@@ -174,7 +174,7 @@ function conversionEndpoints(parameters) {
 
 function isJpegReference(value) {
     const lower = String(value || '').trim().toLowerCase().split(';', 1)[0];
-    if (lower === 'image/jpeg' || lower === 'image/jpg') return true;
+    if (lower === 'image/jpeg' || lower === 'image/jpg' || lower === 'jpeg' || lower === 'jpg') return true;
     const clean = lower.split(/[?#]/, 1)[0];
     return clean.endsWith('.jpg') || clean.endsWith('.jpeg');
 }
@@ -204,10 +204,11 @@ function xmpSupportsCameraRawLineage(xmpLineage) {
 // ingredient evidence. DNG is ambiguous and needs corroborating asset-bound
 // XMP lineage; generic `.raw` is never sufficient by itself.
 function isCameraRawContainer(ingredient, evidence = {}) {
-    if (isCameraNativeRawReference(ingredient || {})) return true;
-    if (!isDngReference(ingredient || {})) return false;
-    if (evidence.asset_binding_validated !== true) return false;
-    return xmpSupportsCameraRawLineage(evidence.xmp_lineage || evidence.xmpLineage);
+    if (isDngReference(ingredient || {})) {
+        if (evidence.asset_binding_validated !== true) return false;
+        return xmpSupportsCameraRawLineage(evidence.xmp_lineage || evidence.xmpLineage);
+    }
+    return isCameraNativeRawReference(ingredient || {});
 }
 
 function isParentRelationship(ingredient) {

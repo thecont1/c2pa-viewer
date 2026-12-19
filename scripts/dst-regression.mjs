@@ -181,6 +181,41 @@ check('jpeg-to-dng history dominates conflicting raw lineage',
     dngConflictingLineage.digital_source_type.basis === 'none'
     && dngConflictingLineage.digital_source_type.label === 'Not declared');
 
+const dngBareJpegLineageRawName = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [{ action: 'converted', parameters: 'from JPEG to DNG' }],
+    },
+});
+check('bare jpeg-to-dng history vetoes a preserved raw filename',
+    dngBareJpegLineageRawName.digital_source_type.basis === 'none'
+    && dngBareJpegLineageRawName.digital_source_type.label === 'Not declared');
+
+const rawTitledDngWithoutBinding = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'original.RAF', relationship: 'parentOf' }],
+});
+check('dng format dominates a raw filename without validated lineage',
+    rawTitledDngWithoutBinding.digital_source_type.basis === 'none'
+    && rawTitledDngWithoutBinding.digital_source_type.label === 'Not declared');
+
+const rawTitledDngWithLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'original.RAF', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        history: [{ action: 'converted', parameters: 'from image/x-fuji-raw to image/dng' }],
+    },
+});
+check('raw-titled dng still qualifies through validated raw lineage',
+    rawTitledDngWithLineage.digital_source_type.basis === 'ingredient'
+    && rawTitledDngWithLineage.digital_source_type.label === 'Digital Camera (RAW)');
+
 const jpegParent = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/jpeg', title: 'scan.jpg', relationship: 'parentOf' }],

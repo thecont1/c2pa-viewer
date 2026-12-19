@@ -571,9 +571,10 @@ check('mixed signer-trust and validation failures are order-independent',
 check('other validation failure remains honestly generic',
     provenanceVerificationLabel('Invalid', ['assertion.hashedURI.mismatch']) === 'Validation Failed');
 
-const validationWith = (success, failure = []) => ({
+const validationWith = (success, failure = [], informational = []) => ({
     results: {
         success: success.map((code) => ({ code })),
+        informational: informational.map((code) => ({ code })),
         failure: failure.map((code) => ({ code })),
     },
 });
@@ -585,6 +586,8 @@ check('absent hard-binding evidence is not a pass',
     hasValidAssetBinding(validationWith([], [])) === false);
 check('a hard-binding failure dominates a recorded match',
     hasValidAssetBinding(validationWith(['assertion.dataHash.match'], ['assertion.dataHash.mismatch'])) === false);
+check('additional data-hash exclusions exclude XMP lineage evidence',
+    hasValidAssetBinding(validationWith(['assertion.dataHash.match'], [], ['assertion.dataHash.additionalExclusionsPresent'])) === false);
 
 if (failed) {
     console.error(`${failed} failed`);

@@ -500,12 +500,16 @@ Headline classification uses signed evidence only, in strict precedence:
    the missing conversion evidence — for example `xmpMM:History` recording
    `from image/x-fuji-raw to image/dng`, or a camera-native raw
    `xmpMM:PreservedFileName`. XMP is consulted only after the active
-   manifest's hard asset binding validates: unsigned or post-signature
-   metadata cannot vouch for the signed bytes. A preserved camera-native raw
-   filename remains eligible when no contradictory conversion history exists,
-   but explicit `from image/jpeg to image/dng` lineage vetoes it and correctly
-   yields no camera-raw inference. This evidence is narrow and internal to
-   classification; XMP is not projected as a general metadata surface.
+   manifest's hard asset binding validates without additional data-hash
+   exclusions: unsigned, excluded, or post-signature metadata cannot vouch
+   for the signed bytes. When ingredient format/title evidence conflicts, a
+   DNG indication is treated as an ambiguous DNG rather than as camera-native
+   raw. A preserved camera-native raw filename remains eligible when no
+   contradictory conversion history exists, but explicit JPEG-to-DNG lineage —
+   whether expressed as a MIME type, filename, or bare JPEG/JPG token — vetoes
+   it and correctly yields no camera-raw inference. This evidence is narrow
+   and internal to classification; XMP is not projected as a general metadata
+   surface.
 4. Otherwise "Not declared" (basis `none`) — never infer camera origin from
    ordinary unsigned EXIF camera metadata.
 

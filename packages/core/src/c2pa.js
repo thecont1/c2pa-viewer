@@ -1087,8 +1087,10 @@ function isAssetBindingSuccessCode(code) {
 export function hasValidAssetBinding(validation) {
     const results = validation && validation.results;
     const successCodes = validationCodeList(results && results.success);
+    const informationalCodes = validationCodeList(results && results.informational);
     const failureCodes = validationCodeList(results && results.failure);
     return successCodes.some(isAssetBindingSuccessCode)
+        && !informationalCodes.includes('assertion.dataHash.additionalExclusionsPresent')
         && !failureCodes.some(isAssetBindingFailureCode);
 }
 

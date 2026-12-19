@@ -1436,8 +1436,12 @@ fn has_valid_asset_binding(validation: &Value) -> bool {
             .unwrap_or_default()
     };
     let success = codes("success");
+    let informational = codes("informational");
     let failure = codes("failure");
     success.iter().any(|code| is_asset_binding_success_code(code))
+        && !informational
+            .iter()
+            .any(|code| *code == "assertion.dataHash.additionalExclusionsPresent")
         && !failure.iter().any(|code| is_asset_binding_failure_code(code))
 }
 
@@ -2773,18 +2777,25 @@ mod tests {
 
     #[test]
     fn hard_asset_binding_requires_match_without_family_failure() {
-        let validation_with = |success: &[&str], failure: &[&str]| json!({
+        let validation_with = |success: &[&str], failure: &[&str], informational: &[&str]| json!({
             "results": {
                 "success": success.iter().map(|code| json!({"code": code})).collect::<Vec<_>>(),
+                "informational": informational.iter().map(|code| json!({"code": code})).collect::<Vec<_>>(),
                 "failure": failure.iter().map(|code| json!({"code": code})).collect::<Vec<_>>(),
             }
         });
-        assert!(has_valid_asset_binding(&validation_with(&["assertion.dataHash.match"], &[])));
-        assert!(has_valid_asset_binding(&validation_with(&["assertion.bmffHash.match"], &[])));
-        assert!(!has_valid_asset_binding(&validation_with(&[], &[])));
+        assert!(has_valid_asset_binding(&validation_with(&["assertion.dataHash.match"], &[], &[])));
+        assert!(has_valid_asset_binding(&validation_with(&["assertion.bmffHash.match"], &[], &[])));
+        assert!(!has_valid_asset_binding(&validation_with(&[], &[], &[])));
         assert!(!has_valid_asset_binding(&validation_with(
             &["assertion.dataHash.match"],
             &["assertion.dataHash.mismatch"],
+            &[],
+        )));
+        assert!(!has_valid_asset_binding(&validation_with(
+            &["assertion.dataHash.match"],
+            &[],
+            &["assertion.dataHash.additionalExclusionsPresent"],
         )));
     }
 
