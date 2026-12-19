@@ -13,6 +13,7 @@ const NS_RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const NS_XMP_MM = 'http://ns.adobe.com/xap/1.0/mm/';
 const NS_ST_EVT = 'http://ns.adobe.com/xap/1.0/sType/ResourceEvent#';
 const NS_CRS = 'http://ns.adobe.com/camera-raw-settings/1.0/';
+const NS_XMP_META = 'adobe:ns:meta/';
 
 function nonempty(value) {
     const text = String(value ?? '').trim();
@@ -58,6 +59,7 @@ function parseXmpPacket(packet) {
     let eventDepth = null;
     let malformed = false;
     let pendingAttributes = [];
+    let rootSeen = false;
 
     parser.onerror = () => {
         malformed = true;
@@ -73,9 +75,17 @@ function parseXmpPacket(packet) {
     parser.onopentag = (node) => {
         pendingAttributes = [];
         depth += 1;
+        if (!rootSeen) {
+            rootSeen = true;
+            const validXmpRoot = node.uri === NS_XMP_META && node.local === 'xmpmeta';
+            const validRdfRoot = node.uri === NS_RDF && node.local === 'RDF';
+            if (!validXmpRoot && !validRdfRoot) malformed = true;
+        }
+        const parent = stack[stack.length - 1];
         const isHistoryContainer = node.uri === NS_XMP_MM && node.local === 'History';
         const isHistoryEntry = node.uri === NS_RDF && node.local === 'li';
-        stack.push({ depth, isHistoryContainer, isHistoryEntry });
+        const isEventDescription = node.uri === NS_RDF && node.local === 'Description' && eventDepth === depth - 1;
+        stack.push({ depth, isHistoryContainer, isHistoryEntry, isEventDescription });
 
         if (isHistoryContainer && historyDepth === null) historyDepth = depth;
         if (historyDepth !== null && isHistoryEntry && !event) {
@@ -83,7 +93,6 @@ function parseXmpPacket(packet) {
             eventDepth = depth;
         }
 
-        const isEventDescription = node.uri === NS_RDF && node.local === 'Description' && eventDepth === depth - 1;
         for (const attr of Object.values(node.attributes || {})) {
             if (!attr || typeof attr !== 'object') continue;
             if (attr.uri === NS_XMP_MM && attr.local === 'PreservedFileName') {
@@ -100,9 +109,11 @@ function parseXmpPacket(packet) {
             startCapture(capture, 'preserved_file_name', depth);
         } else if (node.uri === NS_CRS && node.local === 'RawFileName' && !lineage.raw_file_name) {
             startCapture(capture, 'raw_file_name', depth);
-        } else if (eventDepth !== null && depth > eventDepth && node.uri === NS_ST_EVT && event) {
-            if (node.local === 'action' && !event.action) startCapture(capture, 'action', depth);
-            if (node.local === 'parameters' && !event.parameters) startCapture(capture, 'parameters', depth);
+        } else if (eventDepth !== null && node.uri === NS_ST_EVT && event) {
+            const inEventResource = depth === eventDepth + 1
+                || (depth === eventDepth + 2 && parent && parent.isEventDescription);
+            if (inEventResource && node.local === 'action' && !event.action) startCapture(capture, 'action', depth);
+            if (inEventResource && node.local === 'parameters' && !event.parameters) startCapture(capture, 'parameters', depth);
         }
     };
 

@@ -558,6 +558,63 @@ const deepEventAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmet
 check('resource-event attributes on deeper descendants are ignored',
     deepEventAttributeLineage === null);
 
+const namespaceEquivalentWrapperLineage = await extractXmpLineage(jpegWithXmp(`<meta:xmpmeta xmlns:meta="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmpMM:PreservedFileName="DSCF0001.RAF"/>
+  </rdf:RDF>
+</meta:xmpmeta>`));
+check('xmp wrapper prefix is namespace-equivalent',
+    namespaceEquivalentWrapperLineage?.preserved_file_name === 'DSCF0001.RAF');
+
+const wrongWrapperNamespaceLineage = await extractXmpLineage(jpegWithXmp(`<meta:xmpmeta xmlns:meta="http://evil.example/meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmpMM:PreservedFileName="EVIL.RAF"/>
+  </rdf:RDF>
+</meta:xmpmeta>`));
+check('wrong xmp wrapper namespace is rejected', wrongWrapperNamespaceLineage === null);
+
+const nestedResourceElementLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmlns:ext="http://example.com/deep">
+      <xmpMM:History><rdf:Seq><rdf:li><ext:Nested rdf:parseType="Resource">
+        <stEvt:action>converted</stEvt:action>
+        <stEvt:parameters>from image/x-fuji-raw to image/dng</stEvt:parameters>
+      </ext:Nested></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event elements in deeper resources are ignored',
+    nestedResourceElementLineage === null);
+
+const descriptionElementLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <xmpMM:History><rdf:Seq><rdf:li><rdf:Description>
+        <stEvt:action>converted</stEvt:action>
+        <stEvt:parameters>from image/jpeg to image/dng</stEvt:parameters>
+      </rdf:Description></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event elements on a direct rdf description are read',
+    descriptionElementLineage?.history?.length === 1
+    && descriptionElementLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const expandedDuplicateAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:mm="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:alias="http://ns.adobe.com/xap/1.0/mm/"
+      mm:PreservedFileName="DSCF0001.RAF"
+      alias:PreservedFileName="EVIL.RAF"/>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('duplicate expanded attributes reject the packet', expandedDuplicateAttributeLineage === null);
+
 const duplicateAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
   <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
     <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
