@@ -518,6 +518,113 @@ const malformedLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x
 </x:xmpmeta>`));
 check('malformed xmp yields no partial lineage', malformedLineage === null);
 
+const nestedHistoryLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <xmpMM:History><rdf:Seq>
+        <rdf:li><xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History></rdf:li>
+        <rdf:li stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/>
+      </rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('nested history does not clear the outer history scope',
+    nestedHistoryLineage?.history?.length === 1
+    && nestedHistoryLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const descriptionAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <xmpMM:History><rdf:Seq><rdf:li><rdf:Description stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event attributes on a direct rdf description are read',
+    descriptionAttributeLineage?.history?.length === 1
+    && descriptionAttributeLineage?.history?.[0]?.action === 'converted'
+    && descriptionAttributeLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const deepEventAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmlns:ext="http://example.com/deep">
+      <xmpMM:History><rdf:Seq><rdf:li><rdf:Description><ext:Nested stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/></rdf:Description></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event attributes on deeper descendants are ignored',
+    deepEventAttributeLineage === null);
+
+const duplicateAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmpMM:PreservedFileName="DSCF0001.RAF"
+      xmpMM:PreservedFileName="EVIL.RAF"/>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('duplicate attributes reject the packet', duplicateAttributeLineage === null);
+
+const xmlEntityLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/">
+      <xmpMM:PreservedFileName>A&amp;B.RAF</xmpMM:PreservedFileName>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('predefined xml entities remain valid',
+    xmlEntityLineage?.preserved_file_name === 'A&B.RAF');
+
+const nonXmlEntityLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/">
+      <xmpMM:PreservedFileName>A&nbsp;B.RAF</xmpMM:PreservedFileName>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('non-xml entities reject the packet', nonXmlEntityLineage === null);
+
+function pngChunk(type, payload) {
+    const typeBytes = Array.from(type).map((char) => char.charCodeAt(0));
+    const length = payload.length;
+    return [
+        (length >>> 24) & 0xff, (length >>> 16) & 0xff, (length >>> 8) & 0xff, length & 0xff,
+        ...typeBytes,
+        ...payload,
+        0, 0, 0, 0,
+    ];
+}
+
+function pngWithXmp(xml) {
+    const encoder = new TextEncoder();
+    const itxt = Array.from(encoder.encode(`XML:com.adobe.xmp\0\0\0\0\0${xml}`));
+    const ihdr = [
+        0, 0, 0, 1, 0, 0, 0, 1,
+        8, 2, 0, 0, 0,
+    ];
+    return new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        ...pngChunk('IHDR', ihdr),
+        ...pngChunk('iTXt', itxt),
+        ...pngChunk('IEND', []),
+    ]);
+}
+
+const pngLineage = await extractXmpLineage(pngWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmpMM:PreservedFileName="DSCF0001.RAF">
+      <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('png itxt xmp payload is parsed without its header',
+    pngLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && pngLineage?.history?.length === 1);
+
 if (failed) {
     console.error(`${failed} failed`);
     process.exit(1);

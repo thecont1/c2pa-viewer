@@ -49,7 +49,7 @@ function normalizeEvent(event) {
 
 function parseXmpPacket(packet) {
     const lineage = { preserved_file_name: null, raw_file_name: null, history: [] };
-    const parser = sax.parser(true, { xmlns: true });
+    const parser = sax.parser(true, { xmlns: true, strictEntities: true });
     const stack = [];
     const capture = { current: null };
     let depth = 0;
@@ -57,30 +57,40 @@ function parseXmpPacket(packet) {
     let event = null;
     let eventDepth = null;
     let malformed = false;
+    let pendingAttributes = [];
 
     parser.onerror = () => {
         malformed = true;
     };
 
+    parser.onattribute = (attr) => {
+        if (pendingAttributes.some((seen) => seen.uri === attr.uri && seen.local === attr.local)) {
+            malformed = true;
+        }
+        pendingAttributes.push(attr);
+    };
+
     parser.onopentag = (node) => {
+        pendingAttributes = [];
         depth += 1;
         const isHistoryContainer = node.uri === NS_XMP_MM && node.local === 'History';
         const isHistoryEntry = node.uri === NS_RDF && node.local === 'li';
         stack.push({ depth, isHistoryContainer, isHistoryEntry });
 
-        if (isHistoryContainer) historyDepth = depth;
+        if (isHistoryContainer && historyDepth === null) historyDepth = depth;
         if (historyDepth !== null && isHistoryEntry && !event) {
             event = { action: null, parameters: null };
             eventDepth = depth;
         }
 
+        const isEventDescription = node.uri === NS_RDF && node.local === 'Description' && eventDepth === depth - 1;
         for (const attr of Object.values(node.attributes || {})) {
             if (!attr || typeof attr !== 'object') continue;
             if (attr.uri === NS_XMP_MM && attr.local === 'PreservedFileName') {
                 assignFirst(lineage, 'preserved_file_name', attr.value);
             } else if (attr.uri === NS_CRS && attr.local === 'RawFileName') {
                 assignFirst(lineage, 'raw_file_name', attr.value);
-            } else if (eventDepth === depth && attr.uri === NS_ST_EVT && event) {
+            } else if ((eventDepth === depth || isEventDescription) && attr.uri === NS_ST_EVT && event) {
                 if (attr.local === 'action') assignFirst(event, 'action', attr.value);
                 if (attr.local === 'parameters') assignFirst(event, 'parameters', attr.value);
             }
@@ -130,6 +140,28 @@ function parseXmpPacket(packet) {
     return lineage;
 }
 
+function xmpPayload(packet) {
+    // PNG iTXt frames XMP as keyword NUL, compression flag/method,
+    // language-tag NUL, translated-keyword NUL, then the XML text. exifr
+    // passes the complete chunk through when parsing is disabled, so remove
+    // that container header here. JPEG/TIFF extraction already starts at the
+    // XML packet and is returned unchanged.
+    const keyword = 'XML:com.adobe.xmp';
+    if (!packet.startsWith(keyword)) return packet;
+    let offset = keyword.length;
+    if (packet.charCodeAt(offset) !== 0) return null;
+    offset += 1;
+    const compressionFlag = packet.charCodeAt(offset);
+    const compressionMethod = packet.charCodeAt(offset + 1);
+    if (compressionFlag !== 0 || compressionMethod !== 0) return null;
+    offset += 2;
+    const languageEnd = packet.indexOf('\0', offset);
+    if (languageEnd < 0) return null;
+    const translatedEnd = packet.indexOf('\0', languageEnd + 1);
+    if (translatedEnd < 0) return null;
+    return packet.slice(translatedEnd + 1);
+}
+
 export async function extractXmpLineage(bytes) {
     let parsed;
     try {
@@ -151,5 +183,6 @@ export async function extractXmpLineage(bytes) {
         return null;
     }
     if (!parsed || typeof parsed.xmp !== 'string') return null;
-    return parseXmpPacket(parsed.xmp);
+    const packet = xmpPayload(parsed.xmp);
+    return packet ? parseXmpPacket(packet) : null;
 }
