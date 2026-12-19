@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Claim-generator v2 display and the manifest chain walk. No browser, no port.
 
-import { claimGeneratorDisplay, manifestChain, normalizeClaimGeneratorInfo } from '../packages/core/src/c2pa.js';
+import { claimGeneratorDisplay, hasValidAssetBinding, manifestChain, normalizeClaimGeneratorInfo } from '../packages/core/src/c2pa.js';
 import { formatProvenanceForWeb } from '../packages/core/src/c2pa.js';
 
 let failed = 0;
@@ -539,6 +539,55 @@ const yRows = deepChain.filter((n) => n.label === 'Y');
 const xRows = deepChain.filter((n) => n.label === 'X');
 check('deeply-then-shallowly reached node still expands', yRows.length === 1);
 check('re-expanded node rows exactly once', xRows.length === 1);
+
+function provenanceVerificationLabel(state, failureCodes, includeValidation = true) {
+    const validation = includeValidation
+        ? { results: { failure: failureCodes.map((code) => ({ code })) } }
+        : null;
+    const out = formatProvenanceForWeb({
+        basic_info: {},
+        signature_info: {},
+        validation_state: state,
+        actions: [],
+        actions_completeness: null,
+    }, validation);
+    return out[out.length - 1] && out[out.length - 1].verification;
+}
+
+check('invalid without detail keeps the legacy signature-invalid fallback',
+    provenanceVerificationLabel('Invalid', [], false) === 'Signature Invalid');
+check('claim-signature failure remains signature invalid',
+    provenanceVerificationLabel('Invalid', ['claimSignature.mismatch']) === 'Signature Invalid');
+check('asset-binding failure is not mislabeled as a signature failure',
+    provenanceVerificationLabel('Invalid', ['assertion.dataHash.mismatch']) === 'Asset Binding Failed');
+check('asset-binding family recognition is not dataHash-only',
+    provenanceVerificationLabel('Invalid', ['assertion.bmffHash.mismatch']) === 'Asset Binding Failed');
+check('signer trust failure is distinguished from signature cryptography',
+    provenanceVerificationLabel('Invalid', ['signingCredential.untrusted']) === 'Signer Not Trusted');
+check('mixed signer-trust and validation failures are not mislabeled as trust-only',
+    provenanceVerificationLabel('Invalid', ['assertion.hashedURI.mismatch', 'signingCredential.untrusted']) === 'Validation Failed');
+check('mixed signer-trust and validation failures are order-independent',
+    provenanceVerificationLabel('Invalid', ['signingCredential.untrusted', 'assertion.hashedURI.mismatch']) === 'Validation Failed');
+check('other validation failure remains honestly generic',
+    provenanceVerificationLabel('Invalid', ['assertion.hashedURI.mismatch']) === 'Validation Failed');
+
+const validationWith = (success, failure = [], informational = []) => ({
+    results: {
+        success: success.map((code) => ({ code })),
+        informational: informational.map((code) => ({ code })),
+        failure: failure.map((code) => ({ code })),
+    },
+});
+check('explicit hard-binding match is a validated asset binding',
+    hasValidAssetBinding(validationWith(['assertion.dataHash.match'])) === true);
+check('bmff hard-binding match is a validated asset binding',
+    hasValidAssetBinding(validationWith(['assertion.bmffHash.match'])) === true);
+check('absent hard-binding evidence is not a pass',
+    hasValidAssetBinding(validationWith([], [])) === false);
+check('a hard-binding failure dominates a recorded match',
+    hasValidAssetBinding(validationWith(['assertion.dataHash.match'], ['assertion.dataHash.mismatch'])) === false);
+check('additional data-hash exclusions exclude XMP lineage evidence',
+    hasValidAssetBinding(validationWith(['assertion.dataHash.match'], [], ['assertion.dataHash.additionalExclusionsPresent'])) === false);
 
 if (failed) {
     console.error(`${failed} failed`);

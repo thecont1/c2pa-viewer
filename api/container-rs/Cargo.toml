@@ -15,6 +15,9 @@ uuid = { version = "1", features = ["v4"] }
 futures = "0.3"
 tokio-util = "0.7"
 regex = "1"
+# XMP lineage extraction uses the exact quick-xml version already pinned
+# transitively by c2pa 0.92.2 — no new supply-chain surface.
+quick-xml = "=0.41.0"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 bytes = "1"

@@ -233,7 +233,7 @@
     },
     {
       "name": "Verification",
-      "verification": "Signature Invalid"
+      "verification": "Asset Binding Failed"
     }
   ],
   "revocation": {

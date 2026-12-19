@@ -299,6 +299,8 @@ export async function uploadMetadata(file) {
         digital_source_type: c2pa.digital_source_type,
         inferred_hints: c2pa.inferred_hints || [],
         ai_disclosure: c2pa.ai_disclosure ?? null,
+        soft_bindings: c2pa.soft_bindings || [],
+        durability: c2pa.durability ?? null,
         linked_resources: c2pa.linked_resources ?? null,
         identity: c2pa.identity ?? null,
         revocation: c2pa.revocation ?? null,

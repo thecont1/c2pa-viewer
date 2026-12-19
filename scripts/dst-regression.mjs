@@ -5,6 +5,8 @@
 
 import { classifyDigitalSource } from '../packages/core/src/dst.js';
 import { detectFormat } from '../packages/core/src/detect.js';
+import { extractXmpLineage } from '../packages/core/src/xmp-lineage.js';
+import { readFile } from 'node:fs/promises';
 
 let failed = 0;
 function check(name, cond) {
@@ -65,9 +67,9 @@ const dng = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng' }],
 });
-check('dng parent ingredient is camera raw', dng.digital_source_type.basis === 'ingredient'
-    && dng.digital_source_type.code === 'digitalCapture'
-    && dng.digital_source_type.label === 'Digital Camera (RAW)');
+check('dng parent ingredient alone is not camera raw', dng.digital_source_type.basis === 'none'
+    && dng.digital_source_type.code === null
+    && dng.digital_source_type.label === 'Not declared');
 
 const dngComponent = classifyDigitalSource({
     assertions: [],
@@ -79,13 +81,140 @@ const dngParent = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
 });
-check('dng explicit parentOf ingredient is camera raw', dngParent.digital_source_type.basis === 'ingredient' && dngParent.digital_source_type.label === 'Digital Camera (RAW)');
+check('dng explicit parentOf ingredient alone is not camera raw', dngParent.digital_source_type.basis === 'none' && dngParent.digital_source_type.label === 'Not declared');
 
 const rawExt = classifyDigitalSource({
     assertions: [],
     ingredients: [{ format: 'application/octet-stream', title: 'frame.raw', relationship: 'parentOf' }],
 });
-check('.raw title with opaque format is camera raw', rawExt.digital_source_type.basis === 'ingredient' && rawExt.digital_source_type.label === 'Digital Camera (RAW)');
+check('generic .raw title with opaque format is not camera raw', rawExt.digital_source_type.basis === 'none' && rawExt.digital_source_type.label === 'Not declared');
+
+const rafBareFormat = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'raf', relationship: 'parentOf' }],
+});
+check('bare raf parent ingredient is camera raw', rafBareFormat.digital_source_type.basis === 'ingredient' && rafBareFormat.digital_source_type.label === 'Digital Camera (RAW)');
+
+const rafTitle = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'application/octet-stream', title: 'DSCF0001.RAF', relationship: 'parentOf' }],
+});
+check('raf filename parent ingredient is camera raw', rafTitle.digital_source_type.basis === 'ingredient' && rafTitle.digital_source_type.label === 'Digital Camera (RAW)');
+
+const dngRawLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [{ action: 'converted', parameters: 'from image/x-fuji-raw to image/dng' }],
+    },
+});
+check('dng parent with camera-native raw conversion lineage is camera raw', dngRawLineage.digital_source_type.basis === 'ingredient' && dngRawLineage.digital_source_type.label === 'Digital Camera (RAW)');
+
+const dngUnvalidatedLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: false,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [{ action: 'converted', parameters: 'from image/x-fuji-raw to image/dng' }],
+    },
+});
+check('unvalidated asset binding disables xmp corroboration', dngUnvalidatedLineage.digital_source_type.basis === 'none' && dngUnvalidatedLineage.digital_source_type.label === 'Not declared');
+
+const dngJpegLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        history: [{ action: 'converted', parameters: 'from image/jpeg to image/dng' }],
+    },
+});
+check('dng parent with jpeg conversion lineage is not camera raw', dngJpegLineage.digital_source_type.basis === 'none' && dngJpegLineage.digital_source_type.label === 'Not declared');
+
+const dngPreservedRawWithoutConversion = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [],
+    },
+});
+check('camera-native preserved raw filename without conversion history is eligible',
+    dngPreservedRawWithoutConversion.digital_source_type.basis === 'ingredient'
+    && dngPreservedRawWithoutConversion.digital_source_type.label === 'Digital Camera (RAW)');
+
+const dngJpegLineageRawName = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [{ action: 'converted', parameters: 'from image/jpeg to image/dng' }],
+    },
+});
+check('jpeg-to-dng history vetoes a preserved raw filename',
+    dngJpegLineageRawName.digital_source_type.basis === 'none'
+    && dngJpegLineageRawName.digital_source_type.label === 'Not declared');
+
+const dngConflictingLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [
+            { action: 'converted', parameters: 'from image/x-fuji-raw to image/dng' },
+            { action: 'converted', parameters: 'from image/jpeg to image/dng' },
+        ],
+    },
+});
+check('jpeg-to-dng history dominates conflicting raw lineage',
+    dngConflictingLineage.digital_source_type.basis === 'none'
+    && dngConflictingLineage.digital_source_type.label === 'Not declared');
+
+const dngBareJpegLineageRawName = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'frame.dng', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        preserved_file_name: 'DSCF0001.RAF',
+        history: [{ action: 'converted', parameters: 'from JPEG to DNG' }],
+    },
+});
+check('bare jpeg-to-dng history vetoes a preserved raw filename',
+    dngBareJpegLineageRawName.digital_source_type.basis === 'none'
+    && dngBareJpegLineageRawName.digital_source_type.label === 'Not declared');
+
+const rawTitledDngWithoutBinding = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'original.RAF', relationship: 'parentOf' }],
+});
+check('dng format dominates a raw filename without validated lineage',
+    rawTitledDngWithoutBinding.digital_source_type.basis === 'none'
+    && rawTitledDngWithoutBinding.digital_source_type.label === 'Not declared');
+
+const rawTitledDngWithLineage = classifyDigitalSource({
+    assertions: [],
+    ingredients: [{ format: 'image/x-adobe-dng', title: 'original.RAF', relationship: 'parentOf' }],
+}, {
+    asset_binding_validated: true,
+    xmp_lineage: {
+        history: [{ action: 'converted', parameters: 'from image/x-fuji-raw to image/dng' }],
+    },
+});
+check('raw-titled dng still qualifies through validated raw lineage',
+    rawTitledDngWithLineage.digital_source_type.basis === 'ingredient'
+    && rawTitledDngWithLineage.digital_source_type.label === 'Digital Camera (RAW)');
 
 const jpegParent = classifyDigitalSource({
     assertions: [],
@@ -293,6 +422,265 @@ check('unusable flat source type does not hide a namespaced declaration', nullFl
     });
     check('raw selection keeps v2 precedence', both.digital_source_type.code === 'trainedAlgorithmicMedia');
 }
+
+const dscfXmpLineage = await extractXmpLineage(new Uint8Array(await readFile(new URL('../fixtures/DSCF9243.jpg', import.meta.url))));
+check('real Lightroom XMP exposes camera-native raw conversion lineage',
+    dscfXmpLineage?.preserved_file_name === 'DSCF9243.RAF'
+    && (dscfXmpLineage.history || []).some((event) => event.parameters === 'from image/x-fuji-raw to image/dng'));
+
+function jpegWithXmp(xml) {
+    const encoder = new TextEncoder();
+    const header = Array.from(encoder.encode('http://ns.adobe.com/xap/1.0/\0'));
+    const payloadBytes = Array.from(encoder.encode(xml));
+    const payload = [...header, ...payloadBytes];
+    const length = payload.length + 2;
+    return new Uint8Array([
+        0xff, 0xd8, 0xff, 0xe1, (length >> 8) & 0xff, length & 0xff,
+        ...payload,
+        0xff, 0xd9,
+    ]);
+}
+
+const elementFormLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
+      <xmpMM:PreservedFileName>DSCF0001.RAF</xmpMM:PreservedFileName>
+      <crs:RawFileName>backup.dng</crs:RawFileName>
+      <xmpMM:History><rdf:Seq><rdf:li>
+        <stEvt:action>converted</stEvt:action>
+        <stEvt:parameters>from image/jpeg to image/dng</stEvt:parameters>
+      </rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('xmp element text forms are read',
+    elementFormLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && elementFormLineage?.raw_file_name === 'backup.dng'
+    && elementFormLineage?.history?.[0]?.action === 'converted'
+    && elementFormLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const alternatePrefixLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:mm="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:evt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      mm:PreservedFileName="DSCF0001.RAF">
+      <mm:History><rdf:Seq><rdf:li evt:action="converted" evt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></mm:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('xmp namespace uri not prefix controls acceptance',
+    alternatePrefixLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && alternatePrefixLineage?.history?.length === 1);
+
+const wrongNamespaceLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://evil.example/mm/"
+      xmlns:stEvt="http://evil.example/resource-event#"
+      xmpMM:PreservedFileName="EVIL.RAF">
+      <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('wrong xmp namespaces are rejected', wrongNamespaceLineage === null);
+
+const wrongEventNamespaceLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://evil.example/resource-event#"
+      xmpMM:PreservedFileName="DSCF0001.RAF">
+      <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('wrong resource-event namespace is rejected inside history',
+    wrongEventNamespaceLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && wrongEventNamespaceLineage?.history?.length === 0);
+
+const unrelatedListLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/></rdf:Seq>
+      <xmpMM:PreservedFileName>DSCF0001.RAF</xmpMM:PreservedFileName>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource events outside xmpMM History are ignored',
+    unrelatedListLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && unrelatedListLineage?.history?.length === 0);
+
+const malformedLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmpMM:PreservedFileName="DSCF0001.RAF">
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('malformed xmp yields no partial lineage', malformedLineage === null);
+
+const nestedHistoryLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <xmpMM:History><rdf:Seq>
+        <rdf:li><xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History></rdf:li>
+        <rdf:li stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/>
+      </rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('nested history does not clear the outer history scope',
+    nestedHistoryLineage?.history?.length === 1
+    && nestedHistoryLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const descriptionAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <xmpMM:History><rdf:Seq><rdf:li><rdf:Description stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event attributes on a direct rdf description are read',
+    descriptionAttributeLineage?.history?.length === 1
+    && descriptionAttributeLineage?.history?.[0]?.action === 'converted'
+    && descriptionAttributeLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const deepEventAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmlns:ext="http://example.com/deep">
+      <xmpMM:History><rdf:Seq><rdf:li><rdf:Description><ext:Nested stEvt:action="converted" stEvt:parameters="from image/jpeg to image/dng"/></rdf:Description></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event attributes on deeper descendants are ignored',
+    deepEventAttributeLineage === null);
+
+const namespaceEquivalentWrapperLineage = await extractXmpLineage(jpegWithXmp(`<meta:xmpmeta xmlns:meta="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmpMM:PreservedFileName="DSCF0001.RAF"/>
+  </rdf:RDF>
+</meta:xmpmeta>`));
+check('xmp wrapper prefix is namespace-equivalent',
+    namespaceEquivalentWrapperLineage?.preserved_file_name === 'DSCF0001.RAF');
+
+const wrongWrapperNamespaceLineage = await extractXmpLineage(jpegWithXmp(`<meta:xmpmeta xmlns:meta="http://evil.example/meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmpMM:PreservedFileName="EVIL.RAF"/>
+  </rdf:RDF>
+</meta:xmpmeta>`));
+check('wrong xmp wrapper namespace is rejected', wrongWrapperNamespaceLineage === null);
+
+const nestedResourceElementLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmlns:ext="http://example.com/deep">
+      <xmpMM:History><rdf:Seq><rdf:li><ext:Nested rdf:parseType="Resource">
+        <stEvt:action>converted</stEvt:action>
+        <stEvt:parameters>from image/x-fuji-raw to image/dng</stEvt:parameters>
+      </ext:Nested></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event elements in deeper resources are ignored',
+    nestedResourceElementLineage === null);
+
+const descriptionElementLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">
+      <xmpMM:History><rdf:Seq><rdf:li><rdf:Description>
+        <stEvt:action>converted</stEvt:action>
+        <stEvt:parameters>from image/jpeg to image/dng</stEvt:parameters>
+      </rdf:Description></rdf:li></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('resource-event elements on a direct rdf description are read',
+    descriptionElementLineage?.history?.length === 1
+    && descriptionElementLineage?.history?.[0]?.parameters === 'from image/jpeg to image/dng');
+
+const expandedDuplicateAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:mm="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:alias="http://ns.adobe.com/xap/1.0/mm/"
+      mm:PreservedFileName="DSCF0001.RAF"
+      alias:PreservedFileName="EVIL.RAF"/>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('duplicate expanded attributes reject the packet', expandedDuplicateAttributeLineage === null);
+
+const duplicateAttributeLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmpMM:PreservedFileName="DSCF0001.RAF"
+      xmpMM:PreservedFileName="EVIL.RAF"/>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('duplicate attributes reject the packet', duplicateAttributeLineage === null);
+
+const xmlEntityLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/">
+      <xmpMM:PreservedFileName>A&amp;B.RAF</xmpMM:PreservedFileName>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('predefined xml entities remain valid',
+    xmlEntityLineage?.preserved_file_name === 'A&B.RAF');
+
+const nonXmlEntityLineage = await extractXmpLineage(jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/">
+      <xmpMM:PreservedFileName>A&nbsp;B.RAF</xmpMM:PreservedFileName>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('non-xml entities reject the packet', nonXmlEntityLineage === null);
+
+function pngChunk(type, payload) {
+    const typeBytes = Array.from(type).map((char) => char.charCodeAt(0));
+    const length = payload.length;
+    return [
+        (length >>> 24) & 0xff, (length >>> 16) & 0xff, (length >>> 8) & 0xff, length & 0xff,
+        ...typeBytes,
+        ...payload,
+        0, 0, 0, 0,
+    ];
+}
+
+function pngWithXmp(xml) {
+    const encoder = new TextEncoder();
+    const itxt = Array.from(encoder.encode(`XML:com.adobe.xmp\0\0\0\0\0${xml}`));
+    const ihdr = [
+        0, 0, 0, 1, 0, 0, 0, 1,
+        8, 2, 0, 0, 0,
+    ];
+    return new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        ...pngChunk('IHDR', ihdr),
+        ...pngChunk('iTXt', itxt),
+        ...pngChunk('IEND', []),
+    ]);
+}
+
+const pngLineage = await extractXmpLineage(pngWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+      xmpMM:PreservedFileName="DSCF0001.RAF">
+      <xmpMM:History><rdf:Seq><rdf:li stEvt:action="converted" stEvt:parameters="from image/x-fuji-raw to image/dng"/></rdf:Seq></xmpMM:History>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>`));
+check('png itxt xmp payload is parsed without its header',
+    pngLineage?.preserved_file_name === 'DSCF0001.RAF'
+    && pngLineage?.history?.length === 1);
 
 if (failed) {
     console.error(`${failed} failed`);

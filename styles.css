@@ -999,7 +999,8 @@ a.toolbar-btn {
   color: var(--color-bg-primary);
 }
 
-.digital-source-section .cc-status-card.declared .cc-status-icon::after {
+.digital-source-section .cc-status-card.declared .cc-status-icon::after,
+.digital-source-section .cc-status-card.ingredient-evidence .cc-status-icon::after {
   content: '';
   background: currentColor;
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z'/%3E%3Ccircle cx='12' cy='13' r='4'/%3E%3C/svg%3E");
@@ -1008,6 +1009,22 @@ a.toolbar-btn {
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
+}
+
+.digital-source-section .cc-status-card.ingredient-evidence {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--color-text-secondary);
+}
+
+.digital-source-section .cc-status-card.ingredient-evidence .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--color-text-secondary);
+  color: var(--color-text-primary);
+}
+
+.digital-source-section .cc-status-card.ingredient-evidence .cc-status-value {
+  color: var(--color-text-primary);
 }
 
 .digital-source-section .cc-status-card.ai-generated {
@@ -1061,13 +1078,13 @@ a.toolbar-btn {
   mask-repeat: no-repeat;
 }
 
-.digital-source-section .cc-status-card.undeclared:not(.inferred-ai) .cc-status-icon {
+.digital-source-section .cc-status-card.undeclared:not(.inferred-ai):not(.ingredient-evidence) .cc-status-icon {
   background: transparent;
   border: 1.5px dashed var(--color-border);
   color: var(--color-text-secondary);
 }
 
-.digital-source-section .cc-status-card.undeclared:not(.inferred-ai) .cc-status-icon::after {
+.digital-source-section .cc-status-card.undeclared:not(.inferred-ai):not(.ingredient-evidence) .cc-status-icon::after {
   content: '';
   background: currentColor;
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E");
@@ -1101,6 +1118,118 @@ a.toolbar-btn {
   margin: var(--space-2) 0 0 calc(var(--size-status-icon) + var(--space-3));
   font-size: var(--text-ui);
   color: var(--color-text-secondary);
+}
+
+/* ========================================
+   CREDENTIAL DURABILITY
+   ======================================== */
+
+.durability-section .cc-status-label {
+  color: var(--color-text-secondary);
+}
+
+.durability-section .cc-status-card .cc-status-value {
+  font-size: var(--text-title);
+  letter-spacing: var(--tracking-title);
+  line-height: var(--leading-title);
+}
+
+.durability-section .cc-status-card.verified {
+  background: var(--color-success-light);
+  border-color: var(--color-success);
+}
+
+.durability-section .cc-status-card.verified .cc-status-icon {
+  background: var(--color-success);
+  color: var(--color-bg-primary);
+}
+
+.durability-section .cc-status-card.verified .cc-status-value {
+  color: var(--color-success);
+}
+
+.durability-section .cc-status-card.declared {
+  background: var(--color-info-light);
+  border-style: dashed;
+  border-color: var(--color-info);
+}
+
+.durability-section .cc-status-card.declared .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--color-info);
+  color: var(--color-info);
+}
+
+.durability-section .cc-status-card.declared .cc-status-value {
+  color: var(--color-info);
+}
+
+.durability-section .cc-status-card.attention {
+  background: var(--color-warning-light);
+  border-color: var(--color-warning);
+}
+
+.durability-section .cc-status-card.attention .cc-status-icon {
+  background: var(--color-warning);
+  color: var(--color-bg-primary);
+}
+
+.durability-section .cc-status-card.attention .cc-status-value {
+  color: var(--color-warning);
+}
+
+.durability-section .cc-status-card.incomplete {
+  background: var(--color-warning-light);
+  border-style: dashed;
+  border-color: var(--color-warning);
+}
+
+.durability-section .cc-status-card.incomplete .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--color-warning);
+  color: var(--color-warning);
+}
+
+.durability-section .cc-status-card.incomplete .cc-status-value {
+  color: var(--color-warning);
+}
+
+.durability-section .cc-status-card.manifest-only {
+  background: transparent;
+  border-style: dashed;
+}
+
+.durability-section .cc-status-card.manifest-only .cc-status-icon {
+  background: transparent;
+  border: 1.5px dashed var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.durability-section .cc-status-card.manifest-only .cc-status-value {
+  color: var(--color-text-primary);
+}
+
+/* Same fixed indicator system as the verdict and Digital Source chips;
+   only the glyph changes with the durability state. */
+.durability-section .cc-status-card .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.7s6.5 7 6.5 11.3a6.5 6.5 0 1 1-13 0C5.5 9.7 12 2.7 12 2.7z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.7s6.5 7 6.5 11.3a6.5 6.5 0 1 1-13 0C5.5 9.7 12 2.7 12 2.7z'/%3E%3C/svg%3E");
+}
+
+.durability-section .cc-status-card.verified .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6l8-3 8 3z'/%3E%3Cpolyline points='9 12 11 14 15 10'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6l8-3 8 3z'/%3E%3Cpolyline points='9 12 11 14 15 10'/%3E%3C/svg%3E");
+}
+
+.durability-section .cc-status-card.attention .cc-status-icon::after,
+.durability-section .cc-status-card.incomplete .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E");
+}
+
+.durability-section .cc-status-card.manifest-only .cc-status-icon::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3C/svg%3E");
 }
 
 /* ========================================
@@ -1331,6 +1460,11 @@ a.toolbar-btn {
 
 .provenance-item.verified::before {
   background: var(--color-accent);
+}
+
+.provenance-item.attention::before {
+  border-color: var(--color-warning);
+  background: var(--color-warning);
 }
 
 .provenance-item strong {
