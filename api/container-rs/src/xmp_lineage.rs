@@ -44,7 +44,9 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;
     }
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 fn xmp_packet(bytes: &[u8]) -> Option<&[u8]> {
@@ -59,7 +61,11 @@ fn xmp_packet(bytes: &[u8]) -> Option<&[u8]> {
 
 fn nonempty(value: String) -> Option<String> {
     let trimmed = value.trim();
-    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 fn namespace_matches(result: &ResolveResult<'_>, expected: &[u8]) -> bool {
@@ -81,7 +87,11 @@ fn append_attr_value(slot: &mut Option<String>, value: String) {
 
 fn start_capture(capture: &mut Option<TextCapture>, target: TextTarget, depth: usize) {
     if capture.is_none() {
-        *capture = Some(TextCapture { target, depth, value: String::new() });
+        *capture = Some(TextCapture {
+            target,
+            depth,
+            value: String::new(),
+        });
     }
 }
 
@@ -132,7 +142,9 @@ fn handle_open_element(
         }
     }
 
-    if element_is(element_ns, local, NS_XMP_MM, b"PreservedFileName") && out.preserved_file_name.is_none() {
+    if element_is(element_ns, local, NS_XMP_MM, b"PreservedFileName")
+        && out.preserved_file_name.is_none()
+    {
         start_capture(capture, TextTarget::PreservedFileName, depth);
     } else if element_is(element_ns, local, NS_CRS, b"RawFileName") && out.raw_file_name.is_none() {
         start_capture(capture, TextTarget::RawFileName, depth);
@@ -140,8 +152,12 @@ fn handle_open_element(
         if depth > event_start && namespace_matches(element_ns, NS_ST_EVT) {
             if let Some(current) = event.as_ref() {
                 match local {
-                    b"action" if current.action.is_none() => start_capture(capture, TextTarget::Action, depth),
-                    b"parameters" if current.parameters.is_none() => start_capture(capture, TextTarget::Parameters, depth),
+                    b"action" if current.action.is_none() => {
+                        start_capture(capture, TextTarget::Action, depth)
+                    }
+                    b"parameters" if current.parameters.is_none() => {
+                        start_capture(capture, TextTarget::Parameters, depth)
+                    }
                     _ => {}
                 }
             }
@@ -264,7 +280,8 @@ pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
                 let element_depth = depth + 1;
                 let element_ns = reader.resolver().resolve_element(element.name()).0;
                 let local = element.local_name();
-                let is_history_container = element_is(&element_ns, local.as_ref(), NS_XMP_MM, b"History");
+                let is_history_container =
+                    element_is(&element_ns, local.as_ref(), NS_XMP_MM, b"History");
                 let is_history_entry = element_is(&element_ns, local.as_ref(), NS_RDF, b"li");
                 handle_open_element(
                     &element,
@@ -292,7 +309,8 @@ pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
             Event::End(element) => {
                 let element_ns = reader.resolver().resolve_element(element.name()).0;
                 let local = element.local_name();
-                let is_history_container = element_is(&element_ns, local.as_ref(), NS_XMP_MM, b"History");
+                let is_history_container =
+                    element_is(&element_ns, local.as_ref(), NS_XMP_MM, b"History");
                 let is_history_entry = element_is(&element_ns, local.as_ref(), NS_RDF, b"li");
                 handle_close_element(
                     is_history_container,
@@ -337,7 +355,11 @@ pub fn extract_xmp_lineage(bytes: &[u8]) -> Option<XmpLineage> {
         }
     }
 
-    if malformed || (out.preserved_file_name.is_none() && out.raw_file_name.is_none() && out.history.is_empty()) {
+    if malformed
+        || (out.preserved_file_name.is_none()
+            && out.raw_file_name.is_none()
+            && out.history.is_empty())
+    {
         None
     } else {
         Some(out)
@@ -384,7 +406,10 @@ mod tests {
         assert_eq!(lineage.raw_file_name.as_deref(), Some("backup.dng"));
         assert_eq!(lineage.history.len(), 1);
         assert_eq!(lineage.history[0].action.as_deref(), Some("converted"));
-        assert_eq!(lineage.history[0].parameters.as_deref(), Some("from image/jpeg to image/dng"));
+        assert_eq!(
+            lineage.history[0].parameters.as_deref(),
+            Some("from image/jpeg to image/dng")
+        );
     }
 
     #[test]
