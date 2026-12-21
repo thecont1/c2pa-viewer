@@ -1,24 +1,28 @@
 {
-  "fetched_at": "2026-12-16T19:23:20.402Z",
+  "fetched_at": "2026-12-21T14:29:04.701Z",
   "lists": {
     "c2pa": {
-      "source_url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem",
+      "source_url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/c68494b5954bcd19ec528d092377665ae9f62879/trust-list/C2PA-TRUST-LIST.pem",
       "fetched_at": "2026-12-16T19:23:20.402Z",
       "sha256": "62673a9e68e30f953eda65b4171e980ee111e1f12385989b1230fdfe787bfae8",
       "cert_count": 34,
       "commit": "c68494b5954bcd19ec528d092377665ae9f62879",
       "commit_date": "2026-11-26T01:19:43Z",
+      "lote_commit": "c68494b5954bcd19ec528d092377665ae9f62879",
+      "lote_commit_date": "2026-11-26T01:19:43Z",
       "sequence_number": 8,
       "issued_at": "2026-11-26T00:12:13Z",
       "next_update": "2027-02-24T00:12:13Z"
     },
     "tsa": {
-      "source_url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.pem",
+      "source_url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/64b3f9c8ebb95d2b73557aea25172d694db67c1e/trust-list/C2PA-TSA-TRUST-LIST.pem",
       "fetched_at": "2026-12-16T19:23:20.402Z",
       "sha256": "eca8347ee71e31d226e00c85b15aca356116fefe6c26ed8c0ee1f954115b1990",
       "cert_count": 24,
       "commit": "64b3f9c8ebb95d2b73557aea25172d694db67c1e",
       "commit_date": "2026-11-04T17:09:28Z",
+      "lote_commit": "10b63bd3fdaf37bbcba338254cdbb51ec71bb15d",
+      "lote_commit_date": "2026-11-26T00:11:32Z",
       "sequence_number": 5,
       "issued_at": "2026-11-25T22:51:08Z",
       "next_update": "2027-02-23T22:51:08Z"
@@ -36,10 +40,10 @@
     },
     "cpl": {
       "source_url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/conforming-products/conforming-products-list.json",
-      "fetched_at": "2026-12-16T19:23:20.402Z",
-      "sha256": "99bffff4d14f14a895a208cc9af154a9ebc079b639810977f1d4a32cf0993ee5",
-      "record_count": 407,
-      "conformant_generator_products": 294
+      "fetched_at": "2026-12-21T14:29:04.701Z",
+      "sha256": "84d0a95babfc1c51cb4bbea1c37b2bd19c677713c3be55f124de499345b89eff",
+      "record_count": 430,
+      "conformant_generator_products": 312
     },
     "softbinding": {
       "source_url": "https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json",

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source_sha256": "99bffff4d14f14a895a208cc9af154a9ebc079b639810977f1d4a32cf0993ee5",
+  "source_sha256": "84d0a95babfc1c51cb4bbea1c37b2bd19c677713c3be55f124de499345b89eff",
   "products": {
     "addi ai platform": {
       "name": "Addi AI Platform",
@@ -68,6 +68,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "andesstock seal": {
+      "name": "AndesStock Seal",
+      "organization": "ANDESSTOCK S.A.C.S.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "anex": {
       "name": "anex",
       "organization": "MITON AI Spice s.r.o.",
@@ -77,6 +83,12 @@
     "anthill ai": {
       "name": "Anthill AI",
       "organization": "Anthill A/S",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "arcade": {
+      "name": "Arcade",
+      "organization": "Arcade Software, Inc.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -167,6 +179,12 @@
     "big blue marble": {
       "name": "Big Blue Marble",
       "organization": "Big Blue Marble Sp. z o.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "bothx c2pa generator": {
+      "name": "bothX C2PA Generator",
+      "organization": "both WORKS Inc.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -428,6 +446,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "evoto desktop": {
+      "name": "Evoto Desktop",
+      "organization": "Truesight Technology Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "filmatica studio": {
       "name": "Filmatica Studio",
       "organization": "Stefan Fischnaller",
@@ -572,6 +596,12 @@
       "assurance_level": 1,
       "record_count": 2
     },
+    "govradar": {
+      "name": "GovRadar",
+      "organization": "GovRadar GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "greencheckmark - android": {
       "name": "GreenCheckmark - Android",
       "organization": "Evergreen Labs",
@@ -599,6 +629,12 @@
     "heygen": {
       "name": "HeyGen",
       "organization": "HeyGen Technology Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "homespun": {
+      "name": "Homespun",
+      "organization": "Google LLC",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -716,6 +752,18 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "jjir content credentials l2": {
+      "name": "JJIR Content Credentials L2",
+      "organization": "JJ INNOVATIVE RESULTS LLC",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "jjir content credentials": {
+      "name": "JJIR Content Credentials",
+      "organization": "JJ INNOVATIVE RESULTS LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "jovi albums": {
       "name": "JOVI Albums",
       "organization": "vivo Mobile Communication Co., Ltd.",
@@ -749,6 +797,12 @@
     "kinderverhaal ai story generator": {
       "name": "Kinderverhaal AI Story Generator",
       "organization": "Ertekin, Halil",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "kive": {
+      "name": "Kive",
+      "organization": "TO LABS AB",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -890,6 +944,12 @@
       "assurance_level": 1,
       "record_count": 2
     },
+    "mcp canvas": {
+      "name": "MCP Canvas",
+      "organization": "Radius Motion LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "meshy": {
       "name": "Meshy",
       "organization": "Meshy LLC",
@@ -1020,7 +1080,7 @@
       "name": "Oprindo",
       "organization": "Hamsa Software LTD",
       "assurance_level": 1,
-      "record_count": 1
+      "record_count": 2
     },
     "or3l studio": {
       "name": "OR3L Studio",
@@ -1220,6 +1280,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "rawenger": {
+      "name": "Rawenger",
+      "organization": "Exquillin Digital SRL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "realreel android": {
       "name": "RealReel Android",
       "organization": "Whole Earth Labs LLC",
@@ -1247,6 +1313,12 @@
     "reconize": {
       "name": "Reconize",
       "organization": "Lil Dog Productions, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "recordsure": {
+      "name": "Recordsure",
+      "organization": "Record Sure Limited",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1508,6 +1580,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "the campaign studios": {
+      "name": "The Campaign Studios",
+      "organization": "The Campaign Studios Technology Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "themes": {
       "name": "Themes",
       "organization": "vivo Mobile Communication Co., Ltd.",
@@ -1517,6 +1595,12 @@
     "tikbox.io": {
       "name": "TikBox.io",
       "organization": "TikBox.io Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tiktok": {
+      "name": "TikTok",
+      "organization": "TikTok Inc.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1535,6 +1619,12 @@
     "tmkr": {
       "name": "TMKR",
       "organization": "TMKR AI, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tomaatoma": {
+      "name": "Tomaatoma",
+      "organization": "La Casa Sibarita S.L.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1598,9 +1688,21 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "turbo iq": {
+      "name": "Turbo IQ",
+      "organization": "Turbo Productions Pty Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "upp campaign studio": {
       "name": "UPP Campaign Studio",
       "organization": "Unified Production Platform, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "utopia dreams platform": {
+      "name": "Utopia Dreams Platform",
+      "organization": "Utopia Dreams VFX, S.L.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1655,6 +1757,12 @@
     "videospace studio": {
       "name": "VIDEOSPACE Studio",
       "organization": "VIDEOSPACE Sp. z o.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "visual dnai": {
+      "name": "Visual DNAI",
+      "organization": "SightEffect GmbH",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1746,7 +1854,7 @@
       "name": "YouTube Video Processing Services",
       "organization": "Google LLC",
       "assurance_level": 1,
-      "record_count": 1
+      "record_count": 2
     },
     "youtube": {
       "name": "YouTube",

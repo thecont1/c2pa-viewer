@@ -11743,7 +11743,7 @@
     "liveVideo": {
       "supported": false
     },
-    "status": "conformant",
+    "status": "revoked_eol",
     "dates": {
       "creation": "2026-08-10",
       "conformance": "2026-09-29",
@@ -22655,6 +22655,1407 @@
       "conformance": "2026-12-01",
       "earliestPublicDisclosure": "2026-10-08",
       "lastModification": "2026-12-08"
+    }
+  },
+  {
+    "recordId": "01a26005-6a2c-7f04-ae42-6eb28508bfa3",
+    "applicant": "TechThanks LLC",
+    "product": {
+      "productType": "validatorProduct",
+      "DN": {
+        "CN": "Musubi Validator",
+        "O": "TechThanks LLC",
+        "C": "JP"
+      },
+      "minVersion": "0.2.2",
+      "infoURL": "https://musubi.techthanks.co.jp/"
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": true,
+    "containers": {
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/avif"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime"
+        ],
+        "audio": [
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/pdf"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-10",
+      "conformance": "2026-12-16",
+      "earliestPublicDisclosure": "2026-12-10",
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a2527a-de83-73dc-b632-b94cd13dcb29",
+    "applicant": "La Casa Sibarita S.L.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Tomaatoma",
+        "O": "La Casa Sibarita S.L.",
+        "C": "ES"
+      },
+      "minVersion": "",
+      "infoURL": "https://tomaatoma.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-07",
+      "conformance": "2026-12-16",
+      "earliestPublicDisclosure": "2026-12-07",
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a21561-e2e3-7a84-971a-0f05e968d482",
+    "applicant": "DIGITALPASSION LTD",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "kontiqo",
+        "O": "DIGITALPASSION LTD",
+        "C": "CY"
+      },
+      "minVersion": "",
+      "infoURL": "https://kontiqo.io",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-26",
+      "conformance": "2026-12-16",
+      "earliestPublicDisclosure": "2026-11-02",
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a1c5d4-cf30-79d1-a3d2-b74fb66d3d7a",
+    "applicant": "TO LABS AB",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Kive",
+        "O": "TO LABS AB",
+        "C": "SE"
+      },
+      "minVersion": "",
+      "infoURL": "https://kive.ai",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/avif"
+        ],
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/mpeg",
+          "audio/wav"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/avif"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-10",
+      "conformance": "2026-12-16",
+      "earliestPublicDisclosure": "2026-11-30",
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a22f25-0c39-7cc0-a274-a3847ab22dea",
+    "applicant": "JJ INNOVATIVE RESULTS LLC",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "JJIR Content Credentials",
+        "O": "JJ INNOVATIVE RESULTS LLC",
+        "C": "US"
+      },
+      "minVersion": "0.1.0",
+      "infoURL": "https://jjir.org/authenticity",
+      "assurance": {
+        "maxAssuranceLevel": 1,
+        "attestationMethods": [
+          "Apple_AppAttest",
+          "GoogleCloud_CloudHSMKeyAttestation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/svg+xml",
+          "image/gif",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/heif",
+          "image/avif"
+        ],
+        "video": [
+          "video/x-msvideo",
+          "video/mp4",
+          "video/quicktime",
+          "video/x-bmff-based"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/svg+xml",
+          "image/gif",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/heif",
+          "image/avif"
+        ],
+        "video": [
+          "video/x-msvideo",
+          "video/mp4",
+          "video/quicktime",
+          "video/x-bmff-based"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "externalManifests": {
+      "generation": true,
+      "validation": true
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-01",
+      "conformance": "2026-12-16",
+      "earliestPublicDisclosure": "2026-12-01",
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a241fc-a670-71f2-a266-b08d9ee7a8b7",
+    "applicant": "GovRadar GmbH",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "GovRadar",
+        "O": "GovRadar GmbH",
+        "C": "DE",
+        "OU": ""
+      },
+      "minVersion": "prod-2026-12-02",
+      "infoURL": "https://www.govradar.net/lösung",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "documents": [
+          "application/pdf",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-04",
+      "conformance": "2026-12-16",
+      "earliestPublicDisclosure": "2026-12-04",
+      "lastModification": "2026-12-16"
+    }
+  },
+  {
+    "recordId": "01a27679-2126-7625-a097-31b11617f3e9",
+    "applicant": "Utopia Dreams VFX, S.L.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Utopia Dreams Platform",
+        "O": "Utopia Dreams VFX, S.L.",
+        "C": "ES"
+      },
+      "minVersion": "1",
+      "infoURL": "https://app.utopiadreams-vfx.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "video": [
+          "video/mp4"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-15",
+      "conformance": "2026-12-17",
+      "earliestPublicDisclosure": "2026-12-14",
+      "lastModification": "2026-12-17"
+    }
+  },
+  {
+    "recordId": "01a20e5a-d50b-728f-be66-8d646f18beca",
+    "applicant": "Exquillin Digital SRL",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Rawenger",
+        "O": "Exquillin Digital SRL",
+        "C": "BE"
+      },
+      "minVersion": "1.0.0",
+      "infoURL": "https://rawenger.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": true,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-24",
+      "conformance": "2026-12-17",
+      "earliestPublicDisclosure": "2026-12-01",
+      "lastModification": "2026-12-17"
+    }
+  },
+  {
+    "recordId": "01a179f5-ec76-7680-8add-616575d77bdb",
+    "applicant": "SightEffect GmbH",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Visual DNAI",
+        "O": "SightEffect GmbH",
+        "C": "CH",
+        "OU": ""
+      },
+      "minVersion": "",
+      "infoURL": "https://sighteffect.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-10-26",
+      "conformance": "2026-12-17",
+      "earliestPublicDisclosure": "2026-12-01",
+      "lastModification": "2026-12-17"
+    }
+  },
+  {
+    "recordId": "01a21221-25a1-708e-a58e-843b88b5a4d0",
+    "applicant": "Griffonix Inc.",
+    "product": {
+      "productType": "validatorProduct",
+      "DN": {
+        "CN": "Ariadne Mark Verifier",
+        "O": "Griffonix Inc.",
+        "C": "US"
+      },
+      "minVersion": "0.7.3b2",
+      "infoURL": "https://ariadnemark.xyz/verify/"
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": true,
+    "containers": {
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "video": [
+          "video/mp4"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-25",
+      "conformance": "2026-12-17",
+      "earliestPublicDisclosure": "2026-11-25",
+      "lastModification": "2026-12-17"
+    }
+  },
+  {
+    "recordId": "01a178fe-8b38-7a26-bb2e-c63d67b68613",
+    "applicant": "Radius Motion LLC",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "MCP Canvas",
+        "O": "Radius Motion LLC",
+        "C": "US",
+        "OU": "Movie Camera Pro"
+      },
+      "minVersion": "",
+      "infoURL": "https://moviecamerapro.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/svg+xml",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/avif"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime"
+        ],
+        "audio": [
+          "audio/mpeg",
+          "audio/wav"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
+        ],
+        "video": [
+          "video/mp4"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-10-26",
+      "conformance": "2026-12-17",
+      "earliestPublicDisclosure": "2026-10-26",
+      "lastModification": "2026-12-17"
+    }
+  },
+  {
+    "recordId": "01a23f57-fd3d-7c09-b5d8-9dd51b52a4f4",
+    "applicant": "Google LLC",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Homespun",
+        "O": "Google LLC",
+        "C": "US"
+      },
+      "minVersion": "",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg"
+        ],
+        "video": [
+          "video/mp4"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg"
+        ],
+        "video": [
+          "video/mp4"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-04",
+      "conformance": "2026-12-05",
+      "earliestPublicDisclosure": "2026-12-17",
+      "lastModification": "2026-12-05"
+    }
+  },
+  {
+    "recordId": "01a276b7-6ee4-752f-b42b-4a97004f72c9",
+    "applicant": "Google LLC",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "YouTube Video Processing Services",
+        "O": "Google LLC",
+        "C": "US"
+      },
+      "minVersion": "",
+      "infoURL": "https://www.youtube.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "video": [
+          "video/mp4"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime",
+          "video/x-msvideo"
+        ],
+        "audio": [
+          "audio/mp4",
+          "audio/wav",
+          "audio/mpeg",
+          "audio/flac"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-14",
+      "conformance": "2026-12-18",
+      "earliestPublicDisclosure": "2026-12-14",
+      "lastModification": "2026-12-18"
+    }
+  },
+  {
+    "recordId": "01a25bbf-2c2f-7002-9433-f929159728ed",
+    "applicant": "both WORKS Inc.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "bothX C2PA Generator",
+        "O": "both WORKS Inc.",
+        "C": "US"
+      },
+      "minVersion": "",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "video": [
+          "video/quicktime"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ]
+      },
+      "validate": {
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/wav"
+        ]
+      }
+    },
+    "externalManifests": {
+      "generation": true
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-09",
+      "conformance": "2026-12-18",
+      "earliestPublicDisclosure": "2026-12-02",
+      "lastModification": "2026-12-18"
+    }
+  },
+  {
+    "recordId": "01a263ad-5393-79e2-847d-e4366c92f504",
+    "applicant": "Truesight Technology Inc.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Evoto Desktop",
+        "O": "Truesight Technology Inc.",
+        "C": "US"
+      },
+      "minVersion": "",
+      "infoURL": "https://www.evoto.ai",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/tiff"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/tiff"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-11",
+      "conformance": "2026-12-18",
+      "earliestPublicDisclosure": "2026-12-11",
+      "lastModification": "2026-12-18"
+    }
+  },
+  {
+    "recordId": "01a242f7-6b04-7002-a496-29bd359fa664",
+    "applicant": "Turbo Productions Pty Ltd",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Turbo IQ",
+        "O": "Turbo Productions Pty Ltd",
+        "C": "AU"
+      },
+      "minVersion": "1",
+      "infoURL": "https://iq.turbo.net.au",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-04",
+      "conformance": "2026-12-09",
+      "earliestPublicDisclosure": "2026-12-18",
+      "lastModification": "2026-12-09"
+    }
+  },
+  {
+    "recordId": "01a21062-aa40-7a59-bf5f-e1e38393f80c",
+    "applicant": "Arcade Software, Inc.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Arcade",
+        "O": "Arcade Software, Inc.",
+        "C": "US"
+      },
+      "minVersion": "",
+      "infoURL": "https://arcade.software/",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "video": [
+          "video/mp4"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-25",
+      "conformance": "2026-12-18",
+      "earliestPublicDisclosure": "2026-11-24",
+      "lastModification": "2026-12-18"
+    }
+  },
+  {
+    "recordId": "01a1afcb-5573-7fa8-9aca-35ceb4cfaec2",
+    "applicant": "Record Sure Limited",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Recordsure",
+        "O": "Record Sure Limited",
+        "C": "GB"
+      },
+      "minVersion": "1.0.0",
+      "infoURL": "https://recordsure.com",
+      "assurance": {
+        "maxAssuranceLevel": 1,
+        "attestationMethods": [
+          "Microsoft_AzureAttestation",
+          "Microsoft_AzureManagedHSMAttestation"
+        ]
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": true,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/svg+xml",
+          "image/gif",
+          "image/tiff",
+          "image/webp"
+        ],
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/pdf",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+          "application/vnd.oasis.opendocument.text",
+          "application/vnd.oasis.opendocument.spreadsheet",
+          "application/vnd.oasis.opendocument.presentation",
+          "application/vnd.oasis.opendocument.graphics"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/svg+xml",
+          "image/gif",
+          "image/tiff",
+          "image/webp"
+        ],
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/pdf",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+          "application/vnd.oasis.opendocument.text",
+          "application/vnd.oasis.opendocument.spreadsheet",
+          "application/vnd.oasis.opendocument.presentation",
+          "application/vnd.oasis.opendocument.graphics"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-06",
+      "conformance": "2026-12-18",
+      "earliestPublicDisclosure": "2026-12-01",
+      "lastModification": "2026-12-18"
+    }
+  },
+  {
+    "recordId": "01a23ec1-fd03-712c-9dae-30871986e1cd",
+    "applicant": "ANDESSTOCK S.A.C.S.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "AndesStock Seal",
+        "O": "ANDESSTOCK S.A.C.S.",
+        "C": "PE"
+      },
+      "minVersion": "0.5.0",
+      "infoURL": "https://andesstock.com/security",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-04",
+      "conformance": "2026-12-18",
+      "earliestPublicDisclosure": "2026-12-03",
+      "lastModification": "2026-12-18"
+    }
+  },
+  {
+    "recordId": "01a19a65-4e1f-76c9-8a18-861c8cf3d575",
+    "applicant": "TikTok Inc.",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "TikTok",
+        "O": "TikTok Inc.",
+        "C": "US"
+      },
+      "minVersion": "",
+      "assurance": {
+        "maxAssuranceLevel": 1,
+        "attestationMethods": [
+          "Android_KeyAttestation",
+          "Google_PlayIntegrity",
+          "Apple_AppAttest"
+        ]
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/webp"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
+        ],
+        "video": [
+          "video/mp4",
+          "video/quicktime"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-02",
+      "conformance": "2026-12-19",
+      "earliestPublicDisclosure": "2026-11-09",
+      "lastModification": "2026-12-19"
+    }
+  },
+  {
+    "recordId": "01a28171-10ad-729f-9d5f-7336a9b94b80",
+    "applicant": "Hamsa Software LTD",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "Oprindo",
+        "O": "Hamsa Software LTD",
+        "C": "GB"
+      },
+      "minVersion": "1.1.0",
+      "infoURL": "https://oprindo.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/avif"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/avif"
+        ]
+      }
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-17",
+      "conformance": "2026-12-20",
+      "earliestPublicDisclosure": "2026-12-17",
+      "lastModification": "2026-12-20"
+    }
+  },
+  {
+    "recordId": "01a1ad8b-24aa-7f2b-a4f5-0f4335720031",
+    "applicant": "The Campaign Studios Technology Limited",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "The Campaign Studios",
+        "O": "The Campaign Studios Technology Limited",
+        "C": "GB"
+      },
+      "minVersion": "",
+      "infoURL": "https://thecampaignstudios.com",
+      "assurance": {
+        "maxAssuranceLevel": 1
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.2"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
+        ]
+      }
+    },
+    "liveVideo": {
+      "supported": false
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-11-05",
+      "conformance": "2026-12-20",
+      "earliestPublicDisclosure": "2026-11-05",
+      "lastModification": "2026-12-20"
+    }
+  },
+  {
+    "recordId": "01a28972-6f75-718e-8617-bac0a1b25d4c",
+    "applicant": "JJ INNOVATIVE RESULTS LLC",
+    "product": {
+      "productType": "generatorProduct",
+      "DN": {
+        "CN": "JJIR Content Credentials L2",
+        "O": "JJ INNOVATIVE RESULTS LLC",
+        "C": "US"
+      },
+      "minVersion": "0.1.0",
+      "infoURL": "https://jjir.org/authenticity",
+      "assurance": {
+        "maxAssuranceLevel": 2,
+        "attestationMethods": [
+          "GoogleCloud_CloudHSMKeyAttestation",
+          "GoogleCloud_ConfidentialVMAttestation"
+        ]
+      },
+      "disallowedSignals": {
+        "inception": [
+          "capturedMedia",
+          "capturedMediaStitched",
+          "nonGenAIDigitalCreation"
+        ]
+      }
+    },
+    "specVersion": [
+      "2.4"
+    ],
+    "conformanceProgramVersion": "0.2",
+    "supportsCompressedManifests": false,
+    "containers": {
+      "generate": {
+        "image": [
+          "image/jpeg",
+          "image/jxl",
+          "image/png",
+          "image/svg+xml",
+          "image/gif",
+          "image/x-adobe-dng",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/heif",
+          "image/avif"
+        ],
+        "video": [
+          "video/x-msvideo",
+          "video/mp4",
+          "video/quicktime",
+          "video/x-bmff-based"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/epub+zip",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/vnd.oasis.opendocument.text",
+          "application/vnd.oasis.opendocument.spreadsheet"
+        ]
+      },
+      "validate": {
+        "image": [
+          "image/jpeg",
+          "image/jxl",
+          "image/png",
+          "image/svg+xml",
+          "image/gif",
+          "image/tiff",
+          "image/webp",
+          "image/heic",
+          "image/heif",
+          "image/avif"
+        ],
+        "video": [
+          "video/x-msvideo",
+          "video/mp4",
+          "video/quicktime",
+          "video/x-bmff-based"
+        ],
+        "audio": [
+          "audio/flac",
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4"
+        ],
+        "documents": [
+          "application/epub+zip",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/vnd.oasis.opendocument.text",
+          "application/vnd.oasis.opendocument.spreadsheet"
+        ]
+      }
+    },
+    "externalManifests": {
+      "generation": true
+    },
+    "status": "conformant",
+    "dates": {
+      "creation": "2026-12-18",
+      "conformance": "2026-12-20",
+      "earliestPublicDisclosure": "2026-12-18",
+      "lastModification": "2026-12-20"
     }
   }
 ]
