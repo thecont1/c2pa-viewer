@@ -231,7 +231,7 @@ export async function jwksDocument(env) {
 // function owns only the standard metadata (iss/iat) and the compact JWS
 // assembly. WebCrypto ECDSA already returns the raw r‖s concatenation JOSE
 // expects — no DER transcoding needed.
-export async function signReceipt(env, claims) {
+export async function signReceipt(env, claims, { typ = 'verification-receipt+jwt' } = {}) {
     const key = await loadReceiptKey(env);
     if (!key) return null;
     const now = Math.floor(Date.now() / 1000);
@@ -240,7 +240,7 @@ export async function signReceipt(env, claims) {
         iat: now,
         ...claims,
     };
-    const header = { alg: ALG, kid: key.kid, typ: 'verification-receipt+jwt' };
+    const header = { alg: ALG, kid: key.kid, typ };
     const signingInput = `${b64urlText(JSON.stringify(header))}.${b64urlText(JSON.stringify(payload))}`;
     const signature = await crypto.subtle.sign(
         { name: 'ECDSA', hash: 'SHA-256' },
@@ -248,6 +248,45 @@ export async function signReceipt(env, claims) {
         new TextEncoder().encode(signingInput),
     );
     return `${signingInput}.${b64url(signature)}`;
+}
+
+function bytesFromB64url(text) {
+    const b64 = text.replaceAll('-', '+').replaceAll('_', '/');
+    const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+}
+
+// Verify a compact JWS this deployment issued: the signature must check
+// against a key this deployment publishes (active or retired) and the header
+// must carry the expected typ — a verification receipt is not a repository
+// receipt even though one key signs both. Returns the payload, or null for
+// anything that does not verify; never throws on malformed input.
+export async function verifyReceiptJws(env, jws, { typ }) {
+    try {
+        if (typeof jws !== 'string' || jws.length > 8192) return null;
+        const parts = jws.split('.');
+        if (parts.length !== 3) return null;
+        const header = JSON.parse(new TextDecoder().decode(bytesFromB64url(parts[0])));
+        if (!header || header.alg !== ALG || header.typ !== typ || typeof header.kid !== 'string') return null;
+        const doc = await jwksDocument(env);
+        const entry = doc && doc.keys.find((k) => k.kid === header.kid);
+        if (!entry) return null;
+        const publicKey = await crypto.subtle.importKey(
+            'jwk', { kty: entry.kty, crv: entry.crv, x: entry.x, y: entry.y },
+            { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
+        );
+        const valid = await crypto.subtle.verify(
+            { name: 'ECDSA', hash: 'SHA-256' }, publicKey,
+            bytesFromB64url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+        );
+        if (!valid) return null;
+        const payload = JSON.parse(new TextDecoder().decode(bytesFromB64url(parts[1])));
+        return payload && typeof payload === 'object' ? { payload, kid: header.kid } : null;
+    } catch {
+        return null;
+    }
 }
 
 // Build the exact claim set for one finished verification. The field names

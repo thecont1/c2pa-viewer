@@ -31,6 +31,12 @@ import {
     wellKnownHandler,
 } from './resolution.js';
 import { createRecoveryHandler, getRecoveryHandler } from './free-recovery.js';
+import {
+    registerManifestHandler,
+    withdrawManifestHandler,
+    getManifestReceiptHandler,
+    verifyManifestReceiptHandler,
+} from './registration-routes.js';
 import { TRUST_ANCHORS, trustListsPayload } from './trust-info.js';
 import { jwksDocument, validateReceiptConfiguration } from './receipts.js';
 import openapiYaml from '../openapi.yaml';
@@ -120,6 +126,15 @@ app.get('/v1/recovery/:job_id', getRecoveryHandler);
 // surface gets applies here per client address.
 app.get('/v1/matches/byBinding', publicRateLimitMw, byBindingHandler);
 app.get('/v1/manifests/:manifestId', publicRateLimitMw, fetchManifestHandler);
+// Store routes (C2PA 2.5 Soft Binding API, storeManifests capability):
+// manifest-only registration and withdrawal. Unauthenticated at the transport
+// — the credential is the store itself, signed by an enrolled certificate,
+// and for withdrawal the secret its maker committed to inside it. Live only
+// when REGISTRATION_ENABLED is "true".
+app.post('/v1/manifests', publicRateLimitMw, registerManifestHandler);
+app.delete('/v1/manifests/:manifestId', publicRateLimitMw, withdrawManifestHandler);
+app.get('/v1/manifests/:manifestId/receipts', publicRateLimitMw, getManifestReceiptHandler);
+app.post('/v1/manifests/:manifestId/receipts', publicRateLimitMw, verifyManifestReceiptHandler);
 app.get('/v1/services/supportedAlgorithms', publicRateLimitMw, supportedAlgorithmsHandler);
 app.get('/v1/services/status', publicRateLimitMw, serviceStatusHandler);
 app.get('/v1/services/capabilities', publicRateLimitMw, capabilitiesHandler);

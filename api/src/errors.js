@@ -23,6 +23,11 @@ const CODE_TITLES = {
     payment_required: 'Payment Required',
     insufficient_credits: 'Payment Required',
     not_found: 'Not Found',
+    manifest_invalid: 'Unprocessable Entity',
+    profile_violation: 'Unprocessable Entity',
+    registrar_not_enrolled: 'Forbidden',
+    registration_allowance_exhausted: 'Too Many Requests',
+    registration_budget_exhausted: 'Too Many Requests',
     gone: 'Gone',
 };
 
