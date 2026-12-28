@@ -234,7 +234,8 @@ const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
     const blocked = await withdrawStore(w.deps, { manifestId: id, authorization: `Bearer ${SECRET}` });
     check('and cannot be withdrawn until its maker presents it', blocked.status === 403);
     const fetched = await fetchManifestHandler(handlerCtx(w, { param: { manifestId: id } }));
-    check('and is served as immutable', /immutable/.test(fetched.headers.get('cache-control')));
+    check('and is served with a short cache lifetime, since its maker may yet register and withdraw it',
+        fetched.headers.get('cache-control') === 'public, max-age=300', fetched.headers.get('cache-control'));
 
     const body = await (await post(w, 'minimal-p')).json();
     const after = w.db.sqlite.query('SELECT origin, withdraw_hash, validation_state, registered_at FROM sb_manifests WHERE manifest_id = ?').get(id);
@@ -298,6 +299,20 @@ const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
         raced && res.status === 410 && (await res.json()).code === 'gone', res.status);
 }
 
+// An ingestion holding a stale read rewrites the bytes mid-withdrawal.
+{
+    const w = world();
+    const { manifestId } = await (await post(w, 'minimal-p')).json();
+    let raced = false;
+    const bucket = { ...w.bucket, async delete(key) {
+        await w.bucket.delete(key);
+        if (!raced) { raced = true; await w.bucket.put(key, fixture('minimal-p')); }
+    } };
+    const res = await withdrawStore({ ...w.deps, bucket }, { manifestId, authorization: `Bearer ${SECRET}` });
+    check('a withdrawal leaves no bytes behind when an ingestion rewrites them mid-way',
+        raced && res.status === 204 && w.bucket.objects.size === 0, `objects=${w.bucket.objects.size}`);
+}
+
 // Enrolment never activates a registrar admission would not consult.
 {
     const db = sqliteD1();
@@ -327,6 +342,8 @@ const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
     check('a store without a commitment registers as not withdrawable', body.withdrawable === false, body);
     const res = await withdrawStore(w.deps, { manifestId: body.manifestId, authorization: `Bearer ${SECRET}` });
     check('and its withdrawal is refused', res.status === 403 && w.bucket.objects.size === 1);
+    const fetched = await fetchManifestHandler(handlerCtx(w, { param: { manifestId: body.manifestId } }));
+    check('so it alone is served as immutable', /immutable/.test(fetched.headers.get('cache-control')));
 }
 
 // Transport-level refusals and budgets.

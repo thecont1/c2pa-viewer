@@ -82,7 +82,7 @@ export async function fetchManifestHandler(c) {
         return problem(404, 'not_found', { detail: 'No manifest with that identifier.' });
     }
     const row = await c.env.DB.prepare(
-        'SELECT object_key, withdraw_hash FROM sb_manifests WHERE manifest_id = ?'
+        'SELECT object_key, origin, withdraw_hash FROM sb_manifests WHERE manifest_id = ?'
     ).bind(id).first();
     if (!row) {
         return problem(404, 'not_found', { detail: 'No manifest with that identifier.' });
@@ -94,14 +94,17 @@ export async function fetchManifestHandler(c) {
         return problem(404, 'not_found', { detail: 'Manifest bytes are unavailable.' });
     }
     // The bytes behind an id never change, but a store its maker can
-    // withdraw must stop being served soon after withdrawal — so only stores
-    // without a withdrawal commitment are cached as immutable.
+    // withdraw must stop being served soon after withdrawal. One found by
+    // verification can still be registered and then withdrawn, and a cached
+    // response cannot be recalled — so only a registered store without a
+    // commitment, which can never be withdrawn, is cached as immutable.
+    const permanent = row.origin === 'registration' && !row.withdraw_hash;
     return new Response(obj.body, {
         headers: {
             'content-type': 'application/c2pa',
-            'cache-control': row.withdraw_hash
-                ? `public, max-age=${WITHDRAWABLE_MAX_AGE}`
-                : 'public, max-age=31536000, immutable',
+            'cache-control': permanent
+                ? 'public, max-age=31536000, immutable'
+                : `public, max-age=${WITHDRAWABLE_MAX_AGE}`,
         },
     });
 }
@@ -293,6 +296,11 @@ async function isWithdrawn(db, manifestId) {
 // answers 404 and a retry of the withdrawal completes it. The other order
 // could leave published bytes with nothing pointing at them and no way to
 // find them again.
+//
+// Bytes go again after the tombstone commits, because an ingestion working
+// from a stale read can rewrite them in between. A rewrite before the second
+// delete is removed by it; one after it is removed by that ingestion's own
+// final tombstone check.
 async function purgeManifest(db, bucket, manifestId, objectKey) {
     await bucket.delete(objectKey);
     const statements = [
@@ -302,6 +310,7 @@ async function purgeManifest(db, bucket, manifestId, objectKey) {
         db.prepare('DELETE FROM sb_manifests WHERE manifest_id = ?').bind(manifestId),
     ];
     await db.batch(statements);
+    await bucket.delete(objectKey);
 }
 
 function timingSafeEqualHex(a, b) {

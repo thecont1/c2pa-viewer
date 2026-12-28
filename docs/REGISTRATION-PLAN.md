@@ -75,7 +75,7 @@ The secret is 32–128 characters of `A–Z a–z 0–9 - _` (base64url of 32 ra
 
 `DELETE /v1/manifests/{manifestId}` with the secret returns `204`, deletes the store bytes, bindings and index row, and writes a permanent tombstone. The identifier is the SHA-256 of the store bytes, so the tombstone blocks those exact bytes from re-entering by either route. `indexManifestStore` checks the tombstone before any write and again after the last one.
 
-Withdrawal does not remove the manifest embedded in copies already shared, erase the watermark, or recall bytes a third party already fetched. A withdrawable store is served with `max-age=300`; others stay immutable.
+Withdrawal does not remove the manifest embedded in copies already shared, erase the watermark, or recall bytes a third party already fetched. Stores are served with `max-age=300`, including those found by verification, whose maker may still register and withdraw them. Only a registered store without a commitment, which can never be withdrawn, is served as immutable.
 
 ### Change from the draft, and why
 
@@ -107,7 +107,7 @@ Recovery reconstructed lookup values as `BCH_5*<bits>`. Adobe's reference builds
 
 | Command | Covers |
 |---|---|
-| `bun scripts/registration-test.mjs` | 77 checks: admission of 3 good and 16 refused fixture stores under the Worker's own wasm engine; storage, origins, insert races, tombstones, budgets, receipts and the registrar limit against SQLite built from the migration chain |
+| `bun scripts/registration-test.mjs` | 79 checks: admission of 3 good and 16 refused fixture stores under the Worker's own wasm engine; storage, origins, insert races, tombstones, budgets, receipts and the registrar limit against SQLite built from the migration chain |
 | `bun scripts/contract-test.mjs` | The four routes under `wrangler dev`, with the flag on and as shipped (off): success schemas, every documented error reproduced, receipt checked against the published JWKS |
 | `bun scripts/recovery-e2e-test.mjs` (container on :8080) | Register with no asset → recompress the image → `recovered` → withdraw → `unresolved` |
 | `cargo test --manifest-path api/container-rs/Cargo.toml` | Both lookup spellings |

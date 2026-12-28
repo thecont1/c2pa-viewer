@@ -1108,10 +1108,10 @@ paths:
         any signed metadata assertions (EXIF, coordinates, authorship).
         Public by design and immutable: the bytes behind an identifier
         never change, and response-level redaction controls such as
-        `strip_gps` never apply to the archive. A store that carries its
-        maker's withdrawal commitment can be withdrawn
-        (`DELETE /manifests/{manifestId}`) and is therefore served with a
-        short cache lifetime; every other store is served as permanent.
+        `strip_gps` never apply to the archive. A store can be withdrawn by
+        its maker (`DELETE /manifests/{manifestId}`), so responses carry a
+        five-minute cache lifetime; only a registered store without a
+        withdrawal commitment is served as immutable.
         Stores registered through `POST /manifests` are limited to the
         `share-minimal-v1` profile and carry none of the metadata
         assertions named above.

@@ -291,8 +291,9 @@ repository endpoints:
   no decoding ambiguity anywhere in the path.
 - `GET /v1/manifests/{manifestId}` — spec fetch, unauthenticated per spec:
   serves the raw JUMBF manifest store bytes as `application/c2pa`,
-  immutable (content-addressed) and cached forever unless the store is
-  withdrawable (see the retention model below). Bytes are exactly what
+  content-addressed. Cached for five minutes, or as immutable for a
+  registered store that can never be withdrawn (see the retention model
+  below). Bytes are exactly what
   was embedded at index time — consumers validate them with
   `Reader::with_manifest_data_and_stream` against the asset in hand.
 - `GET /v1/services/{capabilities,status,supportedAlgorithms}` — spec
@@ -338,9 +339,10 @@ Retention model — public, verbatim, and split by how a store arrived.
   secret whose SHA-256 the maker signed into the store, so only a store
   that carries that commitment — and that this registry has seen through
   the store route — can be withdrawn. Withdrawal does not reach copies
-  already shared or bytes a third party already fetched; a withdrawable
-  store is therefore served with a five-minute cache lifetime rather than
-  as immutable.
+  already shared or bytes a third party already fetched. Any store that
+  is or could become withdrawable, those found by verification included,
+  is therefore served with a five-minute cache lifetime rather than as
+  immutable.
 
 **6.2 — Indexing at verification time.** The registry's value scales with
 coverage, so verification doubles as indexing:
