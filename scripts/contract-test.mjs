@@ -1155,8 +1155,9 @@ async function validateErrorContract(reproductions) {
 }
 
 // The configuration as shipped: REGISTRATION_ENABLED comes from
-// wrangler.jsonc, not from the harness. The store routes do not exist and
-// capabilities says so; receipts, which attest any held store, still answer.
+// wrangler.jsonc, not from the harness. Registration does not exist and
+// capabilities says so; receipts still answer, and a store registered while
+// the flag was on (minimal-p-named, by the error walk) can still be withdrawn.
 async function checkRegistrationDisabled(base, seed) {
     console.log('\n== registration flag off (shipped default) ==');
     // The error walk exhausted the per-address budget and the local limiter
@@ -1167,8 +1168,15 @@ async function checkRegistrationDisabled(base, seed) {
     }
     const post = await postStore(base, 'minimal-p-named');
     row('flag off: registerManifest is 404', post.status === 404 && post.json && post.json.code === 'not_found', `status=${post.status}`);
-    const del = await req('DELETE', `${base}/v1/manifests/${seed.manifestId}`, { headers: { authorization: `Bearer ${WITHDRAWAL_SECRET}` } });
-    row('flag off: withdrawManifest is 404', del.status === 404 && del.json && del.json.code === 'not_found', `status=${del.status}`);
+    const registeredUrl = `${base}/v1/manifests/${createHash('sha256').update(registryStore('minimal-p-named')).digest('hex')}`;
+    const wrong = await req('DELETE', registeredUrl, { headers: { authorization: `Bearer ${'x'.repeat(43)}` } });
+    const held = await req('GET', registeredUrl);
+    row('flag off: withdrawManifest still refuses the wrong secret', wrong.status === 403 && held.status === 200,
+        `delete=${wrong.status} fetch=${held.status}`);
+    const del = await req('DELETE', registeredUrl, { headers: { authorization: `Bearer ${WITHDRAWAL_SECRET}` } });
+    const gone = await req('GET', registeredUrl);
+    row('flag off: a registered store can still be withdrawn', del.status === 204 && gone.status === 404,
+        `delete=${del.status} fetch=${gone.status}`);
     const caps = await req('GET', `${base}/v1/services/capabilities`);
     row('flag off: capabilities omit storeManifests',
         caps.status === 200 && Array.isArray(caps.json.supportedCapabilities) && caps.json.supportedCapabilities.length === 0, caps.text.slice(0, 120));

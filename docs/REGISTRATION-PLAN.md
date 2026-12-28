@@ -29,12 +29,12 @@ All under `/v1`, C2PA 2.5 Soft Binding API shapes ([Decoupled.html](https://spec
 | Route | Purpose | Gate |
 |---|---|---|
 | `POST /manifests[?returnReceipt=true]` | Register a bare store (`application/c2pa`) | `REGISTRATION_ENABLED` |
-| `DELETE /manifests/{manifestId}` | Withdraw, `Authorization: Bearer <secret>` | `REGISTRATION_ENABLED` |
+| `DELETE /manifests/{manifestId}` | Withdraw, `Authorization: Bearer <secret>` | always on; needs the store's secret |
 | `GET /manifests/{manifestId}/receipts` | Repository receipt | public |
 | `POST /manifests/{manifestId}/receipts` | Verify a receipt | public |
 | `GET /services/capabilities` | Now returns the required `supportedCapabilities`; lists `storeManifests` only while the flag is on | public |
 
-With the flag off the two store routes answer `404` and capabilities omit `storeManifests`. `POST`/`PUT /bindings` are not offered: a binding enters only as a declaration inside a signed store.
+The flag gates registration only. With it off, `POST /manifests` answers `404` and capabilities omit `storeManifests`, which names `POST` and `DELETE` together; withdrawal of stores already registered keeps working. `POST`/`PUT /bindings` are not offered: a binding enters only as a declaration inside a signed store.
 
 ## Admission
 
@@ -122,7 +122,7 @@ Each step needs the owner's approval.
 2. Enrol a registrar: `bun scripts/registrarctl.mjs enrol --id … --name … --cert … --scope issuer|leaf --remote`. At most 32 registrars can be active at once; `enrol` and `resume` refuse beyond that.
 3. Set `REGISTRATION_ENABLED` to `"true"` in `api/wrangler.jsonc` and deploy.
 
-Disable the flag immediately on any store admitted outside the profile or from a signer not enrolled. Reads and recovery are unaffected by the flag.
+Disable the flag immediately on any store admitted outside the profile or from a signer not enrolled. Reads, recovery, receipts and withdrawal are unaffected by the flag. One consequence: a store known only from verification has to be registered by its maker before it can be withdrawn, so it cannot become withdrawable while the flag is off.
 
 ## What Manorama must do
 

@@ -24,8 +24,8 @@ function deps(c) {
     };
 }
 
-// With the flag off the store routes do not exist: 404, and capabilities
-// omits storeManifests — the two must never disagree.
+// The flag closes registration only: POST answers 404 and capabilities omits
+// storeManifests — the two must never disagree.
 function disabled() {
     return problem(404, 'not_found', { detail: 'Manifest registration is not enabled on this deployment.' });
 }
@@ -44,8 +44,10 @@ export async function registerManifestHandler(c) {
     });
 }
 
+// Withdrawal is deliberately not behind the flag. Switching registration off
+// is the emergency stop, and it must not take away a maker's right to remove
+// what is already registered.
 export async function withdrawManifestHandler(c) {
-    if (!registrationEnabled(c.env)) return disabled();
     return withdrawStore(deps(c), {
         manifestId: c.req.param('manifestId'),
         authorization: c.req.header('authorization') || '',

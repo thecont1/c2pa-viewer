@@ -496,9 +496,10 @@ bare manifest store; the asset never leaves the device. Full design and
 settled decisions: `docs/REGISTRATION-PLAN.md`.
 
 - `POST /v1/manifests` (`application/c2pa`, optional `returnReceipt=true`)
-  and `DELETE /v1/manifests/{manifestId}` answer only when
-  `REGISTRATION_ENABLED` is `"true"`; otherwise `404`, and capabilities
-  omit `storeManifests`. `GET`/`POST /v1/manifests/{manifestId}/receipts`
+  answers only when `REGISTRATION_ENABLED` is `"true"`; otherwise `404`,
+  and capabilities omit `storeManifests`. `DELETE
+  /v1/manifests/{manifestId}` is not behind the flag: closing registration
+  must not stop makers withdrawing what is already registered. `GET`/`POST /v1/manifests/{manifestId}/receipts`
   issue and verify the spec's manifest receipt for any held store — a
   compact JWS under the verification-receipt key and JWKS, told apart by
   `typ: manifest-receipt+jwt`.

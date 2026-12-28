@@ -1138,8 +1138,9 @@ paths:
       description: |
         Removes a manifest store, its bindings and its index entry — the
         `DELETE /manifests/{activeManifestId}` store route of the C2PA 2.5
-        Soft Binding API. Available when `storeManifests` is listed by
-        `GET /services/capabilities`.
+        Soft Binding API. Always available: a registered store can be
+        withdrawn even while registration is closed and `storeManifests` is
+        absent from `GET /services/capabilities`.
 
         Authorisation is a secret only the store's maker holds. At signing
         time the generator puts `{ "alg": "sha256", "hash": <hex> }` in an
@@ -2083,7 +2084,8 @@ components:
             Optional capabilities this deployment offers. Absence means not
             supported. `storeManifests` (`POST /manifests`,
             `DELETE /manifests/{manifestId}`) is listed when manifest
-            registration is enabled. `queryByContent`, `queryByReference`
+            registration is enabled; withdrawal answers even when it is
+            not. `queryByContent`, `queryByReference`
             and `storeBindings` are never offered: lookups are by binding
             value, and bindings are read only from signed stores.
     ManifestCreateResult:

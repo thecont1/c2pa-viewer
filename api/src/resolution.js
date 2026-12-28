@@ -11,7 +11,7 @@
 //   GET /.well-known/c2pa-soft-binding-resolution      — discovery   (PUBLIC)
 //
 //   POST   /v1/manifests                — register a bare store      (flagged)
-//   DELETE /v1/manifests/{manifestId}   — withdraw it                (flagged)
+//   DELETE /v1/manifests/{manifestId}   — withdraw it                (always on)
 //   GET|POST /v1/manifests/{manifestId}/receipts — repository receipt (PUBLIC)
 //
 // A store enters the index two ways, and only these two:
@@ -126,7 +126,9 @@ export async function capabilitiesHandler(c) {
     // supportedCapabilities lists the OPTIONAL capabilities only (2.5:
     // queryByContent, queryByReference, storeManifests, storeBindings);
     // byBinding query and manifest fetch are the mandatory core and are not
-    // named. storeManifests appears exactly when the store routes answer.
+    // named. storeManifests covers both POST and DELETE /manifests, so it
+    // appears only while registration is open; withdrawal keeps answering
+    // when it is closed.
     // storeBindings is never offered: a binding enters this registry only as
     // a declaration inside a signed store, never as a bare assertion that
     // some value belongs to some manifest.
