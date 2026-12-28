@@ -238,8 +238,8 @@ function d1(args) {
     if (res.status !== 0) throw new Error(`d1 execute failed: ${res.stdout}\n${res.stderr}`);
 }
 
-function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', `RECEIPT_ISSUER:${RECEIPT_ISSUER}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100', '--var', 'REGISTRATION_ENABLED:true'], {
+function startWrangler(port, configPath, extraVars = ['REGISTRATION_ENABLED:true']) {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', `RECEIPT_ISSUER:${RECEIPT_ISSUER}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100', ...extraVars.flatMap((v) => ['--var', v])], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -1154,6 +1154,34 @@ async function validateErrorContract(reproductions) {
     }
 }
 
+// The configuration as shipped: REGISTRATION_ENABLED comes from
+// wrangler.jsonc, not from the harness. The store routes do not exist and
+// capabilities says so; receipts, which attest any held store, still answer.
+async function checkRegistrationDisabled(base, seed) {
+    console.log('\n== registration flag off (shipped default) ==');
+    // The error walk exhausted the per-address budget and the local limiter
+    // outlives the process, so wait for its window to pass (60 s at most).
+    for (let waited = 0; waited < 75; waited++) {
+        if ((await req('GET', `${base}/v1/services/status`)).status !== 429) break;
+        await new Promise((r) => setTimeout(r, 1000));
+    }
+    const post = await postStore(base, 'minimal-p-named');
+    row('flag off: registerManifest is 404', post.status === 404 && post.json && post.json.code === 'not_found', `status=${post.status}`);
+    const del = await req('DELETE', `${base}/v1/manifests/${seed.manifestId}`, { headers: { authorization: `Bearer ${WITHDRAWAL_SECRET}` } });
+    row('flag off: withdrawManifest is 404', del.status === 404 && del.json && del.json.code === 'not_found', `status=${del.status}`);
+    const caps = await req('GET', `${base}/v1/services/capabilities`);
+    row('flag off: capabilities omit storeManifests',
+        caps.status === 200 && Array.isArray(caps.json.supportedCapabilities) && caps.json.supportedCapabilities.length === 0, caps.text.slice(0, 120));
+    const receipt = await req('GET', `${base}/v1/manifests/${seed.manifestId}/receipts`);
+    row('flag off: getManifestReceipt still answers for a store found by verification',
+        receipt.status === 200 && receipt.json.verified === true, `status=${receipt.status}`);
+    const { verified, ...bare } = receipt.json || {};
+    const checked = await req('POST', `${base}/v1/manifests/${seed.manifestId}/receipts`, {
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(bare),
+    });
+    row('flag off: verifyManifestReceipt still answers', checked.status === 200 && checked.json.verified === true, `status=${checked.status}`);
+}
+
 async function checkUndocumentedRoutes(base, key) {
     console.log('\n== undocumented methods ==');
     const methodChecks = [
@@ -1271,7 +1299,8 @@ async function main() {
     const upstream = startFixtureServer(upstreamPort);
     console.log(`\n== fixture upstream on 127.0.0.1:${upstreamPort} ==`);
     console.log(`== wrangler dev --local on port ${apiPort} (ALLOW_LOCAL_UPSTREAM=1) ==`);
-    const child = startWrangler(apiPort, await writeContainerlessWranglerConfig(API_DIR));
+    const wranglerConfig = await writeContainerlessWranglerConfig(API_DIR);
+    let child = startWrangler(apiPort, wranglerConfig);
 
     const cleanup = async () => {
         await stopChild(child);
@@ -1286,6 +1315,13 @@ async function main() {
         const reproductions = await reproduceErrors(base, keys, upstreamPort);
         await validateErrorContract(reproductions);
         await checkUndocumentedRoutes(base, server.key);
+
+        await stopChild(child);
+        const offPort = await freePort();
+        child = startWrangler(offPort, wranglerConfig, []);
+        const offBase = `http://localhost:${offPort}`;
+        await waitHealth(child, offBase);
+        await checkRegistrationDisabled(offBase, seed);
     } catch (e) {
         row(`contract harness error: ${e.message}`, false);
         if (child.log) console.log('--- wrangler output (tail) ---\n' + child.log.split('\n').slice(-30).join('\n'));

@@ -197,6 +197,10 @@ export async function indexManifestStore(db, bucket, storeBytes, declarations, m
     ).bind(manifestId).first();
     const origin = registration ? 'registration' : 'verification';
     if (!existing) {
+        // The row can still appear between the read above and this insert.
+        // The conflict clause then does what the branches below do: a
+        // registration takes the row over, a verification leaves any
+        // registration fields alone.
         await bucket.put(objectKey, storeBytes, {
             httpMetadata: { contentType: 'application/c2pa' },
         });
@@ -207,7 +211,13 @@ export async function indexManifestStore(db, bucket, storeBytes, declarations, m
                 first_seen_at, last_seen_at, origin, registrar_id, profile,
                 withdraw_hash, registered_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(manifest_id) DO UPDATE SET last_seen_at = excluded.last_seen_at`
+             ON CONFLICT(manifest_id) DO UPDATE SET
+                last_seen_at = excluded.last_seen_at,
+                origin = CASE WHEN excluded.origin = 'registration' THEN excluded.origin ELSE origin END,
+                registrar_id = CASE WHEN excluded.origin = 'registration' THEN excluded.registrar_id ELSE registrar_id END,
+                profile = CASE WHEN excluded.origin = 'registration' THEN excluded.profile ELSE profile END,
+                withdraw_hash = CASE WHEN excluded.origin = 'registration' THEN excluded.withdraw_hash ELSE withdraw_hash END,
+                registered_at = COALESCE(registered_at, excluded.registered_at)`
         ).bind(
             manifestId, objectKey, storeBytes.length,
             meta.active_label ?? null, meta.instance_id ?? null,

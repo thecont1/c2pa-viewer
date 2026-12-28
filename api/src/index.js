@@ -129,10 +129,12 @@ app.get('/v1/manifests/:manifestId', publicRateLimitMw, fetchManifestHandler);
 // Store routes (C2PA 2.5 Soft Binding API, storeManifests capability):
 // manifest-only registration and withdrawal. Unauthenticated at the transport
 // — the credential is the store itself, signed by an enrolled certificate,
-// and for withdrawal the secret its maker committed to inside it. Live only
-// when REGISTRATION_ENABLED is "true".
+// and for withdrawal the secret its maker committed to inside it. These two
+// are live only when REGISTRATION_ENABLED is "true".
 app.post('/v1/manifests', publicRateLimitMw, registerManifestHandler);
 app.delete('/v1/manifests/:manifestId', publicRateLimitMw, withdrawManifestHandler);
+// Receipts attest any held store, whichever way it arrived, so they are
+// public regardless of the registration flag.
 app.get('/v1/manifests/:manifestId/receipts', publicRateLimitMw, getManifestReceiptHandler);
 app.post('/v1/manifests/:manifestId/receipts', publicRateLimitMw, verifyManifestReceiptHandler);
 app.get('/v1/services/supportedAlgorithms', publicRateLimitMw, supportedAlgorithmsHandler);

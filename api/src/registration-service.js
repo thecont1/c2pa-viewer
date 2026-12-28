@@ -206,7 +206,10 @@ export async function registerStore(deps, req) {
         withdraw_hash: admitted.withdrawalCommitment,
     });
     if (!indexed) return problem(500, 'internal_error', { detail: 'The store could not be indexed.' });
-    if (indexed.withdrawn) {
+    // Answer from what is stored, not from what was submitted. A row missing
+    // here means a withdrawal landed after indexing finished.
+    const row = indexed.withdrawn ? null : await manifestRow(db, indexed.manifest_id);
+    if (!row) {
         return problem(410, 'gone', {
             detail: 'This manifest store was withdrawn by its maker and cannot be registered again.',
         });
@@ -223,11 +226,11 @@ export async function registerStore(deps, req) {
     const body = {
         manifestId: indexed.manifest_id,
         alreadyRegistered: indexed.already_registered,
-        withdrawable: !!admitted.withdrawalCommitment,
+        withdrawable: !!row.withdraw_hash,
         profile: admitted.profile,
     };
     if (req.returnReceipt) {
-        const receipt = await repositoryReceipt(env, await manifestRow(db, indexed.manifest_id));
+        const receipt = await repositoryReceipt(env, row);
         if (receipt) body.receipt = receipt;
     }
     return new Response(JSON.stringify(body), {

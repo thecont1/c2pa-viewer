@@ -71,7 +71,20 @@ const TRUSTMARK_SCHEMAS = new Map([
 // piece of personal text people do not realise they are publishing.
 const NEUTRAL_TITLE = /^(photograph|image|source)(\.(jpe?g|png|webp|heic|heif|avif|tiff?))?$/;
 const INSTANCE_ID = /^xmp[:.]iid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-const ACTION_NAME = /^c2pa\.[a-z_.]{1,48}$/;
+// C2PA 2.5 Technical Specification, Table 4 "List of pre-defined actions",
+// complete (names it marks deprecated are still defined). A name outside it
+// is free text under a c2pa. prefix.
+const ACTION_NAMES = new Set([
+    'c2pa.addedText', 'c2pa.adjustedColor', 'c2pa.changedSpeed', 'c2pa.color_adjustments',
+    'c2pa.converted', 'c2pa.created', 'c2pa.cropped', 'c2pa.deleted',
+    'c2pa.drawing', 'c2pa.dubbed', 'c2pa.edited', 'c2pa.edited.metadata',
+    'c2pa.enhanced', 'c2pa.filtered', 'c2pa.mastered', 'c2pa.mixed',
+    'c2pa.modified', 'c2pa.opened', 'c2pa.orientation', 'c2pa.placed',
+    'c2pa.published', 'c2pa.redacted', 'c2pa.remixed', 'c2pa.removed',
+    'c2pa.rendered', 'c2pa.repackaged', 'c2pa.resized', 'c2pa.resized.proportional',
+    'c2pa.reviewed', 'c2pa.transcoded', 'c2pa.translated', 'c2pa.trimmed',
+    'c2pa.unknown', 'c2pa.watermarked', 'c2pa.watermarked.bound', 'c2pa.watermarked.unbound',
+]);
 const SELF_URL = /^self#jumbf=[A-Za-z0-9._:/-]{1,200}$/;
 const DIGITAL_SOURCE_TYPE = /^https?:\/\/(cv\.iptc\.org\/newscodes\/digitalsourcetype|c2pa\.org\/digitalsourcetype)\/[A-Za-z]{1,64}$/;
 const MIME = /^image\/[a-z0-9.+-]{1,32}$/;
@@ -405,7 +418,7 @@ export function checkProfile(manifest, { activeLabel, algorithms }) {
         for (const k of unknownKeys(actions, new Set(['actions', 'allActionsIncluded']))) out.push(`actions: ${k} is not admitted`);
         if (actions.actions.length < 1 || actions.actions.length > 16) out.push('actions: between 1 and 16 actions are admitted');
         for (const act of actions.actions) {
-            if (!isPlainObject(act) || typeof act.action !== 'string' || !ACTION_NAME.test(act.action)) {
+            if (!isPlainObject(act) || typeof act.action !== 'string' || !ACTION_NAMES.has(act.action)) {
                 out.push('actions: only C2PA-defined actions are admitted');
                 continue;
             }

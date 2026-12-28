@@ -15,8 +15,9 @@ import { createHash } from 'node:crypto';
 
 import { nodeWasmEngine } from './lib/node-wasm-engine.mjs';
 import { sqliteD1, memoryBucket } from './lib/sqlite-d1.mjs';
-import { admitStore, inspectStore, PROFILE_SHARE_MINIMAL_V1 } from '../api/src/registration.js';
+import { admitStore, checkProfile, inspectStore, MAX_ACTIVE_REGISTRARS, PROFILE_SHARE_MINIMAL_V1 } from '../api/src/registration.js';
 import { registerStore, withdrawStore, getReceipt, verifyReceipt } from '../api/src/registration-service.js';
+import { enrolSql, setStatusSql } from './registrarctl.mjs';
 import { indexManifestStore, byBindingHandler, fetchManifestHandler } from '../api/src/resolution.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -126,6 +127,22 @@ for (const [name, pattern] of REFUSED) {
     check('inspectStore accounts for every byte of the good store', inspectStore(store).ok === true, inspectStore(store));
 }
 
+// Action names are a closed list, not a c2pa. prefix.
+{
+    const handle = await nodeWasmEngine.read(fixture('minimal-p'), 'application/c2pa', null);
+    const { active_manifest: activeLabel, manifests } = handle.store;
+    handle.dispose();
+    const violationsWith = (action) => {
+        const manifest = structuredClone(manifests[activeLabel]);
+        manifest.assertions.find((a) => a.label === 'c2pa.actions.v2').data.actions.push({ action });
+        return checkProfile(manifest, { activeLabel, algorithms }).violations;
+    };
+    check('defined action names are admitted, mixed case and dotted ones included',
+        ['c2pa.adjustedColor', 'c2pa.resized.proportional'].every((a) => violationsWith(a).length === 0));
+    check('an undefined name under the c2pa. prefix is refused',
+        ['c2pa.anika.fifth.birthday', 'c2pa.actions', 'constructor'].every((a) => violationsWith(a).some((v) => v.startsWith('actions:'))));
+}
+
 // --------------------------------------------------- storage and lifecycle --
 
 function world({ registrars = [ISSUER_REGISTRAR], env = {} } = {}) {
@@ -231,6 +248,76 @@ const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
         w.db.sqlite.query('SELECT origin FROM sb_manifests WHERE manifest_id = ?').get(id).origin === 'registration');
     const done = await withdrawStore(w.deps, { manifestId: id, authorization: `Bearer ${SECRET}` });
     check('and it is now withdrawable by its maker', done.status === 204);
+}
+
+// The same two arrivals racing: the other row lands between this call's read
+// and its insert.
+{
+    const decl = [{ alg: 'com.adobe.trustmark.P', block_values: [new TextEncoder().encode(`1*${PAYLOAD}`)] }];
+    const bytes = fixture('minimal-p');
+    const id = sha256Hex(bytes);
+    const reg = { registrar_id: 'test-issuer', profile: PROFILE_SHARE_MINIMAL_V1, withdraw_hash: sha256Hex(SECRET) };
+    const race = async (first, second) => {
+        const w = world();
+        let raced = false;
+        const racingBucket = { ...w.bucket, async put(...args) {
+            if (!raced) { raced = true; await indexManifestStore(w.db, w.bucket, bytes, decl, first.meta, first.reg); }
+            return w.bucket.put(...args);
+        } };
+        await indexManifestStore(w.db, racingBucket, bytes, decl, second.meta, second.reg);
+        return w.db.sqlite.query('SELECT origin, registrar_id, profile, withdraw_hash, registered_at, validation_state FROM sb_manifests WHERE manifest_id = ?').get(id);
+    };
+    const verification = { meta: { validation_state: 'Valid' }, reg: null };
+    const registration = { meta: { validation_state: 'SignatureOnly' }, reg };
+    const isRegistered = (row) => row.origin === 'registration' && row.registrar_id === reg.registrar_id
+        && row.profile === reg.profile && row.withdraw_hash === reg.withdraw_hash && !!row.registered_at;
+
+    const upgraded = await race(verification, registration);
+    check('a registration losing the insert race to a verification still records its provenance and commitment',
+        isRegistered(upgraded) && upgraded.validation_state === 'Valid', upgraded);
+    const kept = await race(registration, verification);
+    check('a verification losing the insert race to a registration leaves its fields alone', isRegistered(kept), kept);
+}
+
+// A withdrawal landing after indexing finished, before the response is built.
+{
+    const w = world();
+    const id = sha256Hex(fixture('minimal-p'));
+    let raced = false;
+    const db = { ...w.db, prepare: (sql) => {
+        const st = w.db.prepare(sql);
+        if (raced || !sql.includes('SELECT manifest_id, store_bytes')) return st;
+        raced = true;
+        return { bind: (...args) => ({ async first() {
+            await withdrawStore(w.deps, { manifestId: id, authorization: `Bearer ${SECRET}` });
+            return st.bind(...args).first();
+        } }) };
+    } };
+    const res = await post({ ...w, deps: { ...w.deps, db } }, 'minimal-p');
+    check('a store withdrawn before the response is built answers 410, not 200',
+        raced && res.status === 410 && (await res.json()).code === 'gone', res.status);
+}
+
+// Enrolment never activates a registrar admission would not consult.
+{
+    const db = sqliteD1();
+    const run = (sql) => db.sqlite.query(sql).all();
+    const enrol = (n) => run(enrolSql({
+        id: `r-${n}`, name: `It's ${n}`, scope: 'leaf', pem: leafPem, sha: `sha-${n}`, profile: PROFILE_SHARE_MINIMAL_V1,
+        maxBytes: 32768, daily: 5000, createdAt: '2026-12-28T00:00:00Z', notes: undefined,
+    }));
+    let enrolled = 0;
+    for (let n = 0; n < MAX_ACTIVE_REGISTRARS; n++) enrolled += enrol(n).length;
+    check('registrars enrol up to the limit and not past it',
+        enrolled === MAX_ACTIVE_REGISTRARS && enrol('extra').length === 0);
+    check('resuming an active registrar at the limit is a no-op success', run(setStatusSql('r-0', 'active')).length === 1);
+    run(setStatusSql('r-0', 'suspended'));
+    check('suspending one makes room for another', enrol('extra').length === 1);
+    check('a suspended registrar cannot resume past the limit',
+        run(setStatusSql('r-0', 'active')).length === 0
+        && run("SELECT status FROM sb_registrars WHERE id = 'r-0'")[0].status === 'suspended');
+    run(setStatusSql('r-1', 'suspended'));
+    check('and resumes once there is room', run(setStatusSql('r-0', 'active')).length === 1);
 }
 
 // A store with no commitment: registered, served immutable, not withdrawable.

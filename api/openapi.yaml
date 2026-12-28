@@ -1156,20 +1156,14 @@ paths:
         this registry has only ever seen embedded in a verified asset, is
         not withdrawable until its maker presents it to `POST /manifests`.
       operationId: withdrawManifest
-      security: []
+      security:
+        - withdrawalSecret: []
       parameters:
         - name: manifestId
           in: path
           required: true
           description: Content-addressed identifier (sha256 of the manifest store bytes).
           schema: { type: string, pattern: '^[0-9a-f]{64}$' }
-        - name: Authorization
-          in: header
-          required: true
-          description: >-
-            `Bearer <withdrawal secret>` — the secret committed to in the
-            store, not an API key.
-          schema: { type: string }
       responses:
         '204':
           description: Manifest store withdrawn.
@@ -1405,7 +1399,9 @@ paths:
         2.5 Soft Binding API. The proof is a compact JWS (ES256, header
         `typ: manifest-receipt+jwt`) verifiable against `GET /jwks.json`;
         its payload states the store's SHA-256, its size, how it arrived
-        (`origin`) and when.
+        (`origin`) and when. Available for every held store, including
+        those found by verification, whether or not manifest registration
+        is enabled.
       operationId: getManifestReceipt
       security: []
       parameters:
@@ -1434,7 +1430,8 @@ paths:
         `POST /manifests/{activeManifestId}/receipts` route of the C2PA 2.5
         Soft Binding API. `verified` is true only when this repository
         issued the receipt for this manifest and still holds the store; a
-        receipt for a withdrawn store answers `404`.
+        receipt for a withdrawn store answers `404`. Available whether or
+        not manifest registration is enabled.
       operationId: verifyManifestReceipt
       security: []
       parameters:
@@ -1775,6 +1772,13 @@ components:
         management for these keys). Legacy `c2pa_live_…` keys keep their
         monthly quota; `c2pa_test_…` keys run against the sandbox and
         never bill quota.
+    withdrawalSecret:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer <withdrawal secret>` — the secret whose
+        SHA-256 the maker signed into the manifest store. Per store, and
+        not an API key: account keys do not authorise withdrawal.
   parameters:
     Include:
       name: include
