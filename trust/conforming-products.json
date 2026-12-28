@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source_sha256": "99bffff4d14f14a895a208cc9af154a9ebc079b639810977f1d4a32cf0993ee5",
+  "source_sha256": "b8530628e5a7dfa8692d49beb70a9cea504d85afa60ba32e49243816bc8189b8",
   "products": {
     "addi ai platform": {
       "name": "Addi AI Platform",
@@ -44,6 +44,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "aidr studio": {
+      "name": "AIDR Studio",
+      "organization": "Clear Audio BV",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "aitonft": {
       "name": "AItoNFT",
       "organization": "ChainAI Networks GmbH",
@@ -68,6 +74,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "andesstock seal": {
+      "name": "AndesStock Seal",
+      "organization": "ANDESSTOCK S.A.C.S.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "anex": {
       "name": "anex",
       "organization": "MITON AI Spice s.r.o.",
@@ -77,6 +89,12 @@
     "anthill ai": {
       "name": "Anthill AI",
       "organization": "Anthill A/S",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "arcade": {
+      "name": "Arcade",
+      "organization": "Arcade Software, Inc.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -167,6 +185,12 @@
     "big blue marble": {
       "name": "Big Blue Marble",
       "organization": "Big Blue Marble Sp. z o.o.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "bothx c2pa generator": {
+      "name": "bothX C2PA Generator",
+      "organization": "both WORKS Inc.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -269,6 +293,12 @@
     "cloudinary": {
       "name": "Cloudinary",
       "organization": "Cloudinary LTD",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "collectif dr photo library": {
+      "name": "Collectif DR Photo Library",
+      "organization": "FM EDITIONS",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -380,6 +410,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "dubformer": {
+      "name": "Dubformer",
+      "organization": "Dubformer, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "dynamicsigner": {
       "name": "DynamicSigner",
       "organization": "EZDRM, INC",
@@ -396,6 +432,12 @@
       "name": "Eddie AI",
       "organization": "Press Play Labs, Inc.",
       "assurance_level": 2,
+      "record_count": 1
+    },
+    "edilia verificador ia": {
+      "name": "Edilia Verificador IA",
+      "organization": "Edilia Tech S.L.",
+      "assurance_level": 1,
       "record_count": 1
     },
     "encypher": {
@@ -428,9 +470,33 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "evoto desktop": {
+      "name": "Evoto Desktop",
+      "organization": "Truesight Technology Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "fairfate watermark": {
+      "name": "FairFate Watermark",
+      "organization": "Tini Things Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "filmatica studio": {
       "name": "Filmatica Studio",
       "organization": "Stefan Fischnaller",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "folnexo": {
+      "name": "Folnexo",
+      "organization": "XML",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "fotoflood": {
+      "name": "FotoFlood",
+      "organization": "FungusGurus LLC",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -572,6 +638,12 @@
       "assurance_level": 1,
       "record_count": 2
     },
+    "govradar": {
+      "name": "GovRadar",
+      "organization": "GovRadar GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "greencheckmark - android": {
       "name": "GreenCheckmark - Android",
       "organization": "Evergreen Labs",
@@ -602,9 +674,21 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "homespun": {
+      "name": "Homespun",
+      "organization": "Google LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "honestli - android": {
       "name": "Honestli - Android",
       "organization": "Honestli Idiotiki Kefalaiouchiki Etaireia",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "horoptic": {
+      "name": "Horoptic",
+      "organization": "Escapement LLC",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -635,6 +719,12 @@
     "identifai watermarking platform": {
       "name": "identifAI Watermarking Platform",
       "organization": "identifAI Labs S.p.A.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "imagerelease": {
+      "name": "imageRelease",
+      "organization": "imageRelease Ltd",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -716,6 +806,18 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "jjir content credentials l2": {
+      "name": "JJIR Content Credentials L2",
+      "organization": "JJ INNOVATIVE RESULTS LLC",
+      "assurance_level": 2,
+      "record_count": 1
+    },
+    "jjir content credentials": {
+      "name": "JJIR Content Credentials",
+      "organization": "JJ INNOVATIVE RESULTS LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "jovi albums": {
       "name": "JOVI Albums",
       "organization": "vivo Mobile Communication Co., Ltd.",
@@ -752,6 +854,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "kive": {
+      "name": "Kive",
+      "organization": "TO LABS AB",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "klarum": {
       "name": "Klarum",
       "organization": "Klarum Technologies AB",
@@ -779,6 +887,12 @@
     "ledra": {
       "name": "Ledra",
       "organization": "HOLY Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "lens proof desktop": {
+      "name": "Lens Proof Desktop",
+      "organization": "Fieldnotes dot Dev Opc",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -830,6 +944,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "lumethic": {
+      "name": "Lumethic",
+      "organization": "By FX GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "lumid": {
       "name": "Lumid",
       "organization": "Valid Technologies GmbH",
@@ -845,6 +965,12 @@
     "macaron ai": {
       "name": "MACARON AI",
       "organization": "Mindverse Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "madlens": {
+      "name": "MadLens",
+      "organization": "NXTDM LLP",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -889,6 +1015,12 @@
       "organization": "MarkMaker LLC",
       "assurance_level": 1,
       "record_count": 2
+    },
+    "mcp canvas": {
+      "name": "MCP Canvas",
+      "organization": "Radius Motion LLC",
+      "assurance_level": 1,
+      "record_count": 1
     },
     "meshy": {
       "name": "Meshy",
@@ -962,6 +1094,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "nodelhx content credentials signer - backend": {
+      "name": "Nodelhx Content Credentials Signer - BACKEND",
+      "organization": "Shenzhen Xuanzhou Nuoshu Technology Co., Ltd.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "noosphere technologies": {
       "name": "Noosphere Technologies",
       "organization": "Noosphere Technologies, Inc.",
@@ -1010,6 +1148,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "onetime": {
+      "name": "OneTime",
+      "organization": "OneTime Verify, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "openai media service": {
       "name": "OpenAI Media Service",
       "organization": "OpenAI OpCo, LLC",
@@ -1020,7 +1164,7 @@
       "name": "Oprindo",
       "organization": "Hamsa Software LTD",
       "assurance_level": 1,
-      "record_count": 1
+      "record_count": 2
     },
     "or3l studio": {
       "name": "OR3L Studio",
@@ -1073,6 +1217,12 @@
     "photo mechanic": {
       "name": "Photo Mechanic",
       "organization": "Camera Bits, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "picsmith": {
+      "name": "Picsmith",
+      "organization": "Hub Labs LLC",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1220,6 +1370,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "rawenger": {
+      "name": "Rawenger",
+      "organization": "Exquillin Digital SRL",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "realreel android": {
       "name": "RealReel Android",
       "organization": "Whole Earth Labs LLC",
@@ -1247,6 +1403,12 @@
     "reconize": {
       "name": "Reconize",
       "organization": "Lil Dog Productions, LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "recordsure": {
+      "name": "Recordsure",
+      "organization": "Record Sure Limited",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1320,7 +1482,7 @@
       "name": "SamuRAI",
       "organization": "SamuRAI OS",
       "assurance_level": 1,
-      "record_count": 1
+      "record_count": 2
     },
     "sap watermark service": {
       "name": "SAP Watermark Service",
@@ -1508,6 +1670,12 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "the campaign studios": {
+      "name": "The Campaign Studios",
+      "organization": "The Campaign Studios Technology Limited",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "themes": {
       "name": "Themes",
       "organization": "vivo Mobile Communication Co., Ltd.",
@@ -1520,8 +1688,20 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "tiktok": {
+      "name": "TikTok",
+      "organization": "TikTok Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "time2prove android": {
       "name": "TIME2PROVE Android",
+      "organization": "time2prove S.L",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "time2prove ios": {
+      "name": "TIME2PROVE iOS",
       "organization": "time2prove S.L",
       "assurance_level": 1,
       "record_count": 1
@@ -1535,6 +1715,12 @@
     "tmkr": {
       "name": "TMKR",
       "organization": "TMKR AI, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "tomaatoma": {
+      "name": "Tomaatoma",
+      "organization": "La Casa Sibarita S.L.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1598,9 +1784,21 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "turbo iq": {
+      "name": "Turbo IQ",
+      "organization": "Turbo Productions Pty Ltd",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "upp campaign studio": {
       "name": "UPP Campaign Studio",
       "organization": "Unified Production Platform, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "utopia dreams platform": {
+      "name": "Utopia Dreams Platform",
+      "organization": "Utopia Dreams VFX, S.L.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1658,6 +1856,18 @@
       "assurance_level": 1,
       "record_count": 1
     },
+    "vimmerse": {
+      "name": "Vimmerse",
+      "organization": "Vimmerse, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "visual dnai": {
+      "name": "Visual DNAI",
+      "organization": "SightEffect GmbH",
+      "assurance_level": 1,
+      "record_count": 1
+    },
     "vivo albums": {
       "name": "vivo Albums",
       "organization": "vivo Mobile Communication Co., Ltd.",
@@ -1697,6 +1907,24 @@
     "vwfndr mbl ios": {
       "name": "VWFNDR MBL iOS",
       "organization": "Nuevo.Studio LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "warm asset signing": {
+      "name": "WARM asset signing",
+      "organization": "WritersLogic, Inc.",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "what's new art shield": {
+      "name": "What's New Art Shield",
+      "organization": "WNWY LLC",
+      "assurance_level": 1,
+      "record_count": 1
+    },
+    "widar sign": {
+      "name": "widar Sign",
+      "organization": "Bynn Intelligence, Inc.",
       "assurance_level": 1,
       "record_count": 1
     },
@@ -1746,7 +1974,7 @@
       "name": "YouTube Video Processing Services",
       "organization": "Google LLC",
       "assurance_level": 1,
-      "record_count": 1
+      "record_count": 2
     },
     "youtube": {
       "name": "YouTube",
