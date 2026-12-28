@@ -62,7 +62,24 @@ const MAX_SYNC_BYTES = 20 * 1024 * 1024;
 // surface exactly as production data exercises it.
 const PHASE1_OPERATION_IDS = ['verifyAsset', 'verifyMini', 'createJob', 'getJob', 'getTrustLists', 'getOpenApi', 'getJwks',
     'queryByBinding', 'fetchManifest', 'resolutionSupportedAlgorithms', 'resolutionStatus', 'resolutionCapabilities',
-    'createRecoveryCheck', 'getRecoveryCheck'];
+    'createRecoveryCheck', 'getRecoveryCheck',
+    // Manifest-only registration (docs/REGISTRATION-PLAN.md). Order matters
+    // for the success walk: the receipt routes need the registered store and
+    // withdrawal removes it.
+    'registerManifest', 'getManifestReceipt', 'verifyManifestReceipt', 'withdrawManifest'];
+
+// Registration fixtures: bare stores signed with the c2pa-js test
+// certificate, whose issuer the harness enrols as a registrar. The withdrawal
+// secret is the fixtures' public one (scripts/make-registry-fixtures.mjs).
+const REGISTRY_FIXTURES = join(ROOT, 'fixtures/registry');
+const registryStore = (name) => readFileSync(join(REGISTRY_FIXTURES, `${name}.c2pa`));
+const WITHDRAWAL_SECRET = 'registry-fixture-withdrawal-secret-0001';
+const REGISTERED_ALG = 'com.adobe.trustmark.P';
+const REGISTERED_VALUE_B64 = Buffer.from('1*0110100111010001011100101001110100010111001010011010001011101', 'ascii').toString('base64');
+const postStore = (base, name, query = '') => req('POST', `${base}/v1/manifests${query}`, {
+    headers: { 'content-type': 'application/c2pa' },
+    body: registryStore(name),
+});
 
 // Task scope explicitly covers these documented error statuses. 400/500 are
 // documented generically on /verify but are outside the requested matrix.
@@ -222,7 +239,7 @@ function d1(args) {
 }
 
 function startWrangler(port, configPath) {
-    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', `RECEIPT_ISSUER:${RECEIPT_ISSUER}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100'], {
+    const child = spawn(WRANGLER, ['dev', '--local', '-c', configPath, '--port', String(port), '--var', 'ALLOW_LOCAL_UPSTREAM:1', '--var', 'R2_ACCESS_KEY_ID:contract-test-only', '--var', 'R2_SECRET_ACCESS_KEY:contract-test-only', '--var', `RECEIPT_SIGNING_KEY:${RECEIPT_PRIVATE_JWK}`, '--var', `RECEIPT_ISSUER:${RECEIPT_ISSUER}`, '--var', 'FREE_RECOVERY_MAX_BYTES:600000', '--var', 'FREE_RECOVERY_PER_IP:50', '--var', 'FREE_RECOVERY_GLOBAL:100', '--var', 'REGISTRATION_ENABLED:true'], {
         cwd: API_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
@@ -368,6 +385,95 @@ function checkSurface() {
 let contractJobId = null;
 let recoveryJobId = null;
 
+// The store the success walk registered: { manifestId, receipt, … }.
+let registered = null;
+
+// What must hold while the registered store is held.
+async function registrationSemantics(base) {
+    const id = registered && registered.manifestId;
+    row('registerManifest: manifestId is the SHA-256 of the store bytes',
+        id === createHash('sha256').update(registryStore('minimal-p')).digest('hex'), `id=${id}`);
+    row('registerManifest: a first registration is new, withdrawable, and under share-minimal-v1',
+        !!registered && registered.alreadyRegistered === false && registered.withdrawable === true
+            && registered.profile === 'share-minimal-v1', JSON.stringify(registered).slice(0, 160));
+
+    const receipt = registered && registered.receipt;
+    row('registerManifest: returnReceipt yields a receipt anchored at this repository',
+        !!receipt && receipt['@type'] === 'org.c2pa.manifest-receipt'
+            && receipt.repository.uri === `${RECEIPT_ISSUER}/v1` && receipt.repository.manifestId === id
+            && receipt.anchor.uri === `${RECEIPT_ISSUER}/v1/manifests/${id}/receipts`,
+        JSON.stringify(receipt || null).slice(0, 200));
+    if (receipt) {
+        // Independent verification: the proof checks against the published
+        // JWKS with nothing but WebCrypto.
+        const [h, pl, sig] = receipt.anchor.proof.value.split('.');
+        const header = JSON.parse(Buffer.from(h, 'base64url').toString());
+        const jwks = await req('GET', `${base}/v1/jwks.json`);
+        const jwk = jwks.json && jwks.json.keys.find((k) => k.kid === header.kid);
+        let valid = false;
+        if (jwk) {
+            const pub = await crypto.subtle.importKey('jwk', { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y },
+                { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+            valid = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub,
+                Buffer.from(sig, 'base64url'), new TextEncoder().encode(`${h}.${pl}`));
+        }
+        const payload = JSON.parse(Buffer.from(pl, 'base64url').toString());
+        row('registerManifest: the receipt proof verifies against the published JWKS',
+            valid && header.typ === 'manifest-receipt+jwt' && payload.manifest_id === id && payload.origin === 'registration',
+            `valid=${valid} typ=${header.typ}`);
+        const checked = await req('POST', `${base}/v1/manifests/${id}/receipts`, {
+            headers: { 'content-type': 'application/json' }, body: JSON.stringify(receipt),
+        });
+        row('verifyManifestReceipt: the issued receipt verifies', checked.status === 200 && checked.json.verified === true,
+            `status=${checked.status} body=${checked.text.slice(0, 120)}`);
+        const wrong = await req('POST', `${base}/v1/manifests/${id}/receipts`, {
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...receipt, repository: { ...receipt.repository, manifestId: 'f'.repeat(64) } }),
+        });
+        row('verifyManifestReceipt: a receipt naming another manifest does not verify',
+            wrong.status === 200 && wrong.json.verified === false && typeof wrong.json.error === 'string',
+            `status=${wrong.status} body=${wrong.text.slice(0, 120)}`);
+    }
+
+    const again = await postStore(base, 'minimal-p');
+    row('registerManifest: re-registration is idempotent',
+        again.status === 200 && again.json.manifestId === id && again.json.alreadyRegistered === true && !('receipt' in again.json),
+        `status=${again.status} body=${again.text.slice(0, 120)}`);
+
+    const q = await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent(REGISTERED_ALG)}&value=${encodeURIComponent(REGISTERED_VALUE_B64)}`);
+    row('registerManifest: the signed binding resolves to the registered store',
+        q.status === 200 && q.json.matches.some((m) => m.manifestId === id), q.text.slice(0, 160));
+    const fetched = await fetch(`${base}/v1/manifests/${id}`);
+    const fetchedBytes = Buffer.from(await fetched.arrayBuffer());
+    row('registerManifest: the stored bytes are the submitted bytes, served with a short cache lifetime',
+        fetched.status === 200 && fetchedBytes.equals(registryStore('minimal-p'))
+            && fetched.headers.get('cache-control') === 'public, max-age=300',
+        `status=${fetched.status} cache=${fetched.headers.get('cache-control')}`);
+
+    const caps = await req('GET', `${base}/v1/services/capabilities`);
+    row('resolutionCapabilities: storeManifests is advertised while the store routes answer, storeBindings never',
+        caps.status === 200 && JSON.stringify(caps.json.supportedCapabilities) === JSON.stringify(['storeManifests']),
+        caps.text.slice(0, 160));
+}
+
+// What must hold once it has been withdrawn.
+async function withdrawalSemantics(base, withdrawal) {
+    const id = registered && registered.manifestId;
+    row('withdrawManifest: 204 with an empty body', withdrawal.status === 204 && withdrawal.text === '', `status=${withdrawal.status}`);
+    const q = await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent(REGISTERED_ALG)}&value=${encodeURIComponent(REGISTERED_VALUE_B64)}`);
+    row('withdrawManifest: the binding no longer resolves',
+        q.status === 200 && !q.json.matches.some((m) => m.manifestId === id), q.text.slice(0, 160));
+    const gone = await req('GET', `${base}/v1/manifests/${id}`);
+    row('withdrawManifest: the store is no longer served', gone.status === 404, `status=${gone.status}`);
+    const receipt = await req('GET', `${base}/v1/manifests/${id}/receipts`);
+    row('withdrawManifest: no receipt is issued for a withdrawn store', receipt.status === 404, `status=${receipt.status}`);
+    const again = await postStore(base, 'minimal-p');
+    row('withdrawManifest: the withdrawn store cannot be registered again',
+        again.status === 410 && again.json && again.json.code === 'gone', `status=${again.status} code=${again.json && again.json.code}`);
+    const repeat = await req('DELETE', `${base}/v1/manifests/${id}`, { headers: { authorization: `Bearer ${WITHDRAWAL_SECRET}` } });
+    row('withdrawManifest: a second withdrawal is 404', repeat.status === 404, `status=${repeat.status}`);
+}
+
 async function validateSuccessResponses(base, keys, upstreamPort, seed) {
     console.log('\n== documented success responses ==');
     const C = readFileSync(join(FIXTURES, 'C.jpg'));
@@ -420,6 +526,23 @@ async function validateSuccessResponses(base, keys, upstreamPort, seed) {
         }),
         getOpenApi: () => req('GET', `${base}/v1/openapi.json`),
         getJwks: () => req('GET', `${base}/v1/jwks.json`),
+        registerManifest: async () => {
+            const r = await postStore(base, 'minimal-p', '?returnReceipt=true');
+            if (r.json && r.json.manifestId) registered = r.json;
+            return r;
+        },
+        getManifestReceipt: () => req('GET', `${base}/v1/manifests/${registered ? registered.manifestId : '0'.repeat(64)}/receipts`),
+        verifyManifestReceipt: () => req('POST', `${base}/v1/manifests/${registered ? registered.manifestId : '0'.repeat(64)}/receipts`, {
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(registered ? registered.receipt : {}),
+        }),
+        withdrawManifest: async () => {
+            // Assert everything that depends on the store BEFORE it goes.
+            await registrationSemantics(base);
+            return req('DELETE', `${base}/v1/manifests/${registered ? registered.manifestId : '0'.repeat(64)}`, {
+                headers: { authorization: `Bearer ${WITHDRAWAL_SECRET}` },
+            });
+        },
     };
 
     for (const { operationId, operation } of PHASE1_OPERATIONS) {
@@ -436,6 +559,7 @@ async function validateSuccessResponses(base, keys, upstreamPort, seed) {
             continue;
         }
         const r = await producer();
+        if (operationId === 'withdrawManifest') await withdrawalSemantics(base, r);
         const { schema, mediaType } = responseSchema(response, expectedStatus);
         const validator = schema ? validatorForSchema(schema, `${operationId} response ${expectedStatus}`) : null;
         const schemaPass = !validator || (r.json && validator(r.json) === true);
@@ -788,6 +912,60 @@ async function reproduceErrors(base, keys, upstreamPort) {
         body: 'hello',
     }));
 
+    // ---- manifest-only registration ----
+    // 403 registrar_not_enrolled — a validly signed store whose certificate
+    // chains to a CA nobody enrolled.
+    put('registerManifest', 403, await postStore(base, 'neg-unknown-signer'));
+    // 413 payload_too_large — one byte over the transport cap; refused on
+    // the declared length, before the body is read.
+    put('registerManifest', 413, await req('POST', `${base}/v1/manifests`, {
+        headers: { 'content-type': 'application/c2pa' },
+        body: Buffer.alloc(256 * 1024 + 1),
+    }));
+    // 415 unsupported_media_type — a photograph is not a manifest store.
+    put('registerManifest', 415, await req('POST', `${base}/v1/manifests`, {
+        headers: { 'content-type': 'image/jpeg' },
+        body: readFileSync(join(REGISTRY_FIXTURES, 'share-copy.jpg')),
+    }));
+    // 422 profile_violation — a store carrying thumbnails.
+    const thumb = await postStore(base, 'neg-thumbnail');
+    put('registerManifest', 422, thumb);
+    row('registerManifest: a profile violation names the profile and what broke it',
+        thumb.status === 422 && thumb.json && thumb.json.profile === 'share-minimal-v1'
+            && Array.isArray(thumb.json.violations) && thumb.json.violations.some((v) => v.includes('c2pa.thumbnail.claim')),
+        thumb.text.slice(0, 200));
+    const tampered = await postStore(base, 'neg-tampered');
+    row('registerManifest: a tampered claim is 422 manifest_invalid',
+        tampered.status === 422 && tampered.json && tampered.json.code === 'manifest_invalid'
+            && Array.isArray(tampered.json.validation_codes), tampered.text.slice(0, 200));
+    const notStore = await req('POST', `${base}/v1/manifests`, { headers: { 'content-type': 'application/c2pa' }, body: 'not a store' });
+    row('registerManifest: a body that is not a manifest store is 400', notStore.status === 400, `status=${notStore.status}`);
+
+    // Withdrawal refusals, against a store that stays registered.
+    const kept = await postStore(base, 'minimal-p-named');
+    const keptId = kept.json && kept.json.manifestId;
+    // 401 unauthorized — no secret at all.
+    put('withdrawManifest', 401, await req('DELETE', `${base}/v1/manifests/${keptId}`));
+    // 403 forbidden — a well-formed secret that is not the committed one.
+    put('withdrawManifest', 403, await req('DELETE', `${base}/v1/manifests/${keptId}`, {
+        headers: { authorization: `Bearer ${'x'.repeat(43)}` },
+    }));
+    const still = await req('GET', `${base}/v1/manifests/${keptId}`);
+    row('withdrawManifest: refused withdrawals remove nothing', kept.status === 200 && still.status === 200,
+        `register=${kept.status} fetch=${still.status}`);
+    // An API key is not a withdrawal secret, however valid it is.
+    const withKey = await req('DELETE', `${base}/v1/manifests/${keptId}`, { key: keys.server.key });
+    row('withdrawManifest: a valid API key does not authorise withdrawal', withKey.status === 403, `status=${withKey.status}`);
+
+    // Receipt verification transport refusals.
+    put('verifyManifestReceipt', 413, await req('POST', `${base}/v1/manifests/${keptId}/receipts`, {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ padding: 'x'.repeat(17 * 1024) }),
+    }));
+    put('verifyManifestReceipt', 415, await req('POST', `${base}/v1/manifests/${keptId}/receipts`, {
+        headers: { 'content-type': 'text/plain' }, body: 'hello',
+    }));
+
     // ---- free recovery lane (Phase 7) ----
     // 403 forbidden — no first-party fetch metadata at all: the cross-origin
     // shape every scripted or embedded non-viewer client produces.
@@ -906,6 +1084,16 @@ async function reproduceErrors(base, keys, upstreamPort) {
     put('resolutionSupportedAlgorithms', 429, await req('GET', `${base}/v1/services/supportedAlgorithms`));
     put('queryByBinding', 429, await req('GET', `${base}/v1/matches/byBinding?alg=${encodeURIComponent('com.adobe.trustmark.Q')}&value=${encodeURIComponent('AAAA')}`));
     put('fetchManifest', 429, await req('GET', `${base}/v1/manifests/${'0'.repeat(64)}`));
+    // The store routes sit behind the same per-address budget — refused
+    // before a byte of the body is read or a secret is compared.
+    put('registerManifest', 429, await postStore(base, 'minimal-p-named'));
+    put('withdrawManifest', 429, await req('DELETE', `${base}/v1/manifests/${'0'.repeat(64)}`, {
+        headers: { authorization: `Bearer ${WITHDRAWAL_SECRET}` },
+    }));
+    put('getManifestReceipt', 429, await req('GET', `${base}/v1/manifests/${'0'.repeat(64)}/receipts`));
+    put('verifyManifestReceipt', 429, await req('POST', `${base}/v1/manifests/${'0'.repeat(64)}/receipts`, {
+        headers: { 'content-type': 'application/json' }, body: '{}',
+    }));
 
     return reproductions;
 }
@@ -1027,6 +1215,33 @@ function seedResolutionRegistry(apiDir) {
     return { manifestId, objectKey, alg, valueB64, storeText };
 }
 
+// Enrol the c2pa-js test certificate's issuer as a registrar and clear what
+// earlier runs left behind. Local D1 persists between runs and withdrawal is
+// permanent by design, so without the reset the second run would find its
+// fixture store tombstoned.
+function seedRegistrar(apiDir) {
+    const wrangler = join(ROOT, 'node_modules/.bin/wrangler');
+    const issuerPem = readFileSync(join(FIXTURES, 'certs/es256.pub'), 'utf8')
+        .match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g)[1];
+    const der = Buffer.from(issuerPem.replace(/-----[^-]+-----|\s/g, ''), 'base64');
+    const certSha = createHash('sha256').update(der).digest('hex');
+    const ids = ['minimal-p', 'minimal-p-named'].map((n) => createHash('sha256').update(registryStore(n)).digest('hex'));
+    const inList = ids.map((id) => `'${id}'`).join(', ');
+    const sql = `DELETE FROM sb_withdrawals;
+        DELETE FROM registration_counters;
+        DELETE FROM sb_bindings WHERE manifest_id IN (${inList});
+        DELETE FROM sb_manifests WHERE manifest_id IN (${inList});
+        INSERT OR REPLACE INTO sb_registrars (id, name, scope, cert_pem, cert_sha256, profile, max_store_bytes, daily_cap, status, created_at)
+        VALUES ('contract-test', 'c2pa-js test issuer', 'issuer', '${issuerPem.replace(/'/g, "''")}', '${certSha}', 'share-minimal-v1', 32768, 5000, 'active', '2026-12-28T00:00:00Z');`;
+    const sqlFile = join(apiDir, `.contract-registrar-${process.pid}.sql`);
+    writeFileSync(sqlFile, sql);
+    const res = spawnSync(wrangler, ['d1', 'execute', 'c2pa-verify-api', '--local', '--file', sqlFile], {
+        cwd: apiDir, encoding: 'utf8',
+    });
+    try { unlinkSync(sqlFile); } catch { }
+    if (res.status !== 0) throw new Error(`registrar seed failed: ${res.stdout}\n${res.stderr}`);
+}
+
 // ------------------------------------------------------------------- main --
 
 async function main() {
@@ -1047,6 +1262,8 @@ async function main() {
     // consumption and the budget assertions stop being deterministic.
     d1(['--command', 'DELETE FROM free_recovery_counters']);
     console.log('  free recovery counters reset');
+    seedRegistrar(API_DIR);
+    console.log('  registrar enrolled (c2pa-js test issuer), registration state reset');
 
     const apiPort = await freePort();
     const upstreamPort = await freePort();

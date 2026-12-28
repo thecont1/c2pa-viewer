@@ -274,5 +274,80 @@ check('mismatch never confirms — collisions cannot grade recovered',
 check('missing durability analysis never confirms',
     !wholeImageBindingConfirmed({}) && !wholeImageBindingConfirmed(null));
 
+// — act 7: manifest-only registration (docs/REGISTRATION-PLAN.md) —
+// The registry never sees the photograph. A generator registers the bare
+// store; later, a recompressed copy with no metadata at all is recovered
+// from its watermark; then the maker withdraws the store and the same copy
+// resolves to nothing. Storage is a real SQLite database built from the
+// migration chain and the engine is the Worker's own wasm build, so the
+// only fakes left in this act are the R2 object maps.
+{
+    const { sqliteD1, memoryBucket } = await import('./lib/sqlite-d1.mjs');
+    const { nodeWasmEngine } = await import('./lib/node-wasm-engine.mjs');
+    const { registerStore, withdrawStore } = await import('../api/src/registration-service.js');
+    const { createHash } = await import('node:crypto');
+    const SECRET = 'registry-fixture-withdrawal-secret-0001';
+
+    const regDb = sqliteD1();
+    const regBucket = memoryBucket();
+    const issuerPem = (await readFile(join(ROOT, 'fixtures/certs/es256.pub'), 'utf8'))
+        .match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g)[1];
+    regDb.sqlite.query(
+        `INSERT INTO sb_registrars (id, name, scope, cert_pem, cert_sha256, created_at)
+         VALUES ('e2e', 'e2e issuer', 'issuer', ?, 'e2e', '2026-12-28T00:00:00Z')`
+    ).run(issuerPem);
+    const deps = {
+        env: {}, db: regDb, bucket: regBucket, engine: nodeWasmEngine,
+        algorithms: JSON.parse(await readFile(join(ROOT, 'trust/softbinding-algorithms.json'), 'utf8')).algorithms,
+        trustConfig: await readFile(join(ROOT, 'trust/store.cfg'), 'utf8'),
+    };
+
+    const store = new Uint8Array(await readFile(join(ROOT, 'fixtures/registry/minimal-p.c2pa')));
+    const realLog = console.log;
+    console.log = (...a) => { if (!(typeof a[0] === 'string' && a[0].startsWith('{"event"'))) realLog(...a); };
+    const registered = await registerStore(deps, { contentType: 'application/c2pa', bytes: store, ip: '203.0.113.9', returnReceipt: false });
+    const regBody = await registered.json();
+    check('manifest-only: the bare store registers with no asset in sight',
+        registered.status === 200 && regBody.manifestId === createHash('sha256').update(store).digest('hex'), JSON.stringify(regBody));
+
+    // The copy that travelled: recompressed, every metadata byte gone.
+    const travelled = await readFile(join(ROOT, 'fixtures/registry/share-copy-recompressed.jpg'));
+    const regJobs = fakeBucket();
+    await regJobs.put('e2e/share-copy-recompressed.jpg', travelled);
+    const v7 = await verify(settings, travelled, 'share-copy-recompressed.jpg');
+    check('manifest-only: the travelled copy carries no manifest', !(v7.json.c2pa && v7.json.c2pa.c2pa_data));
+    const cands7 = (v7.json.recovery_decode && v7.json.recovery_decode.candidates) || [];
+    const pCand = cands7.find((c) => c.variant === 'P');
+    check('manifest-only: the watermark decodes from the recompressed pixels',
+        !!pCand && Buffer.from(pCand.lookup_values_b64[0], 'base64').toString('ascii')
+            === '1*0110100111010001011100101001110100010111001010011010001011101',
+        JSON.stringify(cands7).slice(0, 300));
+
+    const regEnv = { DB: regDb, MANIFESTS_BUCKET: regBucket, JOBS_BUCKET: regJobs };
+    const regSpec = { ...spec, object_key: 'e2e/share-copy-recompressed.jpg', filename: 'share-copy-recompressed.jpg' };
+    const body7 = new TextEncoder().encode(JSON.stringify(v7.json)).buffer;
+    const out7 = await maybeRecover({ env: regEnv, spec: regSpec, port, verifyBody: body7, waitUntil: (p) => p.catch(() => {}) });
+    const rec7 = out7 && JSON.parse(new TextDecoder().decode(out7)).recovery;
+    check('manifest-only: the travelled copy recovers the registered manifest',
+        !!rec7 && rec7.status === 'recovered' && rec7.manifest_id === regBody.manifestId,
+        rec7 && `status=${rec7.status} detail=${rec7.detail || ''} id=${rec7.manifest_id}`);
+    check('manifest-only: the recovered store validates and names its generator',
+        !!(rec7 && rec7.validation && rec7.validation.success_codes.includes('claimSignature.validated'))
+        && JSON.stringify((rec7 && rec7.analysis && rec7.analysis.c2pa) || {}).includes('Manorama'));
+
+    // The original, unstripped share copy still verifies on its own terms.
+    const v7b = await verify(settings, await readFile(join(ROOT, 'fixtures/registry/share-copy.jpg')), 'share-copy.jpg');
+    check('manifest-only: the signed share copy itself verifies with a matching hard binding',
+        JSON.stringify(v7b.json.validation || {}).includes('assertion.dataHash.match'));
+
+    const withdrawn = await withdrawStore(deps, { manifestId: regBody.manifestId, authorization: `Bearer ${SECRET}` });
+    console.log = realLog;
+    check('manifest-only: the maker withdraws the store', withdrawn.status === 204 && regBucket.objects.size === 0);
+    const out8 = await maybeRecover({ env: regEnv, spec: regSpec, port, verifyBody: body7, waitUntil: (p) => p.catch(() => {}) });
+    const rec8 = out8 && JSON.parse(new TextDecoder().decode(out8)).recovery;
+    check('manifest-only: after withdrawal the same copy is honestly unresolved',
+        !!rec8 && rec8.status === 'unresolved', rec8 && rec8.status);
+}
+
 console.log(failures ? `\nrecovery-e2e: ${failures} FAILURES` : '\nrecovery-e2e: all pass');
 process.exit(failures ? 1 : 0);
