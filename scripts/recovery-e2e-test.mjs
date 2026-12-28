@@ -151,10 +151,15 @@ check('stripped copy carries no embedded manifest', !(v2.json.c2pa && v2.json.c2
 check('recovery sweep yields lookup candidates', Array.isArray(candidates) && candidates.length > 0,
     JSON.stringify(v2.json.recovery_decode || null).slice(0, 120));
 
-const decodedValue = candidates && candidates[0] && candidates[0].lookup_values_b64 && candidates[0].lookup_values_b64[0];
+// The decode emits every spelling of the value a signer may have declared
+// (numeric schema code first, then the schema name); this fixture declares
+// the name form.
+const decodedValues = (candidates && candidates[0] && candidates[0].lookup_values_b64) || [];
 const indexedValue = db.bindings[0] && db.bindings[0].value_b64;
-check('decoded lookup key byte-matches the indexed declaration', decodedValue === indexedValue,
-    `decoded=${decodedValue} indexed=${indexedValue}`);
+check('a decoded lookup key byte-matches the indexed declaration', decodedValues.includes(indexedValue),
+    `decoded=${decodedValues} indexed=${indexedValue}`);
+check('the numeric reference spelling is emitted first',
+    Buffer.from(decodedValues[0] || '', 'base64').toString('ascii').startsWith('1*'), decodedValues[0]);
 
 // — act 3: the real orchestration recovers the manifest —
 const verifyBody = new TextEncoder().encode(JSON.stringify(v2.json)).buffer;

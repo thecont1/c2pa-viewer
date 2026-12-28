@@ -694,6 +694,42 @@ fn version_for_bit_length(len: usize) -> Option<&'static str> {
     }
 }
 
+/// The integer Adobe's reference implementation writes for a BCH schema:
+/// `TrustMark.Encoding` in adobe/trustmark (BCH_SUPER=0, BCH_5=1, BCH_4=2,
+/// BCH_3=3).
+fn encoding_code(version: &str) -> Option<u8> {
+    match version {
+        "BCH_SUPER" => Some(0),
+        "BCH_5" => Some(1),
+        "BCH_4" => Some(2),
+        "BCH_3" => Some(3),
+        _ => None,
+    }
+}
+
+/// Every spelling of a declared TrustMark value that exists in signed
+/// manifests, canonical first:
+///
+///   `<code>*<bits>`  Adobe's reference encoding — c2pa_watermark_example.py
+///                    builds it as `str(encoding) + "*" + bits`, and the
+///                    encoding is the integer above, so real signers that
+///                    follow the reference write `1*…` for BCH_5
+///   `<NAME>*<bits>`  the schema name in place of its code — what this
+///                    project's own fixtures declared, kept so stores
+///                    indexed before the numeric form was emitted still
+///                    resolve
+///
+/// Recovery is an exact-match lookup, so emitting only one spelling makes
+/// every store declared in the other unrecoverable.
+fn lookup_value_encodings(version: &str, bits: &str) -> Vec<String> {
+    let mut out = Vec::with_capacity(2);
+    if let Some(code) = encoding_code(version) {
+        out.push(format!("{code}*{bits}"));
+    }
+    out.push(format!("{version}*{bits}"));
+    out
+}
+
 const RECOVERY_VARIANTS: [&str; 4] = ["Q", "P", "C", "B"];
 
 /// Undeclared watermark extraction for manifest recovery (Phase 6) — the
@@ -711,9 +747,9 @@ const RECOVERY_VARIANTS: [&str; 4] = ["Q", "P", "C", "B"];
 /// self-describing once the right variant answers).
 ///
 /// Each positive decode yields the registry lookup values in the encodings
-/// real signers write. Adobe's reference encoding is ASCII
-/// `<VERSION>*<bits>` in the bstr — base64-encoded here verbatim, matching
-/// how the registry stores declared values. BCH_SUPER signpost payloads
+/// real signers write (see `lookup_value_encodings`) — base64-encoded here
+/// verbatim, matching how the registry stores declared values. BCH_SUPER
+/// signpost payloads
 /// carry no identity (they name a watermark TECHNOLOGY, not an asset) and
 /// are reported as metadata, never as lookup keys.
 pub fn recovery_decode(bytes: &[u8]) -> Option<Value> {
@@ -779,13 +815,16 @@ pub fn recovery_decode(bytes: &[u8]) -> Option<Value> {
                         );
                         entry.insert("lookup_values_b64".into(), json!([]));
                     } else if let Some(v) = version {
-                        // Adobe reference encoding: the declared block value is
-                        // the ASCII string `<VERSION>*<bits>`, and the registry
-                        // stores base64 of those exact bytes.
-                        let reference = format!("{}*{}", v, bits);
-                        let b64 =
-                            base64::engine::general_purpose::STANDARD.encode(reference.as_bytes());
-                        entry.insert("lookup_values_b64".into(), json!([b64]));
+                        // The registry stores base64 of the declared value's
+                        // exact bytes and matches exactly, so every spelling
+                        // a signer may have used is a separate lookup key.
+                        let values: Vec<String> = lookup_value_encodings(v, &bits)
+                            .iter()
+                            .map(|text| {
+                                base64::engine::general_purpose::STANDARD.encode(text.as_bytes())
+                            })
+                            .collect();
+                        entry.insert("lookup_values_b64".into(), json!(values));
                     } else {
                         entry.insert("lookup_values_b64".into(), json!([]));
                     }
@@ -890,6 +929,26 @@ mod tests {
         // Anything else is not a trustmark frame — no version, no lookup key.
         assert_eq!(version_for_bit_length(100), None);
         assert_eq!(version_for_bit_length(0), None);
+    }
+
+    #[test]
+    fn lookup_values_cover_both_declared_spellings() {
+        let bits = "1001100000011010100100000110011101010011011101000010010001000";
+        // Canonical first: the numeric code Adobe's reference writes.
+        assert_eq!(
+            lookup_value_encodings("BCH_5", bits),
+            vec![format!("1*{bits}"), format!("BCH_5*{bits}")]
+        );
+        assert_eq!(lookup_value_encodings("BCH_4", "01")[0], "2*01");
+        assert_eq!(lookup_value_encodings("BCH_3", "01")[0], "3*01");
+        // Two spellings per candidate, four variants per sweep: the worker's
+        // bound of eight lookup pairs covers a full sweep exactly.
+        assert_eq!(lookup_value_encodings("BCH_5", bits).len(), 2);
+        // Both spellings parse back to the same payload on the correlation
+        // side, so a signed asset declared either way corroborates.
+        for text in lookup_value_encodings("BCH_5", bits) {
+            assert_eq!(declared_bit_candidates(text.as_bytes()), vec![bits.to_string()]);
+        }
     }
 
     fn decoder_models_present() -> bool {
