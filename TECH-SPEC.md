@@ -291,13 +291,16 @@ repository endpoints:
   no decoding ambiguity anywhere in the path.
 - `GET /v1/manifests/{manifestId}` — spec fetch, unauthenticated per spec:
   serves the raw JUMBF manifest store bytes as `application/c2pa`,
-  immutable and cache-forever (content-addressed). Bytes are exactly what
+  immutable (content-addressed) and cached forever unless the store is
+  withdrawable (see the retention model below). Bytes are exactly what
   was embedded at index time — consumers validate them with
   `Reader::with_manifest_data_and_stream` against the asset in hand.
 - `GET /v1/services/{capabilities,status,supportedAlgorithms}` — spec
   service discovery. Supported algorithms are data-driven (the distinct
   indexed algs), not a fixed list, because the registry is
-  algorithm-agnostic storage.
+  algorithm-agnostic storage. Capabilities returns the spec-required
+  `supportedCapabilities` array: `storeManifests` while registration is
+  enabled, otherwise empty; `storeBindings` is never offered.
 - `/.well-known/c2pa-soft-binding-resolution` — RFC 8615 discovery.
 
 Storage: `sb_manifests`/`sb_bindings` in D1 (migration 0011) plus the
@@ -309,18 +312,35 @@ per binding value: collisions and registry poisoning produce noise
 candidates, never forgery, because resolution consumers validate every
 candidate themselves.
 
-Retention model — permanent, public, verbatim, and deliberately so.
-Stripping can happen at any point in an asset's distribution life, so the
-registry is the archive of record: no TTL, no deletion path, and public
-read by content hash. The stored bytes are the signed manifest store
-verbatim — redaction inside a signed blob would invalidate its signature —
-which means everything the publisher signed into the manifest, metadata
-assertions included (EXIF coordinates are the sharp edge), becomes
-publicly retrievable forever once verified here. `strip_gps` is strictly a
-response control: it redacts what a verification response carries and does
-not — cryptographically cannot — redact the archived store. This trade-off
-is documented at the write surface (`verifyAsset`) and both read surfaces
-so publishers encounter it before the archive does.
+Retention model — public, verbatim, and split by how a store arrived.
+
+- **Stores found by verification** are kept without expiry. Stripping can
+  happen at any point in an asset's distribution life, so for these the
+  registry is the archive of record: no TTL, public read by content hash.
+  The stored bytes are the signed manifest store verbatim — redaction
+  inside a signed blob would invalidate its signature — which means
+  everything the publisher signed into the manifest, metadata assertions
+  included (EXIF coordinates are the sharp edge), becomes publicly
+  retrievable once verified here. `strip_gps` is strictly a response
+  control: it redacts what a verification response carries and does not —
+  cryptographically cannot — redact the archived store. This trade-off is
+  documented at the write surface (`verifyAsset`) and both read surfaces so
+  publishers encounter it before the archive does.
+- **Stores registered by their maker** (`POST /v1/manifests`, 6.6) are kept
+  until the maker withdraws them. They cannot carry the sharp edge above:
+  the registration profile refuses thumbnails, metadata, identity and
+  filename titles before anything is stored. A store first found by
+  verification and later registered becomes a registered store; the
+  reverse never happens.
+- **Withdrawn stores** are gone: bytes, bindings and index row deleted, and
+  a tombstone (identifier and time, nothing else) keeps those exact bytes
+  from being indexed again by either route. Withdrawal is authorised by a
+  secret whose SHA-256 the maker signed into the store, so only a store
+  that carries that commitment — and that this registry has seen through
+  the store route — can be withdrawn. Withdrawal does not reach copies
+  already shared or bytes a third party already fetched; a withdrawable
+  store is therefore served with a five-minute cache lifetime rather than
+  as immutable.
 
 **6.2 — Indexing at verification time.** The registry's value scales with
 coverage, so verification doubles as indexing:
@@ -374,9 +394,12 @@ carrying no embedded manifest (exactly the stripping population):
   `recovery_decode` candidates are lookup-key material for registry
   resolution, in the spec's own framing. The BCH schema is inferred from
   the payload length (the capacities 40/61/68/75 are all distinct), and
-  candidates carry ready-to-use base64 lookup values in Adobe's reference
-  encoding — ASCII `<VERSION>*<bits>`, byte-identical to what conforming
-  signers declare and the registry indexes. BCH_SUPER signpost payloads are
+  candidates carry ready-to-use base64 lookup values in both spellings
+  signers declare: Adobe's reference encoding, ASCII `<code>*<bits>` with
+  the encoding's integer code (`1` for BCH_5, as
+  `c2pa_watermark_example.py` builds it), then `<NAME>*<bits>`. The
+  registry matches declared bytes exactly, so a spelling that is not
+  emitted is a store that cannot be recovered. BCH_SUPER signpost payloads are
   type-discovery metadata (they name a watermark technology, not an asset)
   and are never lookup keys. Sweep cost measured locally: ~250 ms wall for
   clean images, rejection-dominated; all four decoder variants resident
@@ -461,7 +484,58 @@ platform bindings faked in memory:
    manifest, claim signature validated, hard-binding mismatch present as
    expected-transformation detail, full original provenance intact;
 4. negative controls: an unwatermarked unsigned image yields no candidates
-   at all, and an unknown watermark grades honest `unresolved`.
+   at all, and an unknown watermark grades honest `unresolved`;
+5. the manifest-only lane (6.6): a bare store is registered with no asset,
+   a recompressed copy of the matching image recovers it, the maker
+   withdraws it, and the same copy then grades `unresolved`.
+
+**6.6 — Manifest-only registration and withdrawal.** The second way into
+the registry, for generators that watermark what they sign: the
+`storeManifests` capability of the Soft Binding API. The generator posts the
+bare manifest store; the asset never leaves the device. Full design and
+settled decisions: `docs/REGISTRATION-PLAN.md`.
+
+- `POST /v1/manifests` (`application/c2pa`, optional `returnReceipt=true`)
+  and `DELETE /v1/manifests/{manifestId}` answer only when
+  `REGISTRATION_ENABLED` is `"true"`; otherwise `404`, and capabilities
+  omit `storeManifests`. `GET`/`POST /v1/manifests/{manifestId}/receipts`
+  issue and verify the spec's manifest receipt for any held store — a
+  compact JWS under the verification-receipt key and JWKS, told apart by
+  `typ: manifest-receipt+jwt`.
+- Admission (`api/src/registration.js`, pure — the engine is injected, so
+  the unit suite runs it under the Worker's own wasm build). The Worker
+  engine reads a bare store as `application/c2pa`: the claim signature,
+  certificate validity and assertion hashes validate normally, and the
+  only failure is the hard-binding mismatch an absent asset must produce.
+  No container call is involved. Registration records `SignatureOnly`,
+  never `Valid`.
+- Enrolment (`sb_registrars`, `scripts/registrarctl.mjs`). A store is
+  accepted only when its signing credential is trusted under settings that
+  hold one enrolled certificate and nothing else — as a trust anchor for
+  an issuing CA, or on the allowed list for a single leaf. The C2PA and
+  interim trust lists are not consulted: listed and enrolled are separate
+  facts. There is no API key on these routes; the credential is the
+  signature.
+- Profile `share-minimal-v1`. An allowlist checked over the raw JUMBF box
+  tree and again over the decoded content: one standard manifest, a
+  version 2 claim, one hard binding, one `c2pa.actions.v2`, one
+  whole-image TrustMark `c2pa.soft-binding` referenced by a
+  `c2pa.watermarked.bound` action, at most one manifest-less parent
+  ingredient, at most one `im.creds.withdrawal`. Thumbnails, metadata,
+  identity, custom assertions, ingredient manifests and any title outside
+  a closed neutral vocabulary are refused with the violations named.
+  Signed content is capped at 4096 bytes whatever the certificate chain
+  weighs. 40-bit BCH_SUPER values are refused as lookup keys.
+- Withdrawal. The maker commits to a device-generated secret inside the
+  signed store (`im.creds.withdrawal`, SHA-256) and later presents the
+  secret as a bearer token. Because the commitment is signed, the right to
+  withdraw belongs to the maker whoever submitted the bytes. Tombstones
+  (`sb_withdrawals`) are permanent and `indexManifestStore` — still the
+  single ingestion path for both origins — checks them before its first
+  write and after its last.
+- Budgets (`registration_counters`, migration 0013): per client address
+  per UTC day counting attempts, per registrar and deployment-wide
+  counting admitted stores only. Addresses are stored as SHA-256.
 
 ### Validation semantics in the provenance row
 
