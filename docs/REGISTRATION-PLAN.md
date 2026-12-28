@@ -56,7 +56,7 @@ An allowlist, enforced twice: over the raw JUMBF box tree, so a label the engine
 - Assertions, each a single CBOR box: exactly one hard binding (`c2pa.hash.data`, `c2pa.hash.boxes` or `c2pa.hash.bmff.v3`), exactly one `c2pa.actions.v2`, exactly one `c2pa.soft-binding`, at most one `c2pa.ingredient.v3`, at most one `im.creds.withdrawal`.
 - Titles (claim and ingredient): absent, or `photograph`, `image` or `source` with an optional image extension. A closed vocabulary, because free text cannot be told apart from a filename.
 - Ingredient: `parentOf`, no manifest of its own, no thumbnail.
-- Actions: C2PA-defined names only; no descriptions; parameters limited to references into the same manifest.
+- Actions: only the names in the 2.5 specification's Table 4; no descriptions; parameters limited to references into the same manifest.
 - Binding: one whole-image block, `alg` a `com.adobe.trustmark.*` watermark on the vendored algorithm list, referenced by a `c2pa.watermarked.bound` action.
 - Value: ASCII `<schema>*<bits>`. `<schema>` is the encoding's integer code, which is what Adobe's reference writes (`1` BCH_5 / 61 bits, `2` BCH_4 / 68, `3` BCH_3 / 75), or its name. **Manorama writes the numeric form.** 40-bit BCH_SUPER values are refused.
 - Signed content (assertion store plus claim) at most 4096 bytes, independent of the registrar's whole-store cap. A minimal store is about 1.9 KiB of signed content and 4.5 KiB in total with the test chain.
@@ -107,8 +107,8 @@ Recovery reconstructed lookup values as `BCH_5*<bits>`. Adobe's reference builds
 
 | Command | Covers |
 |---|---|
-| `bun scripts/registration-test.mjs` | 67 checks: admission of 3 good and 16 refused fixture stores under the Worker's own wasm engine; storage, origins, tombstones, budgets and receipts against SQLite built from the migration chain |
-| `bun scripts/contract-test.mjs` | The four routes under `wrangler dev`: success schemas, every documented error reproduced, receipt checked against the published JWKS |
+| `bun scripts/registration-test.mjs` | 77 checks: admission of 3 good and 16 refused fixture stores under the Worker's own wasm engine; storage, origins, insert races, tombstones, budgets, receipts and the registrar limit against SQLite built from the migration chain |
+| `bun scripts/contract-test.mjs` | The four routes under `wrangler dev`, with the flag on and as shipped (off): success schemas, every documented error reproduced, receipt checked against the published JWKS |
 | `bun scripts/recovery-e2e-test.mjs` (container on :8080) | Register with no asset → recompress the image → `recovered` → withdraw → `unresolved` |
 | `cargo test --manifest-path api/container-rs/Cargo.toml` | Both lookup spellings |
 
@@ -119,7 +119,7 @@ Fixtures: `node scripts/make-registry-fixtures.mjs --force` (node, not bun). All
 Each step needs the owner's approval.
 
 1. Merge. A push to main deploys the Worker and applies migration 0013. Run `bun scripts/check-prod-schema.mjs` before and after.
-2. Enrol a registrar: `bun scripts/registrarctl.mjs enrol --id … --cert … --scope issuer|leaf --remote`.
+2. Enrol a registrar: `bun scripts/registrarctl.mjs enrol --id … --name … --cert … --scope issuer|leaf --remote`. At most 32 registrars can be active at once; `enrol` and `resume` refuse beyond that.
 3. Set `REGISTRATION_ENABLED` to `"true"` in `api/wrangler.jsonc` and deploy.
 
 Disable the flag immediately on any store admitted outside the profile or from a signer not enrolled. Reads and recovery are unaffected by the flag.

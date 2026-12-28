@@ -31,10 +31,11 @@
 // is the maker's decision (withdrawal), not a side effect of key hygiene.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { X509Certificate, createHash } from 'node:crypto';
+import { MAX_ACTIVE_REGISTRARS } from '../api/src/registration.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const API_DIR = join(ROOT, 'api');
@@ -60,20 +61,34 @@ function die(msg) {
 
 const q = (v) => (v === null || v === undefined ? 'NULL' : `'${String(v).replaceAll("'", "''")}'`);
 
-// Statements go through a file: a PEM is multi-line and --command is not.
-function d1(sql, { remote = false, json = false } = {}) {
-    const file = join(API_DIR, `.registrarctl-${process.pid}.sql`);
-    writeFileSync(file, sql);
-    try {
-        const args = ['wrangler', 'd1', 'execute', DB_NAME, remote ? '--remote' : '--local', '--file', file];
-        if (json) args.push('--json');
-        const res = spawnSync('bunx', args, { cwd: API_DIR, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-        if (res.error) throw res.error;
-        if (res.status !== 0) throw new Error(`wrangler d1 execute failed (exit ${res.status}):\n${res.stdout || ''}${res.stderr || ''}`);
-        return json ? JSON.parse(res.stdout) : res.stdout;
-    } finally {
-        try { unlinkSync(file); } catch { }
-    }
+// Runs one statement and returns its rows. --command, not --file: with
+// --remote, wrangler answers a file with execution statistics instead of the
+// rows, which would make every RETURNING check below pass vacuously.
+function d1(sql, { remote = false } = {}) {
+    const args = ['wrangler', 'd1', 'execute', DB_NAME, remote ? '--remote' : '--local', '--json', '--command', sql];
+    const res = spawnSync('bunx', args, { cwd: API_DIR, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+    if (res.error) throw res.error;
+    if (res.status !== 0) throw new Error(`wrangler d1 execute failed (exit ${res.status}):\n${res.stdout || ''}${res.stderr || ''}`);
+    const out = JSON.parse(res.stdout);
+    return (out[0] && out[0].results) || [];
+}
+
+// Admission reads at most MAX_ACTIVE_REGISTRARS active rows, oldest first, so
+// one more would be enrolled and never consulted. The limit is part of the
+// write itself: no row comes back when it would be exceeded.
+const HAS_ROOM = `(SELECT COUNT(*) FROM sb_registrars WHERE status = 'active') < ${MAX_ACTIVE_REGISTRARS}`;
+const LIMIT_MESSAGE = `${MAX_ACTIVE_REGISTRARS} registrars are already active, the most admission consults; suspend one first`;
+
+export function enrolSql(r) {
+    return `INSERT INTO sb_registrars (id, name, scope, cert_pem, cert_sha256, profile, max_store_bytes, daily_cap, status, created_at, notes)
+        SELECT ${q(r.id)}, ${q(r.name)}, ${q(r.scope)}, ${q(r.pem)}, ${q(r.sha)}, ${q(r.profile)}, ${r.maxBytes}, ${r.daily}, 'active', ${q(r.createdAt)}, ${q(r.notes)}
+         WHERE ${HAS_ROOM} RETURNING id;`;
+}
+
+export function setStatusSql(id, status) {
+    // Resuming a registrar that is already active stays a no-op at the limit.
+    const guard = status === 'active' ? ` AND (status = 'active' OR ${HAS_ROOM})` : '';
+    return `UPDATE sb_registrars SET status = ${q(status)} WHERE id = ${q(id)}${guard} RETURNING id;`;
 }
 
 function positiveInt(raw, name, fallback) {
@@ -123,9 +138,10 @@ function enrol(args) {
             die('this is a public test certificate — its private key is published, so it must never be enrolled in production');
         }
     }
-    d1(`INSERT INTO sb_registrars (id, name, scope, cert_pem, cert_sha256, profile, max_store_bytes, daily_cap, status, created_at, notes)
-        VALUES (${q(id)}, ${q(args.name)}, ${q(args.scope)}, ${q(pem)}, ${q(sha)}, ${q(profile)}, ${maxBytes}, ${daily}, 'active', ${q(now.toISOString())}, ${q(args.notes)});`,
-    { remote: !!args.remote });
+    const added = d1(enrolSql({
+        id, name: args.name, scope: args.scope, pem, sha, profile, maxBytes, daily, createdAt: now.toISOString(), notes: args.notes,
+    }), { remote: !!args.remote });
+    if (!added.length) die(LIMIT_MESSAGE);
 
     console.log(`enrolled ${id} (${args.scope}) on ${args.remote ? 'PRODUCTION' : 'local'}`);
     console.log(`  subject      ${x509.subject.replaceAll('\n', ', ')}`);
@@ -136,9 +152,8 @@ function enrol(args) {
 }
 
 function list(args) {
-    const out = d1('SELECT id, name, scope, status, profile, max_store_bytes, daily_cap, cert_sha256, created_at FROM sb_registrars ORDER BY created_at, id;',
-        { remote: !!args.remote, json: true });
-    const rows = (out[0] && out[0].results) || [];
+    const rows = d1('SELECT id, name, scope, status, profile, max_store_bytes, daily_cap, cert_sha256, created_at FROM sb_registrars ORDER BY created_at, id;',
+        { remote: !!args.remote });
     if (!rows.length) { console.log('no registrars enrolled'); return; }
     for (const r of rows) {
         console.log(`${r.id}  ${r.status}  ${r.scope}  ${r.profile}  ≤${r.max_store_bytes}B  ≤${r.daily_cap}/day  ${r.cert_sha256.slice(0, 16)}…  ${r.name}`);
@@ -147,15 +162,20 @@ function list(args) {
 
 function setStatus(args, status) {
     if (!args.id) die('--id is required');
-    const out = d1(`UPDATE sb_registrars SET status = ${q(status)} WHERE id = ${q(args.id)} RETURNING id;`, { remote: !!args.remote, json: true });
-    if (!((out[0] && out[0].results) || []).length) die(`no registrar with id ${args.id}`);
+    const remote = !!args.remote;
+    if (!d1(setStatusSql(args.id, status), { remote }).length) {
+        const known = d1(`SELECT id FROM sb_registrars WHERE id = ${q(args.id)};`, { remote }).length;
+        die(known ? LIMIT_MESSAGE : `no registrar with id ${args.id}`);
+    }
     console.log(`${args.id} is now ${status} on ${args.remote ? 'PRODUCTION' : 'local'}`);
 }
 
-const args = parseArgs(process.argv.slice(2));
-const command = args._[0];
-if (command === 'enrol' || command === 'enroll') enrol(args);
-else if (command === 'list') list(args);
-else if (command === 'suspend') setStatus(args, 'suspended');
-else if (command === 'resume') setStatus(args, 'active');
-else die('usage: registrarctl enrol|list|suspend|resume — see the header of scripts/registrarctl.mjs');
+if (import.meta.main) {
+    const args = parseArgs(process.argv.slice(2));
+    const command = args._[0];
+    if (command === 'enrol' || command === 'enroll') enrol(args);
+    else if (command === 'list') list(args);
+    else if (command === 'suspend') setStatus(args, 'suspended');
+    else if (command === 'resume') setStatus(args, 'active');
+    else die('usage: registrarctl enrol|list|suspend|resume — see the header of scripts/registrarctl.mjs');
+}
