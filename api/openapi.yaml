@@ -1059,10 +1059,14 @@ paths:
         resolution is the ecosystem's manifest-recovery mechanism, and every
         candidate is cryptographically validated by the consumer regardless.
 
-        Retention: entries are permanent — indexed at verification time,
-        served without expiry or deletion path, because stripping can happen
-        at any point in an asset's life and the registry is the only copy
-        that survives it.
+        Retention depends on how a store arrived. A store found embedded
+        in an asset someone verified is kept without expiry, because
+        stripping can happen at any point in an asset's life and the
+        registry is the only copy that survives it. A store registered by
+        its maker (`POST /manifests`) is kept until the maker withdraws it
+        (`DELETE /manifests/{manifestId}`); a withdrawn store stops
+        resolving immediately and can never be indexed again by either
+        route.
       operationId: queryByBinding
       security: []
       parameters:
@@ -1102,9 +1106,15 @@ paths:
         manifest store exactly as embedded when indexed: verbatim signed
         bytes, so every assertion the publisher signed is inside — including
         any signed metadata assertions (EXIF, coordinates, authorship).
-        Public by design, immutable, and permanent: there is no deletion
-        path, and response-level redaction controls such as `strip_gps`
-        never apply to the archive.
+        Public by design and immutable: the bytes behind an identifier
+        never change, and response-level redaction controls such as
+        `strip_gps` never apply to the archive. A store can be withdrawn by
+        its maker (`DELETE /manifests/{manifestId}`), so responses carry a
+        five-minute cache lifetime; only a registered store without a
+        withdrawal commitment is served as immutable.
+        Stores registered through `POST /manifests` are limited to the
+        `share-minimal-v1` profile and carry none of the metadata
+        assertions named above.
       operationId: fetchManifest
       security: []
       parameters:
@@ -1120,6 +1130,346 @@ paths:
             application/c2pa: {}
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      tags: [resolution]
+      summary: Withdraw a manifest store
+      description: |
+        Removes a manifest store, its bindings and its index entry — the
+        `DELETE /manifests/{activeManifestId}` store route of the C2PA 2.5
+        Soft Binding API. Always available: a registered store can be
+        withdrawn even while registration is closed and `storeManifests` is
+        absent from `GET /services/capabilities`.
+
+        Authorisation is a secret only the store's maker holds. At signing
+        time the generator puts `{ "alg": "sha256", "hash": <hex> }` in an
+        `im.creds.withdrawal` assertion, where `hash` is the SHA-256 of a
+        secret it generated; the commitment is therefore covered by the
+        claim signature and cannot be attached by anyone else. To withdraw,
+        present that secret as `Authorization: Bearer <secret>` (32–128
+        characters of `A–Z a–z 0–9 - _`).
+
+        Withdrawal is permanent. The identifier is the SHA-256 of the store
+        bytes, so the tombstone means those exact bytes are never indexed
+        again — not by `POST /manifests`, and not by anyone verifying a
+        surviving copy of the photograph. A store with no commitment, or one
+        this registry has only ever seen embedded in a verified asset, is
+        not withdrawable until its maker presents it to `POST /manifests`.
+      operationId: withdrawManifest
+      security:
+        - withdrawalSecret: []
+      parameters:
+        - name: manifestId
+          in: path
+          required: true
+          description: Content-addressed identifier (sha256 of the manifest store bytes).
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '204':
+          description: Manifest store withdrawn.
+        '401':
+          description: No withdrawal secret presented, or it is not well-formed.
+          headers:
+            WWW-Authenticate: { schema: { type: string } }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/unauthorized
+                title: Unauthorized
+                status: 401
+                code: unauthorized
+        '403':
+          description: The secret does not match the store's commitment, or the store is not withdrawable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/forbidden
+                title: Forbidden
+                status: 403
+                code: forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /manifests:
+    post:
+      tags: [resolution]
+      summary: Register a manifest store without its asset
+      description: |
+        Stores a bare C2PA Manifest Store so a stripped copy of the asset it
+        describes can later be matched back to it — the `POST /manifests`
+        store route of the C2PA 2.5 Soft Binding API. The request body is
+        the manifest store exactly as the generator embeds it; the asset is
+        never sent. Available when `storeManifests` is listed by
+        `GET /services/capabilities`; `404` otherwise.
+
+        **Who may register.** The store must be signed by a certificate
+        enrolled with this registry (`403 registrar_not_enrolled`
+        otherwise). Enrolment is separate from, and narrower than, the C2PA
+        trust lists. The credential is the signature: whoever holds a signed
+        store can submit it, and only what its maker signed is indexed.
+
+        **What is validated.** The claim signature, the signing certificate
+        and its validity period, and every assertion hash. The hard binding
+        cannot be checked without the asset and is not: registration records
+        `SignatureOnly`, never `Valid`.
+
+        **What may be in it — profile `share-minimal-v1`.** Exactly one
+        standard manifest with a version 2 claim, and only these assertions:
+        one hard binding (`c2pa.hash.data`, `c2pa.hash.boxes` or
+        `c2pa.hash.bmff.v3`), one `c2pa.actions.v2`, one `c2pa.soft-binding`,
+        at most one `c2pa.ingredient.v3`, at most one `im.creds.withdrawal`.
+        Refused (`422 profile_violation`, with the violations listed):
+        thumbnails and any other embedded file; metadata assertions (EXIF,
+        IPTC, location, camera); identity and authorship assertions; custom
+        assertions; ingredient manifests; any title other than `photograph`,
+        `image` or `source` with an optional image extension. Signed content
+        (assertion store plus claim) is capped at 4096 bytes.
+
+        **The binding.** One whole-image TrustMark value in Adobe's
+        reference encoding, ASCII `<schema>*<bits>`, where `<schema>` is the
+        encoding's integer code (`1` BCH_5 / 61 bits, `2` BCH_4 / 68 bits,
+        `3` BCH_3 / 75 bits) or its name; `alg` must be a
+        `com.adobe.trustmark.*` watermark on the C2PA soft binding algorithm
+        list, and a `c2pa.watermarked.bound` action must reference the
+        assertion. 40-bit BCH_SUPER identifiers are refused: they collide by
+        chance at registry scale. Bindings are read from the signed store
+        only — there is no `POST /bindings`.
+
+        Registration is idempotent: the identifier is the SHA-256 of the
+        store bytes. Budgets apply per client address, per registrar and
+        deployment-wide, each per UTC day.
+      operationId: registerManifest
+      security: []
+      parameters:
+        - name: returnReceipt
+          in: query
+          required: false
+          description: Return a repository receipt alongside the manifest identifier.
+          schema: { type: boolean, default: false }
+      requestBody:
+        required: true
+        description: The C2PA Manifest Store (JUMBF) bytes.
+        content:
+          application/c2pa:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The store is registered (or already was).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManifestCreateResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: The store is validly signed, but not by an enrolled certificate.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/registrar_not_enrolled
+                title: Forbidden
+                status: 403
+                code: registrar_not_enrolled
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          description: The store was withdrawn by its maker and cannot be registered again.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/gone
+                title: Gone
+                status: 410
+                code: gone
+        '413':
+          description: The store exceeds the registrar's size cap.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - type: object
+                    properties:
+                      max_store_bytes:
+                        type: integer
+                        description: The cap that applied, in bytes.
+              example:
+                type: https://c2pa.creds.im/problems/payload_too_large
+                title: Payload Too Large
+                status: 413
+                code: payload_too_large
+                max_store_bytes: 262144
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: >-
+            The store was read but is not admitted: it fails the
+            registration profile (`profile_violation`, with `violations`),
+            or it fails validation (`manifest_invalid`, with
+            `validation_codes`).
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - type: object
+                    properties:
+                      profile:
+                        type: string
+                        description: The registration profile that applied.
+                      violations:
+                        type: array
+                        items: { type: string }
+                        description: Each rule of the profile the store breaks.
+                      validation_codes:
+                        type: array
+                        items: { type: string }
+                        description: C2PA validation failure codes, for `manifest_invalid`.
+              examples:
+                profile_violation:
+                  value:
+                    type: https://c2pa.creds.im/problems/profile_violation
+                    title: Unprocessable Entity
+                    status: 422
+                    code: profile_violation
+                    profile: share-minimal-v1
+                    violations:
+                      - 'assertions: c2pa.thumbnail.claim is not admitted by share-minimal-v1'
+                manifest_invalid:
+                  value:
+                    type: https://c2pa.creds.im/problems/manifest_invalid
+                    title: Unprocessable Entity
+                    status: 422
+                    code: manifest_invalid
+                    validation_codes: [claimSignature.mismatch]
+        '429':
+          description: >-
+            The per-minute rate limit (`rate_limited`), this address's daily
+            allowance (`registration_allowance_exhausted`), or the
+            registrar's or the deployment's daily budget
+            (`registration_budget_exhausted`).
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                rate_limited:
+                  value:
+                    type: https://c2pa.creds.im/problems/rate_limited
+                    title: Too Many Requests
+                    status: 429
+                    code: rate_limited
+                registration_allowance_exhausted:
+                  value:
+                    type: https://c2pa.creds.im/problems/registration_allowance_exhausted
+                    title: Too Many Requests
+                    status: 429
+                    code: registration_allowance_exhausted
+                registration_budget_exhausted:
+                  value:
+                    type: https://c2pa.creds.im/problems/registration_budget_exhausted
+                    title: Too Many Requests
+                    status: 429
+                    code: registration_budget_exhausted
+        '503':
+          description: >-
+            `returnReceipt=true` on a deployment with no receipt signing
+            key. Nothing was stored.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/receipts_not_configured
+                title: Service Unavailable
+                status: 503
+                code: receipts_not_configured
+  /manifests/{manifestId}/receipts:
+    get:
+      tags: [resolution]
+      summary: Repository receipt for a stored manifest
+      description: |
+        Returns a receipt proving this repository holds the manifest store —
+        the `GET /manifests/{activeManifestId}/receipts` route of the C2PA
+        2.5 Soft Binding API. The proof is a compact JWS (ES256, header
+        `typ: manifest-receipt+jwt`) verifiable against `GET /jwks.json`;
+        its payload states the store's SHA-256, its size, how it arrived
+        (`origin`) and when. Available for every held store, including
+        those found by verification, whether or not manifest registration
+        is enabled.
+      operationId: getManifestReceipt
+      security: []
+      parameters:
+        - name: manifestId
+          in: path
+          required: true
+          description: Content-addressed identifier (sha256 of the manifest store bytes).
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200':
+          description: 'The receipt, with `verified: true`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifiedManifestReceipt'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags: [resolution]
+      summary: Verify a repository receipt
+      description: |
+        Checks a receipt against the manifest identifier in the path and
+        returns it with the result — the
+        `POST /manifests/{activeManifestId}/receipts` route of the C2PA 2.5
+        Soft Binding API. `verified` is true only when this repository
+        issued the receipt for this manifest and still holds the store; a
+        receipt for a withdrawn store answers `404`. Available whether or
+        not manifest registration is enabled.
+      operationId: verifyManifestReceipt
+      security: []
+      parameters:
+        - name: manifestId
+          in: path
+          required: true
+          description: Content-addressed identifier (sha256 of the manifest store bytes).
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManifestReceipt'
+      responses:
+        '200':
+          description: The receipt and its verification result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifiedManifestReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          description: The receipt exceeds 16 KiB.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://c2pa.creds.im/problems/payload_too_large
+                title: Payload Too Large
+                status: 413
+                code: payload_too_large
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/RateLimited'
   /services/supportedAlgorithms:
@@ -1423,6 +1773,13 @@ components:
         management for these keys). Legacy `c2pa_live_…` keys keep their
         monthly quota; `c2pa_test_…` keys run against the sandbox and
         never bill quota.
+    withdrawalSecret:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer <withdrawal secret>` — the secret whose
+        SHA-256 the maker signed into the manifest store. Per store, and
+        not an API key: account keys do not authorise withdrawal.
   parameters:
     Include:
       name: include
@@ -1713,16 +2070,102 @@ components:
           format: date-time
     ResolutionCapabilities:
       type: object
-      required: [c2paSpecificationVersion]
+      required: [c2paSpecificationVersion, supportedCapabilities]
       additionalProperties: false
       properties:
         c2paSpecificationVersion:
           type: string
+          pattern: '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
           description: C2PA specification version whose resolution semantics are implemented.
-        supportedOperations:
+        supportedCapabilities:
           type: array
           items: { type: string }
-          description: Read-only repository — ingestion is verification-driven, not an API.
+          description: >-
+            Optional capabilities this deployment offers. Absence means not
+            supported. `storeManifests` (`POST /manifests`,
+            `DELETE /manifests/{manifestId}`) is listed when manifest
+            registration is enabled; withdrawal answers even when it is
+            not. `queryByContent`, `queryByReference`
+            and `storeBindings` are never offered: lookups are by binding
+            value, and bindings are read only from signed stores.
+    ManifestCreateResult:
+      type: object
+      required: [manifestId]
+      properties:
+        manifestId:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: >-
+            Identifier of the stored manifest store — the SHA-256 of its
+            bytes. This repository does not use the active manifest's
+            `urn:c2pa` label as the identifier — the label is chosen by the
+            signer, so two different stores can claim the same one, and a
+            content address cannot be claimed by anything but the bytes.
+        alreadyRegistered:
+          type: boolean
+          description: True when this exact store had already been registered.
+        withdrawable:
+          type: boolean
+          description: True when the store carries an `im.creds.withdrawal` commitment.
+        profile:
+          type: string
+          description: The registration profile the store was admitted under.
+        receipt:
+          $ref: '#/components/schemas/ManifestReceipt'
+    ManifestReceipt:
+      type: object
+      required: ['@context', '@type', repository, anchor]
+      description: C2PA manifest receipt (`c2pa.manifestReceipt`) — proof that a repository ingested a manifest store.
+      properties:
+        '@context':
+          oneOf:
+            - type: object
+            - type: string
+        '@type':
+          type: string
+          const: org.c2pa.manifest-receipt
+        repository:
+          type: object
+          required: [uri, manifestId]
+          properties:
+            uri:
+              type: string
+              format: uri
+              description: Base URI of the repository that issued the receipt.
+            manifestId:
+              type: string
+              description: Identifier of the ingested manifest store within that repository.
+        anchor:
+          type: object
+          required: [uri, proof]
+          properties:
+            uri:
+              type: string
+              format: uri
+              description: Where the proof may be retrieved or verified.
+            proof:
+              type: object
+              description: >-
+                `{ alg, value, jwks_uri }` — `value` is a compact JWS whose
+                payload carries `manifest_id`, `store_sha256`, `store_bytes`,
+                `origin`, `first_seen_at` and, for registered stores,
+                `registered_at` and `registrar_id`.
+              properties:
+                alg: { type: string }
+                value: { type: string }
+                jwks_uri: { type: string, format: uri }
+    VerifiedManifestReceipt:
+      allOf:
+        - $ref: '#/components/schemas/ManifestReceipt'
+        - type: object
+          required: [verified]
+          properties:
+            verified:
+              type: boolean
+              description: True when the receipt verifies for the requested manifest.
+            error:
+              type: string
+              description: Why verification failed, when it did.
     Code:
       type: object
       required: [code, explanation]
@@ -2853,5 +3296,10 @@ components:
             - billing_unavailable
             - free_allowance_exhausted
             - free_budget_exhausted
+            - manifest_invalid
+            - profile_violation
+            - registrar_not_enrolled
+            - registration_allowance_exhausted
+            - registration_budget_exhausted
         detail: { type: string }
         instance: { type: string, format: uri }

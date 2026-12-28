@@ -90,4 +90,12 @@ export function applyLocalMigrations(apiDir) {
     // safe. The INSERT OR IGNORE on the synthetic free-lane key is what makes
     // repeated runs idempotent.
     run(['--file', 'migrations/0012_free_recovery.sql']);
+
+    // 0013 uses ALTER TABLE ADD COLUMN — apply only when its signature
+    // column is absent (same constraint as 0003/0007/0009/0010).
+    const out13 = run(['--command', 'PRAGMA table_info(sb_manifests);', '--json']);
+    const sbCols13 = ((JSON.parse(out13)[0] && JSON.parse(out13)[0].results) || []).map((r) => r.name);
+    if (!sbCols13.includes('origin')) {
+        run(['--file', 'migrations/0013_manifest_registration.sql']);
+    }
 }
